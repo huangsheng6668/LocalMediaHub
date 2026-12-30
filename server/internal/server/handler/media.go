@@ -225,7 +225,17 @@ func (h *Handler) MediaStream(c echo.Context) error {
 		return respondError(c, http.StatusForbidden, "access denied")
 	}
 
+	return h.serveStream(c, resolved)
+}
+
+// All three routes validate their own root and extension policies before
+// entering this common response path.
+func (h *Handler) serveStream(c echo.Context, resolved string) error {
 	if err := h.streaming.ServeFile(c.Response().Writer, c.Request(), resolved); err != nil {
+		if errors.Is(err, service.ErrTranscodeSlotUnavailable) {
+			c.Response().Header().Set("Retry-After", "5")
+			return respondError(c, http.StatusServiceUnavailable, "transcode capacity unavailable")
+		}
 		if os.IsNotExist(err) {
 			return respondNotFound(c, "file not found")
 		}

@@ -41,8 +41,6 @@ const hlsPlaylistWait = 8 * time.Second
 
 const hlsPlaylistName = "index.m3u8"
 
-const hlsSlotWaitTimeout = 30 * time.Second
-
 var ErrTranscodeSlotUnavailable = errors.New("transcode capacity unavailable")
 
 // hlsSegmentNameRe is the strict whitelist for segment file names. ffmpeg
@@ -86,6 +84,7 @@ type hlsSession struct {
 	done     chan struct{} // closed when ffmpeg exited
 	ready    chan struct{} // closed once the first segment or startup error is available
 	startErr error         // published by closing ready
+	waiters  int           // pending clients until ready, protected by hlsMu
 	evicting chan struct{} // protected by hlsMu, closed after disk cleanup
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -151,8 +150,8 @@ func (s *StreamingService) GetOrCreateHlsSession(path string, modTime time.Time,
 	return s.GetOrCreateHlsSessionContext(context.Background(), path, modTime, startSec)
 }
 
-// GetOrCreateHlsSessionContext lets followers abandon a shared startup
-// without cancelling the encoder for other clients.
+// GetOrCreateHlsSessionContext detaches cancelled callers and abandons
+// work only when the last client waiting for the first playlist leaves.
 func (s *StreamingService) GetOrCreateHlsSessionContext(ctx context.Context, path string, modTime time.Time, startSec int64) (*hlsSession, error) {
 	return s.hlsSession(ctx, path, modTime, startSec, true)
 }
@@ -243,17 +242,20 @@ func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string,
 				return nil, ctx.Err()
 			}
 		}
-		current.Touch()
-		s.hlsMu.Unlock()
-		select {
-		case <-current.ready:
-			if current.startErr != nil {
-				return nil, current.startErr
+		// An interrupted start still owns the directory until its waiter
+		// cleans up. Reconnects must not attach to the dying process.
+		if current.ctx != nil && current.ctx.Err() != nil && current.Running() {
+			s.hlsMu.Unlock()
+			select {
+			case <-current.done:
+				candidate = nil
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
 			}
-			return current, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
 		}
+		current.Touch()
+		return s.waitHlsReady(ctx, current)
 	}
 	if occupied && !restored {
 		s.hlsMu.Unlock()
@@ -262,6 +264,10 @@ func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string,
 	if !restored && !allowStart {
 		s.hlsMu.Unlock()
 		return nil, os.ErrNotExist
+	}
+	if !restored && !s.reserveTranscode() {
+		s.hlsMu.Unlock()
+		return nil, ErrTranscodeSlotUnavailable
 	}
 	sess := candidate
 	sess.lastAccess = time.Now()
@@ -278,17 +284,47 @@ func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string,
 	// Register and supersede in one critical section. Otherwise two
 	// concurrent seeks can each cancel the other's new encoder.
 	s.cancelSiblingSessions(sess)
-	s.hlsWorkers.Add(1)
-	defer s.hlsWorkers.Done()
-	s.hlsMu.Unlock()
+	s.hlsWorkers.Go(func() {
+		err := s.startHlsFFmpeg(sess)
+		s.hlsMu.Lock()
+		sess.startErr = err
+		close(sess.ready)
+		sess.waiters = 0
+		s.hlsMu.Unlock()
+		if err == nil {
+			s.startHlsReaper()
+		}
+	})
+	return s.waitHlsReady(ctx, sess)
+}
 
-	sess.startErr = s.startHlsFFmpeg(sess)
-	close(sess.ready)
-	if sess.startErr != nil {
-		return nil, sess.startErr
+// waitHlsReady takes ownership of hlsMu. Before publication every client,
+// including the creator, has an equal vote. Once the playlist is usable,
+// the session must outlive the request so segment fetches can follow.
+func (s *StreamingService) waitHlsReady(ctx context.Context, sess *hlsSession) (*hlsSession, error) {
+	select {
+	case <-sess.ready:
+	default:
+		sess.waiters++
 	}
-	s.startHlsReaper()
-	return sess, nil
+	s.hlsMu.Unlock()
+	select {
+	case <-sess.ready:
+		if sess.startErr != nil {
+			return nil, sess.startErr
+		}
+		return sess, nil
+	case <-ctx.Done():
+		s.hlsMu.Lock()
+		if sess.waiters > 0 {
+			sess.waiters--
+			if sess.waiters == 0 {
+				sess.cancel()
+			}
+		}
+		s.hlsMu.Unlock()
+		return nil, ctx.Err()
+	}
 }
 
 // cancelSiblingSessions kills still-running sessions transcoding the same
@@ -356,8 +392,8 @@ func (s *StreamingService) startHlsFFmpeg(sess *hlsSession) error {
 		s.dropHlsSession(sess)
 		return err
 	}
-	waitCtx, waitCancel := context.WithTimeout(sess.ctx, hlsSlotWaitTimeout)
-	release, acquired := s.acquireTranscodeSlot(waitCtx)
+	waitCtx, waitCancel := context.WithTimeout(sess.ctx, transcodeSlotWait)
+	release, acquired := s.acquireReservedSlot(waitCtx)
 	waitCancel()
 	if !acquired {
 		return fail(ErrTranscodeSlotUnavailable)

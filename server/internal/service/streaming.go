@@ -99,6 +99,9 @@ type StreamingService struct {
 	prober *encoderProber
 	// transcodeSem caps concurrent transcode sessions (spec 3.3); nil = no cap.
 	transcodeSem chan struct{}
+	// A reservation covers running and queued work. HLS joins do not
+	// reserve again, and a saturated queue cannot grow the session map.
+	transcodeReservations chan struct{}
 	// activeSessions counts sessions between acquire and release, exposed
 	// via TranscodeStatus for the admin endpoint.
 	activeSessions atomic.Int64
@@ -121,39 +124,74 @@ type StreamingService struct {
 func NewStreamingService(ffmpegPath string, encoderPreference []string, maxSessions int) *StreamingService {
 	// 自定义 ffmpeg 目录前插 PATH：exec 调用点统一使用字面量二进制名
 	activateToolDir(ffmpegPath)
-	var sem chan struct{}
+	var sem, reservations chan struct{}
 	if maxSessions > 0 {
 		sem = make(chan struct{}, maxSessions)
+		reservations = make(chan struct{}, min(maxSessions, math.MaxInt-transcodeQueueLimit)+transcodeQueueLimit)
 	}
 	return &StreamingService{
-		ffmpegPath:   ffmpegPath,
-		prober:       newEncoderProber(encoderPreference),
-		transcodeSem: sem,
-		hlsDir:       DefaultHlsCacheDir,
-		hlsSessions:  make(map[string]*hlsSession),
-		hlsStop:      make(chan struct{}),
-		hlsDiskCap:   DefaultHlsDiskCapBytes,
+		ffmpegPath:            ffmpegPath,
+		prober:                newEncoderProber(encoderPreference),
+		transcodeSem:          sem,
+		transcodeReservations: reservations,
+		hlsDir:                DefaultHlsCacheDir,
+		hlsSessions:           make(map[string]*hlsSession),
+		hlsStop:               make(chan struct{}),
+		hlsDiskCap:            DefaultHlsDiskCapBytes,
 	}
 }
 
-// acquireTranscodeSlot implements the session cap (spec 3.3). It queues
-// silently — no 429 — and abandons acquisition as soon as the client
-// disconnects, so a queued request spawns no ffmpeg at all.
-func (s *StreamingService) acquireTranscodeSlot(ctx context.Context) (release func(), acquired bool) {
-	if s.transcodeSem == nil {
-		s.activeSessions.Add(1)
-		return func() { s.activeSessions.Add(-1) }, true
+// Leave room for a small burst of independent players without retaining
+// unbounded requests during a Wi-Fi outage. Explicit unlimited mode bypasses
+// both limits. Both HLS and the legacy pipe use the same waiting budget.
+const transcodeQueueLimit = 8
+const transcodeSlotWait = 30 * time.Second
+
+func (s *StreamingService) reserveTranscode() bool {
+	if s.transcodeReservations == nil {
+		return true
 	}
 	select {
-	case s.transcodeSem <- struct{}{}:
-		s.activeSessions.Add(1)
-		return func() {
-			s.activeSessions.Add(-1)
-			<-s.transcodeSem
-		}, true
-	case <-ctx.Done():
+	case s.transcodeReservations <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *StreamingService) acquireTranscodeSlot(ctx context.Context) (func(), bool) {
+	if ctx.Err() != nil || !s.reserveTranscode() {
 		return nil, false
 	}
+	return s.acquireReservedSlot(ctx)
+}
+
+// acquireReservedSlot consumes one reservation. Release it either on failed
+// admission or together with the encoder slot when the process exits.
+func (s *StreamingService) acquireReservedSlot(ctx context.Context) (func(), bool) {
+	if s.transcodeSem != nil {
+		select {
+		case s.transcodeSem <- struct{}{}:
+		case <-ctx.Done():
+			<-s.transcodeReservations
+			return nil, false
+		}
+	}
+	release := func() {
+		if s.transcodeSem != nil {
+			<-s.transcodeSem
+			<-s.transcodeReservations
+		}
+	}
+	if ctx.Err() != nil {
+		release()
+		return nil, false
+	}
+	s.activeSessions.Add(1)
+	return func() {
+		s.activeSessions.Add(-1)
+		release()
+	}, true
 }
 
 // TranscodeStatus is the admin-facing snapshot of the transcode path.
@@ -286,23 +324,25 @@ func (s *StreamingService) serveTranscoded(w http.ResponseWriter, r *http.Reques
 		startSec = parsed
 	}
 
-	w.Header().Set("Content-Type", "video/mp4")
-	w.Header().Set("Transfer-Encoding", "chunked")
-	w.Header().Set("Accept-Ranges", "none")
-
 	// Frozen wire contract (spec 3.2): the client vcodec value is an
 	// allowlist lookup key only — never interpolated into argv.
 	enc := resolveVCodecParam(r.URL.Query().Get("vcodec"), s.prober.isUsable, s.prober.resolve())
 	args := buildTranscodeArgs(filePath, startSec, enc)
 
-	// Session cap (spec 3.3): queue silently; a queued request whose client
-	// disconnects spawns no ffmpeg at all.
-	release, acquired := s.acquireTranscodeSlot(r.Context())
+	wait, cancelWait := context.WithTimeout(r.Context(), transcodeSlotWait)
+	release, acquired := s.acquireTranscodeSlot(wait)
+	cancelWait()
 	if !acquired {
-		slog.Info("transcode session abandoned while queued", "file", filepath.Base(filePath))
-		return nil
+		if r.Context().Err() != nil {
+			return nil
+		}
+		return ErrTranscodeSlotUnavailable
 	}
 	defer release()
+
+	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("Transfer-Encoding", "chunked")
+	w.Header().Set("Accept-Ranges", "none")
 
 	slog.Info("transcode session started", "encoder", enc.Name, "file", filepath.Base(filePath), "startSec", startSec)
 	started := time.Now()

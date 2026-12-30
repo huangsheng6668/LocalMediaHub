@@ -117,13 +117,7 @@ func (h *Handler) SystemStream(c echo.Context) error {
 		return respondError(c, http.StatusForbidden, "access denied")
 	}
 
-	if err := h.streaming.ServeFile(c.Response().Writer, c.Request(), resolved); err != nil {
-		if os.IsNotExist(err) {
-			return respondNotFound(c, "file not found")
-		}
-		return respondInternalError(c, err)
-	}
-	return nil
+	return h.serveStream(c, resolved)
 }
 
 type DeleteRequest struct {
