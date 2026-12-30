@@ -1,0 +1,4 @@
+<resources>
+    <string name="video_seek_forward">快进</string>
+    <string name="video_seek_rewind">快退</string>
+</resources>

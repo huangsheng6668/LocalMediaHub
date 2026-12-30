@@ -60,10 +60,8 @@ import com.juziss.localmediahub.ui.component.GestureIndicator
 import com.juziss.localmediahub.ui.component.SeekState
 import com.juziss.localmediahub.ui.component.VolumeBrightnessPillHud
 import com.juziss.localmediahub.ui.component.rememberPlayerGestureListener
-import com.juziss.localmediahub.util.formatTime
 import com.juziss.localmediahub.viewmodel.VideoPlayerViewModel
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -629,7 +627,14 @@ fun VideoPlayerScreen(
         exoPlayer = exoPlayer,
         pausedText = pausedText,
         playingText = playingText,
-        onSeekStateChange = { overlay.seekState = it },
+        onSeekStateChange = { gesture ->
+            overlay.seekState.value = gesture
+            // ACTION_CANCEL supplies an empty state. Submit an actual release
+            // synchronously, before the next frame or another rapid drag.
+            if (!gesture.isSeeking && gesture.offsetMs != 0L) {
+                exoPlayer.seekTo(gesture.seekTarget(exoPlayer.duration))
+            }
+        },
         onBrightnessIndicatorChange = { overlay.brightnessIndicator = it },
         onVolumeIndicatorChange = { overlay.volumeIndicator = it },
         onPlayPauseIndicatorChange = { overlay.playPauseIndicator = it },
@@ -701,7 +706,6 @@ fun VideoPlayerScreen(
         // ---- Gesture indicator overlays (non-interactive, pass-through) ----
         if (!isInPipMode) {
             PlayerOverlays(
-                exoPlayer = exoPlayer,
                 overlay = overlay,
                 isBuffering = isBufferingState,
                 retryPolicy = retryPolicy,
@@ -744,18 +748,6 @@ fun VideoPlayerScreen(
     }
 }
 
-private fun formatSeekOffset(offsetMs: Long, minUnit: String, secUnit: String): String {
-    val seconds = abs(offsetMs) / 1000
-    val sign = if (offsetMs >= 0) "+" else "-"
-    return if (seconds >= 60) {
-        val min = seconds / 60
-        val sec = seconds % 60
-        "$sign${min}$minUnit${sec}$secUnit"
-    } else {
-        "$sign${seconds}$secUnit"
-    }
-}
-
 /**
  * Gesture overlay state, written by the touch listener dozens of times per
  * drag. Kept as a plain holder whose fields are snapshot states so that only
@@ -764,7 +756,7 @@ private fun formatSeekOffset(offsetMs: Long, minUnit: String, secUnit: String): 
  */
 @Stable
 private class PlayerOverlayState(initialShowRestartChip: Boolean = false) {
-    var seekState by mutableStateOf(SeekState())
+    val seekState = mutableStateOf(SeekState())
     var playPauseIndicator by mutableStateOf(GestureIndicator())
     var brightnessIndicator by mutableStateOf(GestureIndicator())
     var volumeIndicator by mutableStateOf(GestureIndicator())
@@ -781,78 +773,22 @@ private class PlayerOverlayState(initialShowRestartChip: Boolean = false) {
 
 /**
  * Non-interactive gesture chrome. Each leaf reads only its own slice of
- * [PlayerOverlayState]; the container itself reads none, so a seek drag
- * recomposes [SeekIndicator] alone and a volume drag only
- * [VolumeBrightnessPill].
+ * [PlayerOverlayState]. A seek invalidates only the indicator's drawing
+ * and accessibility description, leaving the player view untouched.
  */
 @Composable
 private fun BoxScope.PlayerOverlays(
-    exoPlayer: Player,
     overlay: PlayerOverlayState,
     isBuffering: State<Boolean>,
     retryPolicy: PlaybackRetryPolicy,
     onRestart: () -> Unit,
 ) {
-    SeekIndicator(exoPlayer, overlay)
+    SeekIndicator(overlay.seekState, Modifier.align(Alignment.Center))
     PlayPauseIndicator(overlay)
     VolumeBrightnessPill(overlay)
     DoubleTapRipples(overlay)
     RestartChip(overlay, onRestart)
     BufferingIndicator(isBuffering, retryPolicy)
-}
-
-@Composable
-private fun BoxScope.SeekIndicator(exoPlayer: Player, overlay: PlayerOverlayState) {
-    val seekState = overlay.seekState
-
-    // Apply seek on gesture end
-    LaunchedEffect(seekState.isSeeking) {
-        if (!seekState.isSeeking && seekState.offsetMs != 0L) {
-            // Use the base position recorded at gesture start — NOT the
-            // continuously-advancing currentPosition — so the final seek
-            // target matches what the user saw in the overlay indicator.
-            val basePos = seekState.basePositionMs
-            val maxPos = exoPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-            val newPos = (basePos + seekState.offsetMs).coerceIn(0L, maxPos)
-            // HLS era: both direct and transcoded (HLS) streams seek
-            // natively — the URL-rebuild workaround is gone.
-            exoPlayer.seekTo(newPos)
-            overlay.seekState = SeekState()
-        }
-    }
-
-    AnimatedVisibility(
-        visible = seekState.isSeeking,
-        enter = fadeIn(),
-        exit = fadeOut(),
-        modifier = Modifier.align(Alignment.Center)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            Icon(
-                painter = painterResource(if (seekState.offsetMs >= 0) R.drawable.ic_fast_forward else R.drawable.ic_fast_rewind),
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(24.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            val targetMs = (seekState.basePositionMs + seekState.offsetMs).coerceAtLeast(0L)
-            Text(
-                text = formatTime(targetMs) + "  " + formatSeekOffset(
-                    seekState.offsetMs,
-                    stringResource(R.string.video_seek_min),
-                    stringResource(R.string.video_seek_sec),
-                ),
-                color = Color.White,
-                fontSize = 16.sp
-            )
-        }
-    }
 }
 
 @Composable
