@@ -27,6 +27,15 @@ internal class SeekRangeDataSource(
 ) : DataSource by upstream {
     private class Prefix(val spec: DataSpec, val modified: String, val length: Long, val created: Long) {
         private val blocks = ArrayList<ByteArray>()
+        private var validatedAt = created
+        // Replaying bytes must never keep them alive indefinitely. Even with
+        // a matching (second-resolution) server timestamp, cap age at 24 s.
+        fun expired(time: Long) = time - validatedAt >= RETENTION_MS || time - created >= 2 * RETENTION_MS
+
+        fun revalidate(time: Long) {
+            if (!expired(time)) validatedAt = time
+        }
+
         var count = 0
             private set
 
@@ -71,7 +80,7 @@ internal class SeekRangeDataSource(
         position = dataSpec.position
         if (eligible) {
             val time = now()
-            recent.removeAll { time - it.created >= RETENTION_MS || !it.spec.sameMedia(dataSpec) }
+            recent.removeAll { it.expired(time) || !it.spec.sameMedia(dataSpec) }
             val hit = recent.lastOrNull { position - it.spec.position in 0L until it.count.toLong() }
             if (hit != null) {
                 recent.remove(hit)
@@ -136,6 +145,14 @@ internal class SeekRangeDataSource(
             recent.clear()
             close()
             throw IOException("Media range changed during seek")
+        }
+        // Only a successful conditional continuation confirms the resource
+        // for both recent ranges. No renewal on cache hits or transient 503s.
+        val time = now()
+        for (entry in recent) {
+            if (entry.length == prefix.length && entry.modified == prefix.modified &&
+                entry.spec.sameMedia(prefix.spec)
+            ) entry.revalidate(time)
         }
         return remaining
     }

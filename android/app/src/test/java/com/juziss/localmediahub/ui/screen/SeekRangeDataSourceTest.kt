@@ -288,9 +288,70 @@ class SeekRangeDataSourceTest {
         time = 19_400
         fetch(spec(11_656_797), 416 * 1024)
         assertEquals(listOf(initial, retry, retry, 8_451_055L), network.requests.map { it.position })
-        time = 21_500
+        // A matching conditional retry at 13,520 ms revalidated the tail.
+        time = 25_519
+        fetch(spec(11_656_797))
+        assertEquals(4, network.requests.size)
+        time = 25_520
         fetch(spec(11_656_797))
         assertEquals(5, network.requests.size)
+    }
+
+    @Test fun alternatingAfterOutageKeepsTheSixthAndFinalKeyframesWarm() {
+        // Device trial 1. Simulate fixed demuxer budgets for both versions.
+        val base = 9_651_853L
+        val retry = 12_043_917L
+        time = 6_200
+        source.open(spec(base))
+        verifyBytes(base, 24 * BLOCK)
+        time = 9_500
+        verifyBytes(base + 24 * BLOCK, (retry - base).toInt() - 24 * BLOCK)
+        source.close()
+        time = 11_300
+        network.status = 503
+        assertThrows(IOException::class.java) { fetch(spec(retry)) }
+        network.status = 0
+        time = 13_690
+        fetch(spec(retry), 2_336 * 1024)
+        val keyframes = listOf(8_451_055L, 11_656_797L, 8_858_268L, 12_056_693L)
+        val visits = listOf(0, 1, 0, 1, 2, 3, 2, 3, 2, 3)
+        val sizes = listOf(348_256, 950_000, 696_226, 950_000, 618_807,
+            679_498, 810_990, 679_498, 810_990, 810_807)
+        val upstream = mutableListOf<Long>()
+        val prior = network.requests.size
+        visits.forEachIndexed { i, key ->
+            time = 18_480L + 900L * i
+            val requests = network.requests.size
+            val position = keyframes[key]
+            fetch(spec(position), sizes[i])
+            upstream += if (network.requests.size == requests) 0L
+                else position + sizes[i] - network.requests.last().position
+        }
+        println("Seek network bytes per step = $upstream, requests = ${network.requests.size - prior}")
+        assertEquals(listOf(348_256L, 0L, 347_970L, 0L, 329_794L, 0L, 192_183L, 0L, 0L, 69_919L), upstream)
+        assertEquals(5, network.requests.size - prior)
+        assertEquals(12_797_581L, network.requests.last().position)
+    }
+
+    @Test fun failedRetryDoesNotRenewAndRevalidationHasAnAbsoluteAgeLimit() {
+        fetch(spec(17))
+        time = 11_990
+        network.status = 503
+        assertThrows(IOException::class.java) { fetch(spec(21)) }
+        network.status = 0
+        time = 12_000
+        fetch(spec(17))
+        assertEquals(3, network.requests.size)
+        time = 22_000
+        fetch(spec(21))
+        time = 32_000
+        fetch(spec(25))
+        time = 35_999
+        fetch(spec(17))
+        assertEquals(5, network.requests.size)
+        time = 36_000
+        fetch(spec(17))
+        assertEquals(6, network.requests.size)
     }
 
     @Test fun rejectedOrReplacedSuffixNeverSuppliesBytesAndInvalidatesPrefix() {
