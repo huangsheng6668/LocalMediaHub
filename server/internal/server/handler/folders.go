@@ -62,34 +62,17 @@ func (h *Handler) BrowseFolder(c echo.Context) error {
 			return respondError(c, http.StatusBadRequest, err.Error())
 		}
 
-		pathStr, err = service.ResolveBrowsePath(pathStr, h.cfg.Scan.GetRoots())
+		roots := h.cfg.Scan.GetRoots()
+		pathStr, err = service.ResolveBrowsePath(pathStr, roots)
 		if err != nil {
 			return respondError(c, http.StatusForbidden, "access denied")
 		}
 
-		// A2.2: 从 scanner cacheByDir 直接查目标目录的直接子文件。
-		// 替代原 GetCached + 全量遍历 + IsPathWithinRoots 过滤（50k 文件 ~5ms）。
-		// 行为变化：原实现返回递归子目录文件，新实现只返回直接子文件
-		// （客户端 BrowseScreen 进入目录后期望只看当前目录的文件）。
-		// GetCachedByDir 内部对结果按 Name 字典序排序，给前端稳定视图。
-		matchedFiles, err := h.scanner.GetCachedByDir(
-			c.Request().Context(),
-			h.cfg.Scan.GetRoots(),
-			pathStr,
-		)
+		page, _ := strconv.Atoi(c.QueryParam("page"))
+		pageSize, _ := strconv.Atoi(c.QueryParam("page_size"))
+		matchedFiles, err := h.scanner.GetCachedByDirPage(c.Request().Context(), roots, pathStr, page, pageSize)
 		if err != nil {
 			return respondInternalError(c, err)
-		}
-
-		// Optional pagination (page_size <= 0 = legacy full return; the
-		// deterministic Name ordering makes paging stable across requests).
-		if pageSize, _ := strconv.Atoi(c.QueryParam("page_size")); pageSize > 0 {
-			page, _ := strconv.Atoi(c.QueryParam("page"))
-			if page < 1 {
-				page = 1
-			}
-			start, end := paginateBounds(len(matchedFiles), page, pageSize)
-			matchedFiles = matchedFiles[start:end]
 		}
 
 		setJsonCacheBrief(c)
@@ -144,7 +127,7 @@ func (h *Handler) BrowseFolder(c echo.Context) error {
 	}
 	pageSize, _ := strconv.Atoi(c.QueryParam("page_size"))
 	if pageSize > 0 {
-		start, end := paginateBounds(len(files), page, pageSize)
+		start, end := service.PageBounds(len(files), page, pageSize)
 		files = files[start:end]
 	}
 

@@ -133,7 +133,7 @@ func (h *Handler) SystemBrowse(c echo.Context) error {
 	}
 	pageSize, _ := strconv.Atoi(c.QueryParam("page_size"))
 	if pageSize > 0 {
-		start, end := paginateBounds(len(files), page, pageSize)
+		start, end := service.PageBounds(len(files), page, pageSize)
 		files = files[start:end]
 	}
 

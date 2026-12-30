@@ -52,12 +52,19 @@ func (s *Scanner) GetCachedByType(ctx context.Context, roots []string, mediaType
 // GetCachedByDir returns a private copy of the directory's direct children,
 // ordered by name. An indexed but empty directory serializes as [].
 func (s *Scanner) GetCachedByDir(ctx context.Context, roots []string, dir string) ([]models.MediaFile, error) {
+	return s.GetCachedByDirPage(ctx, roots, dir, 1, 0)
+}
+
+// GetCachedByDirPage copies only the requested rows. Page order is stable
+// because the index sorted the direct children before publication.
+func (s *Scanner) GetCachedByDirPage(ctx context.Context, roots []string, dir string, page, pageSize int) ([]models.MediaFile, error) {
 	index, err := s.readIndex(ctx, roots)
 	if err != nil {
 		return nil, err
 	}
 	if files, ok := index.cacheByDir[PathKey(dir)]; ok {
-		return slices.Clone(files), nil
+		start, end := PageBounds(len(files), page, pageSize)
+		return slices.Clone(files[start:end]), nil
 	}
 	return []models.MediaFile{}, nil
 }

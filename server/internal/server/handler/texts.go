@@ -7,6 +7,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"github.com/localmediahub/server/internal/models"
+	"github.com/localmediahub/server/internal/service"
 )
 
 func (h *Handler) GetTexts(c echo.Context) error {
@@ -24,7 +25,7 @@ func (h *Handler) GetTexts(c echo.Context) error {
 		return respondInternalError(c, err)
 	}
 
-	start, end := paginateBounds(len(texts), page, pageSize)
+	start, end := service.PageBounds(len(texts), page, pageSize)
 
 	setJsonCacheStandard(c)
 	return c.JSON(http.StatusOK, models.PaginatedMediaFiles{

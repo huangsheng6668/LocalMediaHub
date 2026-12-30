@@ -221,18 +221,3 @@ const (
 func setJsonCacheBrief(c echo.Context)    { c.Response().Header().Set("Cache-Control", cacheBrief) }
 func setJsonCacheStandard(c echo.Context) { c.Response().Header().Set("Cache-Control", cacheStandard) }
 func setJsonCacheStatic(c echo.Context)   { c.Response().Header().Set("Cache-Control", cacheStatic) }
-
-// paginateBounds returns the [start, end) slice indices for a page-based
-// pagination, clamped to [0, total]. Used by GetVideos / GetImages which
-// previously duplicated this logic verbatim.
-func paginateBounds(total, page, pageSize int) (start, end int) {
-	start = (page - 1) * pageSize
-	end = start + pageSize
-	if start >= total {
-		start = total
-	}
-	if end > total {
-		end = total
-	}
-	return start, end
-}

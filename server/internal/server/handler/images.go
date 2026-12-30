@@ -27,7 +27,7 @@ func (h *Handler) GetImages(c echo.Context) error {
 		return respondInternalError(c, err)
 	}
 
-	start, end := paginateBounds(len(images), page, pageSize)
+	start, end := service.PageBounds(len(images), page, pageSize)
 
 	setJsonCacheStandard(c)
 	return c.JSON(http.StatusOK, models.PaginatedMediaFiles{

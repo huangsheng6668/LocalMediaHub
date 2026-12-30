@@ -27,7 +27,7 @@ func (h *Handler) GetVideos(c echo.Context) error {
 		return respondInternalError(c, err)
 	}
 
-	start, end := paginateBounds(len(videos), page, pageSize)
+	start, end := service.PageBounds(len(videos), page, pageSize)
 
 	setJsonCacheStandard(c)
 	return c.JSON(http.StatusOK, models.PaginatedMediaFiles{
