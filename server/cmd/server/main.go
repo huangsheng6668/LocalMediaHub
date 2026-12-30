@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"log/slog"
 	"net/http"
@@ -83,27 +84,39 @@ func runHeadless(cfg *config.Config) {
 		os.Exit(1)
 	}
 
-	// Graceful shutdown on Ctrl+C / SIGTERM: Server.Stop drains in-flight
-	// downloads, flushes durations.json + hot_directories.json and closes the
-	// tags DB. GUI mode already wires these signals; headless previously
-	// exited without any cleanup, corrupting half-written ZIP downloads and
-	// losing the persistence flushes.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-	go func() {
-		<-sigCh
-		slog.Info("Shutdown signal received, stopping server...")
-		if err := s.Stop(); err != nil {
-			slog.Error("Server stop error", "error", err)
-			os.Exit(1)
-		}
-		os.Exit(0)
-	}()
-
+	defer signal.Stop(sigCh)
 	slog.Info("LocalMediaHub Server Initialized", "ip", s.IP)
 	slog.Info("Starting LocalMediaHub (headless)", "host", cfg.Server.Host, "port", cfg.Server.Port)
-	if err := s.Start(); err != nil && err != http.ErrServerClosed {
+	if err := serveHeadless(s, sigCh); err != nil {
 		slog.Error("Server error", "error", err)
 		os.Exit(1)
 	}
+}
+
+type headlessServer interface {
+	Start() error
+	Stop() error
+}
+
+// ListenAndServe returns as soon as Shutdown closes the listener. Keep the
+// main goroutine alive until Stop has drained HTTP and waited for FFmpeg.
+func serveHeadless(s headlessServer, signals <-chan os.Signal) error {
+	done := make(chan error, 1)
+	go func() { done <- s.Start() }()
+	var listenErr, stopErr error
+	select {
+	case <-signals:
+		slog.Info("Shutdown signal received, stopping server...")
+		stopErr = s.Stop()
+		listenErr = <-done
+	case listenErr = <-done:
+		// Startup failure still owns the services created by server.New.
+		stopErr = s.Stop()
+	}
+	if errors.Is(listenErr, http.ErrServerClosed) {
+		listenErr = nil
+	}
+	return errors.Join(listenErr, stopErr)
 }
