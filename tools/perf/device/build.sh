@@ -7,6 +7,7 @@ case "${LMH_COMPARE:-r5-r6}" in
     r5-r6) out="$root/.cache/r6"; baseline=ceae000; candidate=5cc492a ;;
     r6-followup) out="$root/.cache/r6b"; baseline=5cc492a; candidate=433a163 ;;
     r6-recovery) out="$root/.cache/r6c"; baseline=4414eb0; candidate=81dddaf ;;
+    r6-reuse) out="$root/.cache/r6d"; baseline=744db5c; candidate=86f8d91 ;;
     *) echo 'Unknown LMH_COMPARE' >&2; exit 2 ;;
 esac
 variant=${1:-}
@@ -36,7 +37,7 @@ patch(manifest, 'com.juziss.localmediahub.video',pkg+'.video')
 patch(manifest, 'android:name=".MainActivity"', 'android:name=".BenchActivity"')
 patch('app/src/main/res/values/strings.xml','name="app_name">LocalMediaHub<', 'name="app_name">LMH Test '+sys.argv[1]+'<')
 patch('app/src/main/java/com/juziss/localmediahub/ui/screen/VideoPlayerScreen.kt', '                prepare()\n', '                com.juziss.localmediahub.BenchProbe.install(context, this)\n                prepare()\n')
-if sys.argv[2] == 'r6-recovery':
+if sys.argv[2] in ('r6-recovery', 'r6-reuse'):
     base = 'app/src/main/java/com/juziss/localmediahub/'
     probe = 'com.juziss.localmediahub.BenchProbe'
     patch(base+'BenchActivity.kt', 'const val recovery = false', 'const val recovery = true')
@@ -54,6 +55,19 @@ if sys.argv[2] == 'r6-recovery':
     patch(source, 'fetching = true', 'upstreamByte = spec.position\n        fetching = true')
     patch(source, 'override fun close() {', 'override fun close() {\n' +
           f'        if (active != null) {probe}.closed(openedAt, firstByte, upstreamByte, position)')
+    if sys.argv[2] == 'r6-reuse':
+        patch(base+'BenchActivity.kt', 'const val diagnostics = false', 'const val diagnostics = true')
+        patch(source, 'val hit = recent.lastOrNull', f'{probe}.range(position, recent.size, 0)\n            val hit = recent.lastOrNull')
+        patch(source, 'upstream.close()', f'{probe}.range(position, recent.size, -3)\n' +
+              f'            try {{ upstream.close() }} finally {{ {probe}.range(position, recent.size, -4) }}')
+        patch(source, 'catch (failure: IOException) {', """catch (failure: IOException) {
+            val signal = when {
+                failure is HttpDataSource.InvalidResponseCodeException -> failure.responseCode
+                failure.javaClass == InterruptedIOException::class.java ||
+                    failure.cause?.javaClass == InterruptedIOException::class.java -> -1
+                else -> -2
+            }
+            """ + probe + ".range(spec.position, recent.size, signal)")
 PY
 if [[ -x "$root/android/build/verify/run-media-checks.sh" || -f "$root/android/build/verify/run-media-checks.sh" ]]; then
     mkdir -p build

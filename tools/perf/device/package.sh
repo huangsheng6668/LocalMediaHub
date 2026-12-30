@@ -7,6 +7,7 @@ case "$LMH_COMPARE" in
     r5-r6) out="$PWD/../../../.cache/r6" ;;
     r6-followup) out="$PWD/../../../.cache/r6b" ;;
     r6-recovery) out="$PWD/../../../.cache/r6c" ;;
+    r6-reuse) out="$PWD/../../../.cache/r6d" ;;
     *) echo 'Unknown LMH_COMPARE' >&2; exit 2 ;;
 esac
 kit="$out/device-kit"
@@ -38,6 +39,7 @@ versions = {
     "r5-r6": ("1.6.3", "1.6.4"),
     "r6-followup": ("1.6.4", "1.6.5"),
     "r6-recovery": ("1.6.5", "1.6.6"),
+    "r6-reuse": ("1.6.6", "1.6.7"),
 }[comparison]
 for variant, version in zip(("before", "after"), versions):
     with ZipFile(variant + '.apk') as apk:
@@ -49,14 +51,18 @@ for variant, version in zip(("before", "after"), versions):
         markers = {b'seek-applied', b'drag-up'}
         if comparison != "r5-r6":
             markers.update({b'frameStages', b'dragHz'})
-        if comparison == "r6-recovery":
+        if comparison in ("r6-recovery", "r6-reuse"):
             markers.update({b'badgeDrawMS', b'sourceReads'})
         if version != '1.6.3':
             markers.add(b'SeekRangeDataSource;')
-        if version in ('1.6.5', '1.6.6'):
+        if comparison == 'r6-reuse':
+            markers.add(b'rangeEvents')
+        if version in ('1.6.5', '1.6.6', '1.6.7'):
             markers.add(b'PlaybackSources;')
-        if version == '1.6.6':
+        if version in ('1.6.6', '1.6.7'):
             markers.add(b'validatedAt')
+        if version == '1.6.7':
+            markers.add(b'openedAtPosition')
         for item in apk.namelist():
             if item.endswith('.dex'):
                 data = apk.read(item)

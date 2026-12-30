@@ -1,9 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 )
 
 type measurement struct {
@@ -81,6 +83,181 @@ func writeGestureTable(w io.Writer, pairs [][2]*summary, versions [2]string) {
 			fmt.Fprintf(w, " %d/%d（%.1f%%） | %d | %s |", n, len(pairs), 100*float64(n)/float64(len(pairs)), continuous, latency)
 		}
 		fmt.Fprintln(w)
+	}
+	if len(pairs[0][0].Gestures) == 10 {
+		writeRounds(w, pairs, versions)
+	}
+}
+
+type roundDetail struct {
+	round, missing int
+	badge          frameSummary
+	diagnostics    bool
+	closes         []int64
+	interruptions  int
+}
+
+// Both timestamps use elapsedRealtime. A callback carries no draw ID.
+// The probe reports loss only for the full run, so we cannot locate gaps.
+func describeRound(round int, t trace) roundDetail {
+	d := roundDetail{round: round, missing: t.Missing}
+	d.diagnostics = len(t.RangeEvents) > 0
+	var start, offset int64
+	for _, event := range t.RangeEvents {
+		at, position, code := event[0], event[1], event[3]
+		switch code {
+		case -3:
+			start, offset = at, position
+		case -4:
+			if start >= frameStartMS && start < frameEndMS && start <= at && offset == position {
+				d.closes = append(d.closes, at-start)
+			}
+			start = 0
+		case -1:
+			if at >= frameStartMS && at < frameEndMS {
+				d.interruptions++
+			}
+		}
+	}
+	if t.Missing != 0 {
+		return d
+	}
+	j := 0
+	for i, at := range t.BadgeDrawMS {
+		if at < frameStartMS || at >= frameEndMS {
+			continue
+		}
+		until := int64(frameEndMS)
+		if i+1 < len(t.BadgeDrawMS) {
+			until = min(until, t.BadgeDrawMS[i+1])
+		}
+		for j < len(t.Frames) && (t.Frames[j][0] < at || t.Frames[j][1] <= 0) {
+			j++
+		}
+		if j < len(t.Frames) && t.Frames[j][0] < until {
+			d.badge.add(t.Frames[j][1], t.Frames[j][2])
+			j++
+		}
+	}
+	return d
+}
+
+type clientBytes struct{ reused, total float64 }
+
+func (m *summary) clientBytes() clientBytes {
+	if m.NetworkBytes == nil || m.ReplayBytes == nil {
+		return clientBytes{}
+	}
+	r := float64(*m.ReplayBytes)
+	return clientBytes{r, r + float64(*m.NetworkBytes)}
+}
+
+func (b clientBytes) rate() string {
+	if b.total <= 0 {
+		return "—"
+	}
+	return fmt.Sprintf("%.2f%%", 100*b.reused/b.total)
+}
+
+func writeRounds(w io.Writer, pairs [][2]*summary, versions [2]string) {
+	pairs = slices.Clone(pairs)
+	slices.SortFunc(pairs, func(a, b [2]*summary) int { return cmp.Compare(a[0].detail.round, b[0].detail.round) })
+	fmt.Fprintln(w, "\n### 逐轮查看关键拖动")
+	fmt.Fprintln(w, "\n编号列为对应次松手至播放回调的毫秒数。“持续”表示没有新的播放回调且播放未中断。“—”表示窗口内未观察到恢复或缺少相应数据。累计缓冲从交互期内每次进入缓冲算到恢复就绪，可能跨过多次松手。")
+	fmt.Fprintln(w, "\n| 轮次 | 版本 | #2 | #6 | #7 | #8 | #9 | #10 | 累计缓冲（毫秒） | 客户端复用率 |\n|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+	var pooled [2]clientBytes
+	var matched int
+	var badges bool
+	for _, p := range pairs {
+		reads := [2]clientBytes{p[0].clientBytes(), p[1].clientBytes()}
+		if reads[0].total > 0 && reads[1].total > 0 {
+			matched++
+			for i, b := range reads {
+				pooled[i].reused += b.reused
+				pooled[i].total += b.total
+			}
+		}
+		for i, m := range p {
+			badges = badges || m.InteractiveDraws != nil
+			fmt.Fprintf(w, "| %d | %s |", m.detail.round, versions[i])
+			for _, n := range []int{2, 6, 7, 8, 9, 10} {
+				g := m.Gestures[n-1]
+				switch {
+				case g.PlayingMS != nil:
+					fmt.Fprintf(w, " %d |", *g.PlayingMS)
+				case g.Continuous:
+					fmt.Fprint(w, " 持续 |")
+				default:
+					fmt.Fprint(w, " — |")
+				}
+			}
+			buffer := "—"
+			if m.BufferSumMS != nil {
+				buffer = fmt.Sprint(*m.BufferSumMS)
+			}
+			fmt.Fprintf(w, " %s | %s |\n", buffer, reads[i].rate())
+		}
+	}
+	fmt.Fprintln(w, "\n客户端复用率 = 内存复用字节 ÷（网络读取字节 + 内存复用字节）。只计手机在第 18 至 27 秒内打开且采集结束前已关闭的原画区间，右端点除外。未采样或总字节为零时显示“—”。这个比例不能直接换算成流量节省量。")
+	if matched > 0 {
+		fmt.Fprintf(w, "\n按双方都有读取的 %d 组汇总字节，%s 复用率为 %s，%s 为 %s。\n", matched, versions[0], pooled[0].rate(), versions[1], pooled[1].rate())
+	}
+	if badges {
+		writeBadgeFrames(w, pairs, versions)
+	}
+	var header bool
+	for _, p := range pairs {
+		for side, m := range p {
+			d := m.detail
+			if !d.diagnostics {
+				continue
+			}
+			if !header {
+				fmt.Fprintln(w, "\n### 交互期原画请求关闭与中断")
+				fmt.Fprintln(w, "\n按手机时钟统计交互窗口内开始并记录到结束的上游关闭操作，耗时按发生顺序列出。中断计数仅含打开请求时观测到的中断异常，无法确定是否由手势触发。")
+				fmt.Fprintln(w, "\n| 轮次 | 版本 | 关闭耗时（毫秒） | 打开中断（次） |\n|---:|---|---|---:|")
+				header = true
+			}
+			closes := "—"
+			if len(d.closes) != 0 {
+				closes = fmt.Sprint(d.closes)
+			}
+			fmt.Fprintf(w, "| %d | %s | %s | %d |\n", d.round, versions[side], closes, d.interruptions)
+		}
+	}
+}
+
+func writeBadgeFrames(w io.Writer, pairs [][2]*summary, versions [2]string) {
+	fmt.Fprintln(w, "\n### 交互期缓冲提示绘制后的首个 UI 回调（代理指标）")
+	fmt.Fprintln(w, "\n提示首次绘制和回调都须在手机第 18 至 27 秒内，右端点除外。按毫秒时间戳取同毫秒或之后、下一次提示绘制前的首个有效回调。耗时来自该回调报告的整帧，无法确认是否对应提示绘制帧或推断提示开销。")
+	fmt.Fprintln(w, "\n超预算只统计有系统期限的帧。全程有回调漏记时无法确定漏记位置，整轮跳过匹配。旧探针未记录提示时显示“—”。")
+	fmt.Fprintln(w, "\n| 轮次 | 版本 | 回调匹配 / 提示 | 整帧耗时（毫秒，按出现顺序） | 超预算 / 有期限 |\n|---:|---|---:|---|---:|")
+	for _, p := range pairs {
+		for side, m := range p {
+			d := m.detail
+			match, duration, over := "—", "—", "—"
+			if m.InteractiveDraws != nil {
+				switch {
+				case *m.InteractiveDraws == 0:
+					match = "无提示"
+				case d.missing > 0:
+					match = fmt.Sprintf("跳过（全程漏记 %d 次）", d.missing)
+				default:
+					match = fmt.Sprintf("%d/%d", len(d.badge.times), *m.InteractiveDraws)
+				}
+			}
+			if len(d.badge.times) > 0 {
+				var times []string
+				for _, ns := range d.badge.times {
+					times = append(times, fmt.Sprintf("%.3f", millis(ns)))
+				}
+				duration = strings.Join(times, "、")
+			}
+			if d.badge.WithBudget > 0 {
+				over = fmt.Sprintf("%d/%d", d.badge.OverBudget, d.badge.WithBudget)
+			}
+			fmt.Fprintf(w, "| %d | %s | %s | %s | %s |\n", d.round, versions[side], match, duration, over)
+		}
 	}
 }
 

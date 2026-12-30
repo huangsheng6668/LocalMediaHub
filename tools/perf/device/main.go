@@ -219,6 +219,7 @@ type trace struct {
 	// A missing array in older traces means we cannot count its draws.
 	BadgeDrawMS       []int64   `json:"badgeDrawMS"`
 	SourceReads       [][]int64 `json:",omitempty"`
+	RangeEvents       [][]int64 `json:",omitempty"`
 	Missing           int
 	Rendered, Dropped *int
 	Events            [][]any
@@ -279,6 +280,7 @@ type gestureResult struct {
 }
 
 type summary struct {
+	detail                                   roundDetail
 	Gestures                                 []gestureResult `json:",omitempty"`
 	BadgeDraws, InteractiveDraws             *int64
 	ClosedSources, NetworkBytes, ReplayBytes *int64
@@ -311,6 +313,8 @@ func versionNames(id string) ([2]string, bool) {
 		return [2]string{"第五轮", "第六轮"}, true
 	case "r6-recovery":
 		return [2]string{"1.6.5", "1.6.6"}, true
+	case "r6-reuse":
+		return [2]string{"1.6.6", "1.6.7"}, true
 	case "r6-followup":
 		return [2]string{"1.6.4", "1.6.5"}, true
 	}
@@ -509,6 +513,12 @@ func summarize(t trace) (summary, error) {
 	if bufferStart == 0 {
 		s.BufferSumMS = &bufferSum
 	}
+	for _, event := range t.RangeEvents {
+		if len(event) != 5 || event[0] < 0 || event[1] < 0 || event[2] < 0 || event[2] > 2 ||
+			event[3] < -4 || event[4] < 0 || event[4] > 1 {
+			return summary{}, errors.New("invalid range diagnostic event")
+		}
+	}
 	// Only closed intervals with a validated direct response can be
 	// attributed to the player. Never subtract these from host snapshots.
 	for _, row := range t.SourceReads {
@@ -621,12 +631,13 @@ func (s *sample) recalculate() ([]int64, error) {
 		if err != nil {
 			return nil, err
 		}
+		s.Summary.detail = describeRound(s.Round, s.Trace)
 	}
 	_, identified := versionNames(s.Comparison)
 	s.Summary.currentProbe = identified || s.Summary.Releases > 0
 	s.Summary.requests(s.Requests, s.Summary.complete())
 	// R5/R6 only stored byte counts once each HTTP handler finished.
-	if n := s.Summary.OpenRequests; n != nil && *n > 0 && s.Comparison != "r6-followup" && s.Comparison != "r6-recovery" {
+	if n := s.Summary.OpenRequests; n != nil && *n > 0 && (!identified || s.Comparison == "r5-r6") {
 		s.Summary.LaterBytes = nil
 	}
 	return s.Summary.times, nil

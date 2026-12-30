@@ -29,10 +29,20 @@ class BenchActivity : Activity() {
 @androidx.media3.common.util.UnstableApi
 object BenchProbe {
     private const val recovery = false
+    private const val diagnostics = false
     @Volatile private var epoch = 0L
     private val badgeDraws = ArrayList<Long>()
     private var badgeVisible = false
     private val reads = ArrayList<JSONArray>()
+    private val ranges = ArrayList<JSONArray>()
+
+    // Isolated APK only. Codes: 0 lookup, positive HTTP status, -1 interruption,
+    // -2 other I/O, -3 and -4 mark upstream close. No URL, headers, or exception message is retained.
+    fun range(first: Long, cached: Int, code: Int) {
+        val row = JSONArray().put(SystemClock.elapsedRealtime() - epoch).put(first)
+            .put(cached).put(code).put(if (Thread.currentThread().isInterrupted) 1 else 0)
+        synchronized(ranges) { ranges.add(row) }
+    }
 
     fun badge(visible: Boolean) {
         if (visible && !badgeVisible) badgeDraws.add(SystemClock.elapsedRealtime() - epoch)
@@ -61,6 +71,7 @@ object BenchProbe {
         badgeVisible = false
         badgeDraws.clear()
         synchronized(reads) { reads.clear() }
+        synchronized(ranges) { ranges.clear() }
         fun elapsed() = SystemClock.elapsedRealtime() - start
         val events = JSONArray()
         val frames = JSONArray()
@@ -152,6 +163,7 @@ object BenchProbe {
                 result.put("badgeDrawMS", JSONArray(badgeDraws))
                     .put("sourceReads", synchronized(reads) { JSONArray(reads) })
             }
+            if (diagnostics) result.put("rangeEvents", synchronized(ranges) { JSONArray(ranges) })
             background.post {
                 val output = File(activity.filesDir, "frames.json")
                 val temp = File(activity.filesDir, "frames.tmp")
