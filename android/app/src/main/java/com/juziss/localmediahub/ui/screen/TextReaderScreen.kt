@@ -9,8 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -48,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -57,7 +52,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -70,7 +64,6 @@ import com.juziss.localmediahub.data.ScrollModeChapter
 import com.juziss.localmediahub.data.computeOverallPercent
 import com.juziss.localmediahub.ui.component.ScrollFabGroup
 import com.juziss.localmediahub.ui.component.calculateScrollFabVisibility
-import com.juziss.localmediahub.ui.component.reader.DragOutcome
 import com.juziss.localmediahub.ui.component.reader.PageTurnController
 import com.juziss.localmediahub.ui.component.reader.PageTurnDirection
 import com.juziss.localmediahub.ui.component.reader.PageTurnSimulator
@@ -81,15 +74,14 @@ import com.juziss.localmediahub.ui.component.reader.ReaderScrollbar
 import com.juziss.localmediahub.ui.component.reader.ReaderSettingsSheet
 import com.juziss.localmediahub.ui.component.reader.ReaderThemeWrapper
 import com.juziss.localmediahub.ui.component.reader.ReaderTopBar
-import com.juziss.localmediahub.ui.component.reader.resolveDragOutcome
-import com.juziss.localmediahub.ui.component.reader.shouldDragTakeOver
+import com.juziss.localmediahub.ui.component.reader.readerPageDrag
 import com.juziss.localmediahub.ui.component.reader.toCustomReaderColors
 import com.juziss.localmediahub.viewmodel.BleSettingsViewModel
 import com.juziss.localmediahub.viewmodel.TextReaderViewModel
-import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -121,8 +113,6 @@ fun TextReaderScreen(
     val bookmarks by viewModel.bookmarks.collectAsState()
     val bookmarkToast by viewModel.bookmarkToast.collectAsState()
     val chromeVisible by viewModel.chromeVisible.collectAsState()
-    @Suppress("unused")
-    val isBleDegraded by viewModel.isBleDegraded.collectAsState()
 
     val context = LocalContext.current
     val isHiltAvailable = remember(context) {
@@ -172,82 +162,42 @@ fun TextReaderScreen(
     val progress = remember { Animatable(1f) }
     var incoming by remember { mutableStateOf<IncomingPage?>(null) }
 
-    fun turn(direction: PageTurnDirection) {
+    fun turn(direction: PageTurnDirection, from: Float = 0f) {
+        if (incoming != null || viewModel.isLoading.value) return
+        val previous = snapshot(direction)
+        val style = settings.pageTurnStyle
         scope.launch {
-            val style = settings.pageTurnStyle
-            val previous = snapshot(direction)
-            val target = pageTurnController.turnTo(direction) { t ->
-                val ok = viewModel.loadChapter(t, resetScroll = true)
-                if (ok) {
-                    listState.scrollToItem(0, 0)
-                }
-                ok
-            }
-            if (target == null) return@launch
-            listState.scrollToItem(0, 0)
-            when (style) {
-                PageTurnStyle.NONE -> Unit // blocks 已刷新，直接显示新章
-                PageTurnStyle.COVER, PageTurnStyle.DRAG -> {
-                    // DRAG 样式下点击热区/按钮/❖ 走 COVER 式滑动
-                    incoming = previous
-                    progress.snapTo(0f)
-                    progress.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
-                    incoming = null
-                }
-                PageTurnStyle.SIMULATION -> {
-                    incoming = previous
-                    progress.snapTo(0f)
-                    progress.animateTo(1f, tween(400, easing = FastOutSlowInEasing))
-                    incoming = null
-                }
+            pageTurnController.turnTo(direction) { target ->
+                viewModel.loadChapter(target, resetScroll = true)
+            } ?: return@launch
+            // The chapter-positioning effect owns the list reset after the new
+            // chapter mounts. A detached LazyColumn cannot service scrollToItem.
+            if (style == PageTurnStyle.NONE) return@launch
+            val duration = if (style == PageTurnStyle.SIMULATION) 400 else 280
+            progress.snapTo(from)
+            incoming = previous
+            try {
+                progress.animateTo(1f, tween(duration, easing = FastOutSlowInEasing))
+            } finally {
+                incoming = null
             }
         }
     }
 
     var showSettings by remember { mutableStateOf(false) }
-
-    // ===== Task 12: DRAG 手势状态 =====
-    // 使用 remember 对象避免 drag 位移更新触发无意义 recomposition；
-    // incoming/progress 由 Animatable 驱动顶层渲染。
-    val density = LocalDensity.current
-    val dragSlopPx = remember(density) { with(density) { 8.dp.toPx() } }
-    val drag = remember {
-        object {
-            var takenOver = false
-            var preloaded = false
-            var totalDx = 0f
-            var totalDy = 0f
-            var direction: PageTurnDirection? = null
-            var previous: IncomingPage? = null
-        }
-    }
-
-    // Task 3 / I2: BLE 降级徽标。驱动源是仓库的 bleDegradedEvents
-    // SharedFlow —— 它在 *每个* BLE 兜底成功的章节上都发射一次（而非只在
-    // 布尔翻转时），所以长时间 BLE 降级期间徽标会在每次新章节送达时重新
-    // 显示并重新启动 3 秒自动消失计时器（spec §1.2 step 4 要求 per-delivery
-    // 反馈）。旧的 LaunchedEffect(isBleDegraded) 只在布尔值变化时重跑，导致
-    // 连续 BLE 章节期间徽标只在第一次出现，之后再也不显示 —— 已弃用。
     var showBleBadge by remember { mutableStateOf(false) }
-    // token 守护：每次发射递增；只有最近这次发射的 token 仍有效时才隐藏
-    // 徽标。这避免了"第一次发射的 3s 计时器到期后清掉第二次发射刚刚显示
-    // 的徽标"的竞态（连续 BLE 章节间隔 < 3s 时会发生）。
-    var badgeToken by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
-        viewModel.bleDegradedEvents.collect {
-            val myToken = ++badgeToken
+    LaunchedEffect(viewModel) {
+        // Consecutive deliveries extend one badge instead of queuing timers.
+        viewModel.bleDegradedEvents.collectLatest {
             showBleBadge = true
             delay(3000)
-            // 只有当这次发射仍是最近的一次时才隐藏 —— 否则更新的发射已
-            // 接管徽标生命周期，让它继续显示。
-            if (myToken == badgeToken) {
-                showBleBadge = false
-            }
+            showBleBadge = false
         }
     }
 
     // 当前阅读模式
     val isScrollMode = settings.readingMode == ReadingMode.SCROLL
+    val currentTurn by rememberUpdatedState<(PageTurnDirection) -> Unit> { turn(it) }
 
     // A chapter load temporarily removes the list. Defer positioning until its
     // new content is mounted, sharing the same effect as session restoration.
@@ -588,7 +538,7 @@ fun TextReaderScreen(
                         totalChaptersCount = totalChaptersCount,
                         isLoading = isLoading,
                         autoScrollSpeed = settings.autoScrollSpeed.takeIf { isAutoScrolling },
-                        onTurn = ::turn,
+                        onTurn = currentTurn,
                     )
                 },
             ) { padding ->
@@ -602,95 +552,14 @@ fun TextReaderScreen(
                                     val width = size.width.toFloat().coerceAtLeast(1f)
                                     val ratio = offset.x / width
                                     when {
-                                        ratio < 0.20f -> turn(PageTurnDirection.PREV)
-                                        ratio > 0.80f -> turn(PageTurnDirection.NEXT)
+                                        ratio < 0.20f -> currentTurn(PageTurnDirection.PREV)
+                                        ratio > 0.80f -> currentTurn(PageTurnDirection.NEXT)
                                         else -> viewModel.toggleChrome()
                                     }
                                 } else {
                                     viewModel.toggleChrome()
                                 }
                             }
-                        }
-                        // Task 12 fix-round-2: DRAG 翻页手势。使用 detectHorizontalDragGestures
-                        // 替代 detectDragGestures——此检测器仅响应水平拖动，垂直滑动穿透至子
-                        // LazyColumn 正常滚动。shouldDragTakeOver 的水平主导检查由框架内置的
-                        // 水平拖拽检测等效替代；resolveDragOutcome 仍用于松手 COMMIT/REVERT。
-                        .pointerInput(settings.pageTurnStyle) {
-                            if (settings.pageTurnStyle != PageTurnStyle.DRAG || isScrollMode) return@pointerInput
-                            detectHorizontalDragGestures(
-                                onDragStart = {
-                                    // 快照当前章状态（惰性：仅在水平拖拽确认后才记录，垂直滚动不触发）
-                                    drag.takenOver = false
-                                    drag.preloaded = false
-                                    drag.totalDx = 0f
-                                    drag.totalDy = 0f
-                                    drag.direction = null
-                                    drag.previous = null
-                                },
-                                onHorizontalDrag = { _, dragAmount ->
-                                    drag.totalDx += dragAmount
-                                    if (!drag.takenOver) {
-                                        drag.takenOver = true
-                                        drag.direction = if (drag.totalDx < 0) PageTurnDirection.NEXT else PageTurnDirection.PREV
-                                        // 异步预加载目标章
-                                        scope.launch {
-                                            val d = drag.direction ?: return@launch
-                                            drag.previous = snapshot(d)
-                                            val target = pageTurnController.turnTo(d) { t ->
-                                                viewModel.loadChapter(t, resetScroll = true)
-                                            }
-                                            if (target == null) {
-                                                drag.takenOver = false
-                                                return@launch
-                                            }
-                                            drag.preloaded = true
-                                            incoming = drag.previous
-                                            val w = size.width.toFloat().coerceAtLeast(1f)
-                                            progress.snapTo((abs(drag.totalDx) / w).coerceIn(0f, 1f))
-                                        }
-                                    }
-                                    // 预加载完成后每帧更新 overlay 位置
-                                    if (drag.preloaded && incoming != null) {
-                                        scope.launch {
-                                            val w = size.width.toFloat().coerceAtLeast(1f)
-                                            progress.snapTo((abs(drag.totalDx) / w).coerceIn(0f, 1f))
-                                        }
-                                    }
-                                },
-                                onDragEnd = {
-                                    if (drag.takenOver && drag.preloaded && incoming != null) {
-                                        val w = size.width.toFloat().coerceAtLeast(1f)
-                                        val outcome = resolveDragOutcome(drag.totalDx / w)
-                                        when (outcome) {
-                                            DragOutcome.COMMIT -> scope.launch {
-                                                progress.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
-                                                listState.scrollToItem(0, 0)
-                                                incoming = null
-                                                drag.takenOver = false
-                                                drag.preloaded = false
-                                            }
-                                            DragOutcome.REVERT -> scope.launch {
-                                                progress.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
-                                                drag.previous?.let { viewModel.loadChapter(it.chapter.chapterIndex, resetScroll = true) }
-                                                incoming = null
-                                                drag.takenOver = false
-                                                drag.preloaded = false
-                                            }
-                                        }
-                                    }
-                                },
-                                onDragCancel = {
-                                    // LOW fix: 所有清理包在同一个协程内，与 onDragEnd 一致
-                                    if (drag.takenOver) {
-                                        scope.launch {
-                                            incoming = null
-                                            drag.previous?.let { viewModel.loadChapter(it.chapter.chapterIndex, resetScroll = true) }
-                                            drag.takenOver = false
-                                            drag.preloaded = false
-                                        }
-                                    }
-                                },
-                            )
                         }
                 ) {
                     // 沉浸模式下底部微光进度条（苔绿）
@@ -784,9 +653,14 @@ fun TextReaderScreen(
                                 contentDp = contentDp,
                                 listState = listState,
                                 onBookmark = { block, index -> viewModel.addBookmarkFromParagraph(block, index) },
-                                onTurn = ::turn,
+                                onTurn = currentTurn,
                                 onToggleChrome = { viewModel.toggleChrome() },
                                 loadingMore = isScrollMode && isScrollLoadingMore,
+                                modifier = Modifier.readerPageDrag(
+                                    enabled = !isScrollMode && settings.pageTurnStyle == PageTurnStyle.DRAG && incoming == null,
+                                    chapterIndex = idx,
+                                    onCommit = ::turn,
+                                ),
                             )
                             if (!isScrollMode) incoming?.let { inc ->
                                 val reverse = inc.direction == PageTurnDirection.PREV

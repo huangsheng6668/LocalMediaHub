@@ -67,13 +67,14 @@ internal fun ReaderChapterContent(
     onBookmark: (block: Int, chapter: Int) -> Unit,
     onTurn: (PageTurnDirection) -> Unit,
     onToggleChrome: () -> Unit,
+    modifier: Modifier = Modifier,
     loadingMore: Boolean = false,
     snapshot: Boolean = false,
 ) {
     val chapterMode = settings.readingMode == ReadingMode.CHAPTER
     LazyColumn(
         state = listState,
-        modifier = Modifier.width(contentDp).then(
+        modifier = modifier.width(contentDp).then(
             if (snapshot) Modifier.background(MaterialTheme.colorScheme.background).clearAndSetSemantics { }
             else Modifier,
         ),

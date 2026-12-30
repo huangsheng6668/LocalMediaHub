@@ -13,6 +13,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.size
+import com.juziss.localmediahub.ui.component.reader.readerPageDrag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -134,6 +139,24 @@ class TextReaderScreenThemeTest {
         composeRule.onNodeWithText("第一章 开端").assertIsDisplayed()
         composeRule.onNodeWithText("❖").assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertEquals(1, nextChapterCalls) }
+    }
+
+    @Test
+    fun chapter_drag_only_loads_after_a_committed_release() {
+        val turns = mutableListOf<PageTurnDirection>()
+        composeRule.setContent {
+            Text("拖动", Modifier.size(260.dp).readerPageDrag(true, 1) { direction, _ -> turns += direction })
+        }
+        val content = composeRule.onNodeWithText("拖动")
+        content.performTouchInput {
+            swipe(center, center - Offset(width * .2f, 0f))
+            down(center)
+            moveBy(Offset(width * .45f, 0f))
+            cancel()
+        }
+        composeRule.runOnIdle { assertTrue(turns.isEmpty()) }
+        content.performTouchInput { swipe(center, center - Offset(width * .48f, 0f)) }
+        composeRule.runOnIdle { assertEquals(listOf(PageTurnDirection.NEXT), turns) }
     }
 
     @Test
