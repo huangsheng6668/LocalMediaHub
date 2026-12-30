@@ -79,6 +79,7 @@ export const elements = {
     btnCloseVideoModal: document.getElementById('btn-close-video-modal'),
 
     videoStatusOverlay: document.getElementById('video-status-overlay'),
+    btnVideoRetry: document.getElementById('btn-video-retry'),
     videoStatusLabel: document.getElementById('video-status-label'),
 
     // Custom controls

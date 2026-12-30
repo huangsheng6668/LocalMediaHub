@@ -386,3 +386,7 @@
     .controls-buttons-row .controls-left, .controls-buttons-row .controls-right { gap: 2px; }
     .video-speed-menu { max-height: 42dvh; }
 }
+.video-status-overlay { flex-direction: column; gap: 10px; }
+.video-status-overlay.needs-action .video-status-label::before { display: none; }
+#btn-video-retry { pointer-events: auto; }
+#btn-video-retry[hidden] { display: none; }

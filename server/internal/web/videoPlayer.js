@@ -5,6 +5,7 @@ import { showToast } from './toast.js';
 import { elements } from './dom.js';
 import { formatTime } from './utils.js';
 import { deleteMediaFile } from './delete.js';
+import { createRecovery } from './playbackRecovery.js';
 import { wheelToVolume } from './videoHelpers.js';
 import { saveProgress, loadProgress, clearProgress, isCompleted } from './videoProgress.js';
 import {
@@ -15,6 +16,10 @@ import {
 import { openModalFocus, closeModalFocus } from './modalFocus.js';
 
 // Module-scoped player state (shared across the player's internal helpers).
+let sourceSeq = 0;
+let durationController = null;
+let wantPlay = false;
+const recovery = createRecovery(showVideoStatus);
 let controlsTimeout;
 let lastProgressSaveMs = 0;
 let keyboardSeekTimer = null;
@@ -63,8 +68,10 @@ function destroyHls() {
 // Status overlay: "定位中…" while an anchored HLS session warms up and
 // "缓冲中…" when playback stalls. Re-anchoring pauses the element instead of
 // destroying it, so the last decoded frame stays on screen underneath.
-function showVideoStatus(text) {
+function showVideoStatus(text, manual = false) {
     if (!elements.videoStatusOverlay) return;
+    elements.btnVideoRetry.hidden = !manual;
+    elements.videoStatusOverlay.classList.toggle('needs-action', manual);
     elements.videoStatusLabel.textContent = text;
     elements.videoStatusOverlay.hidden = false;
 }
@@ -80,11 +87,12 @@ function clearBufferingTimer() {
 }
 
 function scheduleBufferingOverlay() {
-    if (!state.playingFile || reanchorPending) return;
+    recovery.interrupted();
+    if (!state.playingFile || reanchorPending || recovery.pending) return;
     clearBufferingTimer();
     bufferingTimer = setTimeout(() => {
         bufferingTimer = null;
-        if (state.playingFile && !reanchorPending && elements.videoPlayer.readyState < 3) {
+        if (state.playingFile && !reanchorPending && !recovery.pending && elements.videoPlayer.readyState < 3) {
             showVideoStatus('缓冲中…');
         }
     }, 300);
@@ -135,9 +143,9 @@ function applySource(url, strategy, seekSec) {
     const video = elements.videoPlayer;
     destroyHls();
     const targetSeek = (seekSec && seekSec > 0) ? seekSec : 0;
-    // Always reset DOM element currentTime so previous playback position
-    // does not linger and stall the newly attached media.
-    video.currentTime = targetSeek;
+    video.onloadedmetadata = null;
+    const rate = video.playbackRate;
+    video.defaultPlaybackRate = rate;
 
     if (strategy === 'hlsjs') {
         hls = new window.Hls({
@@ -155,18 +163,19 @@ function applySource(url, strategy, seekSec) {
                 if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
             },
         });
-        hls.loadSource(url);
-        hls.attachMedia(video);
+        const instance = hls;
+        let triedMediaRecovery = false;
 
         if (window.Hls.Events && window.Hls.Events.MANIFEST_PARSED) {
             hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+                if (instance !== hls) return;
                 video.currentTime = targetSeek;
-                video.play().catch(() => {});
+                if (wantPlay) video.play().catch(() => {});
             });
         }
         if (window.Hls.Events && window.Hls.Events.ERROR && window.Hls.ErrorTypes) {
             hls.on(window.Hls.Events.ERROR, (event, data) => {
-                if (!data || !data.fatal) return;
+                if (instance !== hls || !state.playingFile || !data?.fatal || reanchorPending || recovery.pending) return;
                 switch (data.type) {
                     case window.Hls.ErrorTypes.NETWORK_ERROR:
                         // A 404 on a fragment or playlist means the session
@@ -186,31 +195,44 @@ function applySource(url, strategy, seekSec) {
                             reanchorHls(state.playingFile, absPos);
                             break;
                         }
-                        console.warn('HLS fatal network error, recovering...', data.details);
-                        if (reanchorPending) break;
-                        if (hls) hls.startLoad();
+                        clearBufferingTimer();
+                        instance.stopLoad();
+                        recovery.failed(data.response?.code ?? 0,
+                            data.networkDetails?.getResponseHeader?.('Retry-After'), () => {
+                                if (instance !== hls) return;
+                                // Retry the same session. Only the special 404 path above
+                                // may create a new anchor and occupy another ffmpeg slot.
+                                if (data.details?.startsWith('manifest')) instance.loadSource(url);
+                                else instance.startLoad(video.currentTime || 0);
+                                if (wantPlay) video.play().catch(() => {});
+                            });
                         break;
                     case window.Hls.ErrorTypes.MEDIA_ERROR:
-                        console.warn('HLS fatal media error, recovering...', data.details);
-                        hls.recoverMediaError();
+                        if (triedMediaRecovery) recovery.failed(422, null, retryCurrentSource);
+                        else {
+                            triedMediaRecovery = true;
+                            instance.recoverMediaError();
+                        }
                         break;
                     default:
-                        console.error('HLS unrecoverable error:', data);
-                        destroyHls();
-                        hideVideoStatus();
+                        recovery.failed(422, null, retryCurrentSource);
                         break;
                 }
             });
         }
+        instance.loadSource(url);
+        instance.attachMedia(video);
         return;
     }
     video.src = withMediaAuthToken(url);
-    video.load();
     if (targetSeek > 0) {
-        video.addEventListener('loadedmetadata', function seekOnce() {
+        video.onloadedmetadata = () => {
+            video.onloadedmetadata = null;
             video.currentTime = targetSeek;
-        }, { once: true });
+        };
     }
+    video.load();
+    if (wantPlay) video.play().catch(() => {});
 }
 
 // updateSourceButtonState mirrors the active source mode on the control
@@ -226,7 +248,17 @@ function updateSourceButtonState() {
 // startDirectPlayback attaches the original file over HTTP Range. The browser
 // demuxes/decodes natively, so seeking is instant and no ffmpeg session is
 // created; hls.js is not even loaded on this path (spec 2026-10-30).
+function retryCurrentSource() {
+    const file = state.playingFile;
+    if (!file) return;
+    const video = elements.videoPlayer;
+    const start = state.transcodeStartOffset + (video.currentTime || (!video.readyState ? directPlayStartSec : 0));
+    if (state.useTranscode) startHlsPlayback(file, start);
+    else startDirectPlayback(file, start);
+}
+
 function startDirectPlayback(file, seekSec) {
+    sourceSeq++;
     const startSec = seekSec > 0 ? seekSec : 0;
     state.useTranscode = false;
     state.transcodeStartOffset = 0;
@@ -243,7 +275,10 @@ function startDirectPlayback(file, seekSec) {
 // the absolute position so playback resumes without clamping.
 async function startHlsPlayback(file, seekSec) {
     const startSec = seekSec > 0 ? seekSec : 0;
+    const seq = ++sourceSeq;
     await loadHls();
+    if (seq !== sourceSeq || state.playingFile !== file) return;
+    directPlayStartSec = 0;
     hlsStrategy = resolveHlsStrategy(elements.videoPlayer);
     state.useTranscode = true;
     state.transcodeStartOffset = startSec;
@@ -288,6 +323,7 @@ async function prewarmHlsPlaylist(file, startSec) {
 // frame keeps showing while the anchored session warms up; a newer seek or a
 // modal close invalidates the in-flight pass via reanchorSeq.
 async function reanchorHls(file, targetTime) {
+    recovery.reset();
     const startSec = Math.max(0, Math.floor(targetTime));
     const seq = ++reanchorSeq;
     const isStale = () => seq !== reanchorSeq || state.playingFile !== file;
@@ -301,7 +337,6 @@ async function reanchorHls(file, targetTime) {
         state.transcodeStartOffset = startSec;
         applySource(buildHlsPlaylistUrl(state.apiBase, file.path, startSec), hlsStrategy, 0);
         showVideoStatus('缓冲中…');
-        elements.videoPlayer.play().catch(() => {});
     };
 
     try {
@@ -346,9 +381,11 @@ function setControlIcon(button, name) {
 // Custom controls: Play / Pause toggle
 function togglePlayPause() {
     if (elements.videoPlayer.paused) {
-        elements.videoPlayer.play();
+        wantPlay = true;
+        elements.videoPlayer.play().catch(() => {});
         setControlIcon(elements.btnVideoPlayPause, 'pause');
     } else {
+        wantPlay = false;
         elements.videoPlayer.pause();
         setControlIcon(elements.btnVideoPlayPause, 'play');
     }
@@ -410,6 +447,11 @@ export async function openVideoPlayer(file) {
         return;
     }
 
+    recovery.reset();
+    wantPlay = true;
+    const session = new AbortController();
+    durationController?.abort();
+    durationController = session;
     state.playingFile = file;
     state.transcodeStartOffset = 0;
     state.videoDuration = 0;
@@ -436,7 +478,7 @@ export async function openVideoPlayer(file) {
     // 续播：读取上次进度，决定起点（优先使用本地记录中的 duration 快速展示）。
     // 直连与 HLS 共用同一个绝对时间轴；起点如何应用由 startDirectPlayback /
     // startHlsPlayback 分别处理（原生 seek vs 转码锚点）。
-    const saved = loadProgress(file.relative_path);
+    const saved = loadProgress(file.relative_path || file.path);
     let startSec = 0;
     if (saved && !isCompleted(saved.positionMs, saved.durationMs)) {
         startSec = Math.floor(saved.positionMs / 1000);
@@ -448,7 +490,7 @@ export async function openVideoPlayer(file) {
         showToast(`已从 ${formatTime(startSec)} 继续`, 'info');
     } else if (saved && isCompleted(saved.positionMs, saved.durationMs)) {
         // 上次看完了：清除记录，这次从头播
-        clearProgress(file.relative_path);
+        clearProgress(file.relative_path || file.path);
     }
 
     // 重置倍速到 1x + 关闭菜单 + 高亮 1x（每次打开新视频）
@@ -471,10 +513,10 @@ export async function openVideoPlayer(file) {
     } else {
         await startHlsPlayback(file, startSec);
     }
-    elements.videoPlayer.play().catch(() => {});
+    if (session.signal.aborted) return;
 
     // 并行异步获取权威时长，完成后平滑更新进度条与时间显示
-    apiRequest(`${state.apiBase}/api/v1/media/duration?path=${encodeURIComponent(file.path)}`)
+    apiRequest(`${state.apiBase}/api/v1/media/duration?path=${encodeURIComponent(file.path)}`, { signal: session.signal })
         .then(data => {
             if (state.playingFile && state.playingFile.path === file.path && data.duration > 0) {
                 state.videoDuration = data.duration;
@@ -484,7 +526,7 @@ export async function openVideoPlayer(file) {
             }
         })
         .catch(e => {
-            console.error('Error fetching duration:', e);
+            if (!session.signal.aborted) console.warn('无法获取视频时长');
         });
 }
 
@@ -496,13 +538,12 @@ function fallbackToTranscode(message) {
     if (!file || directFallbackPending) return;
     directFallbackPending = true;
     directPlayBlocked.add(file.path);
-    const pos = Math.max(directPlayStartSec, elements.videoPlayer.currentTime || 0);
+    const pos = elements.videoPlayer.currentTime || directPlayStartSec;
     const seekSec = Math.max(0, Math.floor(pos));
     showToast(message, 'info');
     startHlsPlayback(file, seekSec)
         .then(() => {
-            directFallbackPending = false;
-            elements.videoPlayer.play().catch(() => {});
+            if (state.playingFile === file) directFallbackPending = false;
         })
         .catch(err => {
             directFallbackPending = false;
@@ -513,19 +554,25 @@ function fallbackToTranscode(message) {
 
 // All video-player-related event listener registrations (moved from setupEventListeners).
 export function setupVideoPlayerListeners(elements) {
+    elements.btnVideoRetry.addEventListener('click', () => recovery.retryNow());
     // Close Video Modal
     elements.btnCloseVideoModal.addEventListener('click', () => {
+        recovery.reset();
+        sourceSeq++;
+        durationController?.abort();
+        durationController = null;
+        wantPlay = false;
+        elements.videoPlayer.onloadedmetadata = null;
         elements.videoPlayer.pause();
         clearTimeout(keyboardSeekTimer);
         clearTimeout(controlsTimeout);
         keyboardSeekTimer = null;
         keyboardSeekTarget = null;
-        destroyHls();
         hlsStrategy = 'none';
         // 关闭前 flush 最终进度
         if (state.playingFile && state.videoDuration > 0) {
             const posMs = (state.transcodeStartOffset + elements.videoPlayer.currentTime) * 1000;
-            saveProgress(state.playingFile.relative_path, {
+            saveProgress(state.playingFile.relative_path || state.playingFile.path, {
                 positionMs: posMs,
                 durationMs: state.videoDuration * 1000,
             });
@@ -533,6 +580,7 @@ export function setupVideoPlayerListeners(elements) {
         // 先清 playingFile 再卸载媒体源：removeAttribute + load() 可能派发
         // 异步 error，避免直连回退监听把它当成播放失败。
         state.playingFile = null;
+        destroyHls();
         directPlayStartSec = 0;
         directFallbackPending = false;
         reanchorSeq++;
@@ -578,7 +626,7 @@ export function setupVideoPlayerListeners(elements) {
         // 暂停时 flush 进度
         if (state.playingFile && state.videoDuration > 0) {
             const posMs = (state.transcodeStartOffset + elements.videoPlayer.currentTime) * 1000;
-            saveProgress(state.playingFile.relative_path, {
+            saveProgress(state.playingFile.relative_path || state.playingFile.path, {
                 positionMs: posMs,
                 durationMs: state.videoDuration * 1000,
             });
@@ -588,7 +636,7 @@ export function setupVideoPlayerListeners(elements) {
     // 播放结束：清除进度记录（已看完）
     elements.videoPlayer.addEventListener('ended', () => {
         if (state.playingFile) {
-            clearProgress(state.playingFile.relative_path);
+            clearProgress(state.playingFile.relative_path || state.playingFile.path);
         }
     });
 
@@ -596,7 +644,8 @@ export function setupVideoPlayerListeners(elements) {
     elements.btnVideoSource.addEventListener('click', () => {
         const file = state.playingFile;
         if (!file || reanchorPending) return;
-        const wasPlaying = !elements.videoPlayer.paused;
+        recovery.reset();
+        hideVideoStatus();
         const absolutePos = state.transcodeStartOffset + (elements.videoPlayer.currentTime || 0);
         const seekSec = Math.max(0, Math.floor(absolutePos));
         if (state.useTranscode) {
@@ -607,7 +656,7 @@ export function setupVideoPlayerListeners(elements) {
                 showToast('切换转码失败，请稍后重试', 'error');
             });
         }
-        if (wasPlaying) elements.videoPlayer.play().catch(() => {});
+
     });
 
     // Direct-play fallback (spec 2026-10-30): a native <video> source the
@@ -617,9 +666,14 @@ export function setupVideoPlayerListeners(elements) {
     // left alone — they must not mask token or connectivity problems.
     elements.videoPlayer.addEventListener('error', () => {
         const file = state.playingFile;
-        if (!file || state.useTranscode || directFallbackPending) return;
+        if (!file || directFallbackPending || reanchorPending || hls || recovery.pending) return;
         if (!elements.videoPlayer.currentSrc) return;
         const mediaErr = elements.videoPlayer.error;
+        if (mediaErr?.code === 2 || (state.useTranscode && mediaErr?.code > 1)) {
+            clearBufferingTimer();
+            recovery.failed(mediaErr.code === 2 ? 0 : 422, null, retryCurrentSource);
+            return;
+        }
         if (!mediaErr || !isUnsupportedMediaError(mediaErr.code)) return;
         fallbackToTranscode('浏览器无法直连该视频，已自动切换转码');
     });
@@ -676,21 +730,23 @@ export function setupVideoPlayerListeners(elements) {
     // short seeks do not flash the overlay.
     elements.videoPlayer.addEventListener('waiting', scheduleBufferingOverlay);
     elements.videoPlayer.addEventListener('playing', () => {
+        recovery.playing(Date.now());
         clearBufferingTimer();
         hideVideoStatus();
     });
     elements.videoPlayer.addEventListener('canplay', () => {
-        if (reanchorPending) return;
+        if (reanchorPending || recovery.pending) return;
         clearBufferingTimer();
         hideVideoStatus();
     });
     elements.videoPlayer.addEventListener('seeked', () => {
-        if (reanchorPending) return;
+        if (reanchorPending || recovery.pending) return;
         clearBufferingTimer();
         hideVideoStatus();
     });
     elements.videoPlayer.addEventListener('pause', () => {
-        if (reanchorPending) return;
+        recovery.interrupted();
+        if (reanchorPending || recovery.pending) return;
         hideVideoStatus();
     });
 
@@ -699,13 +755,15 @@ export function setupVideoPlayerListeners(elements) {
         if (!state.playingFile) return;
         const currentAbsoluteTime = state.transcodeStartOffset + elements.videoPlayer.currentTime;
 
-        // Update progress bar value (unless user is dragging it)
+        if (!elements.videoPlayer.paused && elements.videoPlayer.readyState >= 3 && !recovery.pending) {
+            recovery.playing(Date.now());
+        }
         if (!state.isDraggingProgress) updateTime(currentAbsoluteTime);
 
         // 节流写进度：每 5s 存一次绝对位置
         const now = Date.now();
         if (state.videoDuration > 0 && now - lastProgressSaveMs >= 5000) {
-            saveProgress(state.playingFile.relative_path, {
+            saveProgress(state.playingFile.relative_path || state.playingFile.path, {
                 positionMs: currentAbsoluteTime * 1000,
                 durationMs: state.videoDuration * 1000,
             });
