@@ -1,80 +1,50 @@
 package com.juziss.localmediahub.ui.screen
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.ui.platform.LocalDensity
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.stringResource
-import com.juziss.localmediahub.R
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.BottomAppBar
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,49 +52,48 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextIndent
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
-import com.juziss.localmediahub.data.Bookmark
+import com.juziss.localmediahub.R
+import com.juziss.localmediahub.ble.BleConnState
 import com.juziss.localmediahub.data.PageTurnStyle
 import com.juziss.localmediahub.data.ReaderListLayout
 import com.juziss.localmediahub.data.ReadingMode
 import com.juziss.localmediahub.data.ScrollModeChapter
 import com.juziss.localmediahub.data.computeOverallPercent
-import com.juziss.localmediahub.ui.component.reader.ReaderChapterList
-import com.juziss.localmediahub.ui.component.reader.ReaderScrollbar
 import com.juziss.localmediahub.ui.component.ScrollFabGroup
 import com.juziss.localmediahub.ui.component.calculateScrollFabVisibility
-import com.juziss.localmediahub.ui.component.reader.ReaderSettingsSheet
+import com.juziss.localmediahub.ui.component.reader.DragOutcome
 import com.juziss.localmediahub.ui.component.reader.PageTurnController
 import com.juziss.localmediahub.ui.component.reader.PageTurnDirection
 import com.juziss.localmediahub.ui.component.reader.PageTurnSimulator
+import com.juziss.localmediahub.ui.component.reader.ReaderBottomBar
+import com.juziss.localmediahub.ui.component.reader.ReaderChapterContent
+import com.juziss.localmediahub.ui.component.reader.ReaderDrawer
+import com.juziss.localmediahub.ui.component.reader.ReaderScrollbar
+import com.juziss.localmediahub.ui.component.reader.ReaderSettingsSheet
 import com.juziss.localmediahub.ui.component.reader.ReaderThemeWrapper
-import com.juziss.localmediahub.ui.component.reader.DragOutcome
-import com.juziss.localmediahub.ui.component.reader.shouldDragTakeOver
+import com.juziss.localmediahub.ui.component.reader.ReaderTopBar
 import com.juziss.localmediahub.ui.component.reader.resolveDragOutcome
+import com.juziss.localmediahub.ui.component.reader.shouldDragTakeOver
 import com.juziss.localmediahub.ui.component.reader.toCustomReaderColors
-import com.juziss.localmediahub.ble.BleConnState
 import com.juziss.localmediahub.viewmodel.BleSettingsViewModel
 import com.juziss.localmediahub.viewmodel.TextReaderViewModel
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * Compose UI for the text reader screen.
@@ -189,12 +158,16 @@ fun TextReaderScreen(
         )
     }
 
-    // 动画层描述：顶层是旧章快照，随 progress 移出/卷走
     data class IncomingPage(
-        val topBlocks: List<com.juziss.localmediahub.data.Block>,
-        val topIdx: Int,
-        val targetIdx: Int,
+        val chapter: ScrollModeChapter,
+        val firstItem: Int,
+        val offset: Int,
         val direction: PageTurnDirection,
+    )
+    val title = book?.chapters?.getOrNull(idx)?.title.orEmpty()
+    val chapter = remember(idx, title, blocks) { ScrollModeChapter(idx, title, blocks) }
+    fun snapshot(direction: PageTurnDirection) = IncomingPage(
+        chapter, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, direction,
     )
     val progress = remember { Animatable(1f) }
     var incoming by remember { mutableStateOf<IncomingPage?>(null) }
@@ -202,8 +175,7 @@ fun TextReaderScreen(
     fun turn(direction: PageTurnDirection) {
         scope.launch {
             val style = settings.pageTurnStyle
-            val oldBlocks = blocks
-            val oldIdx = idx // 必须在 loadChapter 前捕获，避免 overlay 标题显示为新章标题
+            val previous = snapshot(direction)
             val target = pageTurnController.turnTo(direction) { t ->
                 val ok = viewModel.loadChapter(t, resetScroll = true)
                 if (ok) {
@@ -217,13 +189,13 @@ fun TextReaderScreen(
                 PageTurnStyle.NONE -> Unit // blocks 已刷新，直接显示新章
                 PageTurnStyle.COVER, PageTurnStyle.DRAG -> {
                     // DRAG 样式下点击热区/按钮/❖ 走 COVER 式滑动
-                    incoming = IncomingPage(oldBlocks, oldIdx, target, direction)
+                    incoming = previous
                     progress.snapTo(0f)
                     progress.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
                     incoming = null
                 }
                 PageTurnStyle.SIMULATION -> {
-                    incoming = IncomingPage(oldBlocks, oldIdx, target, direction)
+                    incoming = previous
                     progress.snapTo(0f)
                     progress.animateTo(1f, tween(400, easing = FastOutSlowInEasing))
                     incoming = null
@@ -233,7 +205,6 @@ fun TextReaderScreen(
     }
 
     var showSettings by remember { mutableStateOf(false) }
-    var tocTab by remember { mutableStateOf(0) } // 0 = 目录, 1 = 书签
 
     // ===== Task 12: DRAG 手势状态 =====
     // 使用 remember 对象避免 drag 位移更新触发无意义 recomposition；
@@ -247,8 +218,7 @@ fun TextReaderScreen(
             var totalDx = 0f
             var totalDy = 0f
             var direction: PageTurnDirection? = null
-            var oldIdx = 0
-            var oldBlocks: List<com.juziss.localmediahub.data.Block> = emptyList()
+            var previous: IncomingPage? = null
         }
     }
 
@@ -482,57 +452,19 @@ fun TextReaderScreen(
         ModalNavigationDrawer(
             drawerState = drawerState,
             drawerContent = {
-                ModalDrawerSheet {
-                    PrimaryTabRow(selectedTabIndex = tocTab) {
-                        Tab(
-                            selected = tocTab == 0,
-                            onClick = { tocTab = 0 },
-                            text = { Text(stringResource(R.string.reader_tab_toc)) },
-                        )
-                        Tab(
-                            selected = tocTab == 1,
-                            onClick = { tocTab = 1 },
-                            text = { Text(stringResource(R.string.reader_tab_bookmarks, bookmarks.size)) },
-                        )
-                    }
-                    when (tocTab) {
-                        0 -> ReaderChapterList(
-                            chapters = book?.chapters.orEmpty(),
-                            currentIndex = idx,
-                            isOpen = drawerState.isOpen,
-                            onSelect = { index ->
-                                scope.launch {
-                                    drawerState.close()
-                                    jumpTo(Jump(index))
-                                }
-                            },
-                        )
-                        1 -> LazyColumn {
-                            itemsIndexed(bookmarks) { _, bm ->
-                                BookmarkRow(
-                                    bookmark = bm,
-                                    chapterTitle = book?.chapters?.getOrNull(bm.chapterIndex)?.title ?: "—",
-                                    onClick = {
-                                        scope.launch {
-                                            drawerState.close()
-                                            jumpTo(Jump(bm.chapterIndex, bm.paragraphIndex))
-                                        }
-                                    },
-                                    onDelete = { viewModel.deleteBookmark(bm) },
-                                )
-                            }
-                            if (bookmarks.isEmpty()) {
-                                item {
-                                    Text(
-                                        stringResource(R.string.reader_bookmarks_empty),
-                                        modifier = Modifier.padding(16.dp),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                }
-                            }
+                ReaderDrawer(
+                    chapters = book?.chapters.orEmpty(),
+                    currentIndex = idx,
+                    bookmarks = bookmarks,
+                    isOpen = drawerState.isOpen,
+                    onSelect = { chapter, paragraph ->
+                        scope.launch {
+                            drawerState.close()
+                            jumpTo(Jump(chapter, paragraph))
                         }
-                    }
-                }
+                    },
+                    onDelete = viewModel::deleteBookmark,
+                )
             },
         ) {
             // 沉浸模式下拦截后退按键，优先退出沉浸模式而非直接退出阅读界面
@@ -637,90 +569,27 @@ fun TextReaderScreen(
             Scaffold(
                 containerColor = if (!settings.bgImageUri.isNullOrBlank()) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background,
                 topBar = {
-                    AnimatedVisibility(visible = chromeVisible, enter = fadeIn(), exit = fadeOut()) {
-                        TopAppBar(
-                            // Ink Editorial：幽灵 chrome —— 栏色 = 阅读底色，无阴影。
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.background,
-                            ),
-                            title = {
-                                Text(
-                                    book?.chapters?.getOrNull(idx)?.title ?: book?.title.orEmpty(),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            navigationIcon = {
-                                IconButton(onClick = onBack) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.reader_back))
-                                }
-                            },
-                            actions = {
-                                IconButton(onClick = { showSettings = true }) {
-                                    Text(stringResource(R.string.reader_font_size))
-                                }
-                                IconButton(onClick = { viewModel.toggleAutoScroll() }) {
-                                    if (isAutoScrolling) {
-                                        Text("‖")
-                                    } else {
-                                        Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.reader_autoscroll))
-                                    }
-                                }
-                                IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                    Icon(Icons.Filled.Menu, contentDescription = stringResource(R.string.reader_tab_toc))
-                                }
-                            },
-                        )
-                    }
+                    ReaderTopBar(
+                        chromeVisible = chromeVisible,
+                        title = book?.chapters?.getOrNull(idx)?.title ?: book?.title.orEmpty(),
+                        isAutoScrolling = isAutoScrolling,
+                        onBack = onBack,
+                        onSettings = { showSettings = true },
+                        onAutoScroll = { viewModel.toggleAutoScroll() },
+                        onDrawer = { scope.launch { drawerState.open() } },
+                    )
                 },
                 bottomBar = {
-                    AnimatedVisibility(visible = chromeVisible, enter = fadeIn(), exit = fadeOut()) {
-                        Column {
-                            LinearProgressIndicator(
-                                progress = { if (isScrollMode) overallPercent / 100f else chapterPercent / 100f },
-                                modifier = Modifier.fillMaxWidth().height(3.dp),
-                                color = MaterialTheme.colorScheme.secondary,
-                            )
-                            BottomAppBar(
-                                containerColor = MaterialTheme.colorScheme.background,
-                            ) {
-                                if (isScrollMode) {
-                                    Text(
-                                        stringResource(
-                                            R.string.reader_progress_scroll,
-                                            overallPercent,
-                                            idx + 1,
-                                            totalChaptersCount,
-                                        ) + if (isAutoScrolling) stringResource(R.string.reader_speed_suffix, settings.autoScrollSpeed) else "",
-                                        modifier = Modifier.padding(16.dp),
-                                    )
-                                } else {
-                                    Text(
-                                        stringResource(
-                                            R.string.reader_progress_chapter,
-                                            idx + 1,
-                                            totalChaptersCount,
-                                            chapterPercent,
-                                        ) + if (isAutoScrolling) stringResource(R.string.reader_speed_suffix, settings.autoScrollSpeed) else "",
-                                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                    TextButton(
-                                        enabled = !isLoading && idx > 0,
-                                        onClick = { turn(PageTurnDirection.PREV) },
-                                    ) { Text(stringResource(R.string.reader_prev_chapter)) }
-                                    // Ink Editorial：下一章 = 墨黑胶囊主操作（primary）。
-                                    Button(
-                                        enabled = !isLoading && idx < totalChaptersCount - 1,
-                                        onClick = { turn(PageTurnDirection.NEXT) },
-                                        shape = RoundedCornerShape(50),
-                                    ) { Text(stringResource(R.string.reader_next_chapter)) }
-                                }
-                            }
-                        }
-                    }
+                    ReaderBottomBar(
+                        chromeVisible = chromeVisible,
+                        isScrollMode = isScrollMode,
+                        percent = if (isScrollMode) overallPercent else chapterPercent,
+                        idx = idx,
+                        totalChaptersCount = totalChaptersCount,
+                        isLoading = isLoading,
+                        autoScrollSpeed = settings.autoScrollSpeed.takeIf { isAutoScrolling },
+                        onTurn = ::turn,
+                    )
                 },
             ) { padding ->
                 Box(
@@ -756,8 +625,7 @@ fun TextReaderScreen(
                                     drag.totalDx = 0f
                                     drag.totalDy = 0f
                                     drag.direction = null
-                                    drag.oldIdx = idx
-                                    drag.oldBlocks = blocks
+                                    drag.previous = null
                                 },
                                 onHorizontalDrag = { _, dragAmount ->
                                     drag.totalDx += dragAmount
@@ -767,6 +635,7 @@ fun TextReaderScreen(
                                         // 异步预加载目标章
                                         scope.launch {
                                             val d = drag.direction ?: return@launch
+                                            drag.previous = snapshot(d)
                                             val target = pageTurnController.turnTo(d) { t ->
                                                 viewModel.loadChapter(t, resetScroll = true)
                                             }
@@ -775,7 +644,7 @@ fun TextReaderScreen(
                                                 return@launch
                                             }
                                             drag.preloaded = true
-                                            incoming = IncomingPage(drag.oldBlocks, drag.oldIdx, target, d)
+                                            incoming = drag.previous
                                             val w = size.width.toFloat().coerceAtLeast(1f)
                                             progress.snapTo((abs(drag.totalDx) / w).coerceIn(0f, 1f))
                                         }
@@ -802,7 +671,7 @@ fun TextReaderScreen(
                                             }
                                             DragOutcome.REVERT -> scope.launch {
                                                 progress.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
-                                                viewModel.loadChapter(drag.oldIdx, resetScroll = true)
+                                                drag.previous?.let { viewModel.loadChapter(it.chapter.chapterIndex, resetScroll = true) }
                                                 incoming = null
                                                 drag.takenOver = false
                                                 drag.preloaded = false
@@ -815,7 +684,7 @@ fun TextReaderScreen(
                                     if (drag.takenOver) {
                                         scope.launch {
                                             incoming = null
-                                            viewModel.loadChapter(drag.oldIdx, resetScroll = true)
+                                            drag.previous?.let { viewModel.loadChapter(it.chapter.chapterIndex, resetScroll = true) }
                                             drag.takenOver = false
                                             drag.preloaded = false
                                         }
@@ -909,79 +778,42 @@ fun TextReaderScreen(
                         val contentDp = settings.contentWidthDp.dp.coerceAtMost(maxContentDp)
 
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            if (isScrollMode) {
-                                // ===== 全文滚动模式：多章连续 LazyColumn =====
-                                ScrollModeContent(
-                                    scrollChapters = scrollChapters,
-                                    isScrollLoadingMore = isScrollLoadingMore,
-                                    settings = settings,
-                                    contentDp = contentDp,
-                                    listState = listState,
-                                    context = context,
-                                    viewModel = viewModel,
-                                )
-                            } else {
-                                // ===== 分章模式：COVER/SIMULATION/NONE 动画支持 =====
-                                // contentAlignment 必须显式 Center：本 Box fillMaxSize 时外层
-                                // 的居中对它失效，默认 TopStart 会把限宽内容列顶到左缘
-                                // （左侧贴边、右侧留 maxContentDp 收窄的全部余量）。
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    // 底层：当前 blocks（loadChapter 后的新章）
-                                    ChapterModeContent(
-                                        blocks = blocks,
-                                        idx = idx,
-                                        book = book,
+                            ReaderChapterContent(
+                                chapters = if (isScrollMode) scrollChapters else listOf(chapter),
+                                settings = settings,
+                                contentDp = contentDp,
+                                listState = listState,
+                                onBookmark = { block, index -> viewModel.addBookmarkFromParagraph(block, index) },
+                                onTurn = ::turn,
+                                onToggleChrome = { viewModel.toggleChrome() },
+                                loadingMore = isScrollMode && isScrollLoadingMore,
+                            )
+                            if (!isScrollMode) incoming?.let { inc ->
+                                val reverse = inc.direction == PageTurnDirection.PREV
+                                Box(
+                                    Modifier.fillMaxSize().graphicsLayer {
+                                        translationX = progress.value * size.width * (if (reverse) 1f else -1f)
+                                    },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    ReaderChapterContent(
+                                        chapters = listOf(inc.chapter),
                                         settings = settings,
                                         contentDp = contentDp,
-                                        listState = listState,
-                                        context = context,
-                                        viewModel = viewModel,
-                                        onTurnPrev = { turn(PageTurnDirection.PREV) },
-                                        onTurnNext = { turn(PageTurnDirection.NEXT) },
+                                        listState = rememberLazyListState(inc.firstItem, inc.offset),
+                                        onBookmark = { _, _ -> },
+                                        onTurn = {},
+                                        onToggleChrome = {},
+                                        snapshot = true,
                                     )
-                                    // 顶层：动画层（旧章快照）
-                                    incoming?.let { inc ->
-                                        val topTx by remember(inc, progress) {
-                                            derivedStateOf {
-                                                val sign = if (inc.direction == PageTurnDirection.NEXT) -1f else 1f
-                                                progress.value * sign
-                                            }
-                                        }
-                                        Box(
-                                            Modifier
-                                                .fillMaxSize()
-                                                .graphicsLayer { translationX = topTx * size.width },
-                                            // 与底层列同策略居中，翻页动画期间旧章快照不横向跳位
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            // 顶层用静态 Column 渲染旧章（动画期间无需滚动）
-                                            StaticChapterOverlay(
-                                                blocks = inc.topBlocks,
-                                                idx = inc.topIdx,
-                                                book = book,
-                                                settings = settings,
-                                                contentDp = contentDp,
-                                                context = context,
-                                                viewModel = viewModel,
-                                                onTurnPrev = { turn(PageTurnDirection.PREV) },
-                                                onTurnNext = { turn(PageTurnDirection.NEXT) },
-                                            )
-                                            // SIMULATION：卷曲阴影覆盖层
-                                            if (settings.pageTurnStyle == PageTurnStyle.SIMULATION) {
-                                                PageTurnSimulator(
-                                                    progress = progress.value,
-                                                    reverse = inc.direction == PageTurnDirection.PREV,
-                                                )
-                                            }
-                                        }
+                                    if (settings.pageTurnStyle == PageTurnStyle.SIMULATION) {
+                                        PageTurnSimulator(progress = progress.value, reverse = reverse)
                                     }
                                 }
                             }
                         }
                     }
-                    // ===== 右侧进度拖动条 =====
-                    //   分章模式:thumb = 章内进度,拖动实时滚动本章(不跳章)。
-                    //   滚动模式:thumb = 全书进度,松手才跳章。
+
                     ReaderScrollbar(
                         progress = ((if (isScrollMode) overallPercent else chapterPercent) / 100f).coerceIn(0f, 1f),
                         onSeekStart = {
@@ -1060,395 +892,5 @@ fun TextReaderScreen(
             bleConnState = bleConnState,
             onBleConnect = { bleVm?.autoConnect() },
         )
-    }
-}
-
-/**
- * 分章模式内容区：渲染单章的标题、段落与末尾跳转提示。
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ChapterModeContent(
-    blocks: List<com.juziss.localmediahub.data.Block>,
-    idx: Int,
-    book: com.juziss.localmediahub.data.Book?,
-    settings: com.juziss.localmediahub.data.ReaderSettings,
-    contentDp: androidx.compose.ui.unit.Dp,
-    listState: androidx.compose.foundation.lazy.LazyListState,
-    context: Context,
-    viewModel: TextReaderViewModel,
-    onTurnPrev: () -> Unit = {},
-    onTurnNext: () -> Unit = {},
-) {
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.width(contentDp),
-        contentPadding = PaddingValues(vertical = 16.dp),
-    ) {
-        // item 0: 章节大标题
-        item(key = "title_$idx") {
-            val chapterTitle = book?.chapters?.getOrNull(idx)?.title ?: ""
-            Text(
-                text = chapterTitle,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Normal,
-                    fontSize = (settings.fontSizeSp + 6).sp,
-                    fontFamily = FontFamily.Serif,
-                    textAlign = TextAlign.Center,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 32.dp, bottom = 24.dp),
-            )
-        }
-        itemsIndexed(
-            items = blocks,
-            key = { blockIdx, _ -> "ch_${idx}_$blockIdx" },
-        ) { blockIdx, block ->
-            BlockItem(
-                block = block,
-                blockIdx = blockIdx,
-                settings = settings,
-                readingMode = com.juziss.localmediahub.data.ReadingMode.CHAPTER,
-                chapterIndex = idx,
-                context = context,
-                viewModel = viewModel,
-                onTurnPrev = onTurnPrev,
-                onTurnNext = onTurnNext,
-            )
-        }
-
-        // 末尾 ❖（点击跳下一章）
-        item(key = "end_$idx") {
-            Text(
-                text = "❖",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 24.dp)
-                    .clickable { onTurnNext() },
-            )
-        }
-    }
-}
-
-/**
- * 滚动模式内容区：将所有已加载章节拼接成一个连续 LazyColumn，
- * 每章包含标题、段落与章间分隔符。列表末尾附加加载指示器（当仍在加载时）。
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ScrollModeContent(
-    scrollChapters: List<ScrollModeChapter>,
-    isScrollLoadingMore: Boolean,
-    settings: com.juziss.localmediahub.data.ReaderSettings,
-    contentDp: androidx.compose.ui.unit.Dp,
-    listState: androidx.compose.foundation.lazy.LazyListState,
-    context: Context,
-    viewModel: TextReaderViewModel,
-) {
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.width(contentDp),
-        contentPadding = PaddingValues(vertical = 16.dp),
-    ) {
-        scrollChapters.forEach { chapter ->
-            // 章节标题
-            item(key = "title_${chapter.chapterIndex}") {
-                Text(
-                    text = chapter.title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Normal,
-                        fontSize = (settings.fontSizeSp + 6).sp,
-                        fontFamily = FontFamily.Serif,
-                        textAlign = TextAlign.Center,
-                    ),
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 32.dp, bottom = 24.dp),
-                )
-            }
-
-            // 章节内容块
-            itemsIndexed(
-                items = chapter.blocks,
-                key = { blockIdx, _ -> "block_${chapter.chapterIndex}_$blockIdx" },
-            ) { blockIdx, block ->
-                BlockItem(
-                    block = block,
-                    blockIdx = blockIdx,
-                    settings = settings,
-                    readingMode = ReadingMode.SCROLL,
-                    chapterIndex = chapter.chapterIndex,
-                    context = context,
-                    viewModel = viewModel,
-                )
-            }
-
-            // 章间分隔符
-            item(key = "sep_${chapter.chapterIndex}") {
-                Text(
-                    text = "— — —",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 24.dp),
-                )
-            }
-        }
-
-        // 加载更多指示器
-        if (isScrollLoadingMore) {
-            item(key = "loading_more") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                }
-            }
-        }
-    }
-}
-
-/**
- * 通用内容块渲染：文本段落（长按书签/复制）或图片。
- * 分章模式下段落支持左右点击翻章；滚动模式下点击触发 chrome 切换。
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BlockItem(
-    block: com.juziss.localmediahub.data.Block,
-    blockIdx: Int,
-    settings: com.juziss.localmediahub.data.ReaderSettings,
-    readingMode: ReadingMode,
-    chapterIndex: Int,
-    context: Context,
-    viewModel: TextReaderViewModel,
-    onTurnPrev: () -> Unit = {},
-    onTurnNext: () -> Unit = {},
-) {
-    when (block.type) {
-        "text" -> ParagraphItem(
-            text = block.value ?: "",
-            fontSizeSp = settings.fontSizeSp.sp,
-            lineHeightSp = (settings.fontSizeSp * settings.lineHeightMultiplier).sp,
-            letterSpacingSp = (settings.fontSizeSp * settings.letterSpacing).sp,
-            fontFamily = settings.fontFamily.toFontFamily(),
-            firstLineIndent = settings.firstLineIndent,
-            paragraphGapEm = if (settings.paragraphSpacing) 1.6f else 1.2f,
-            readingMode = readingMode,
-            onAddBookmark = {
-                viewModel.addBookmarkFromParagraph(blockIdx, chapterIndex)
-            },
-            onCopy = {
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("paragraph", block.value ?: ""))
-            },
-            onPrevChapter = onTurnPrev,
-            onNextChapter = onTurnNext,
-        )
-        "image" -> {
-            if (block.src.isNullOrEmpty()) {
-                Text(
-                    text = "[本图片无法显示]",
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                )
-            } else {
-                // Auth headers 由 OkHttpClient（AuthInterceptor）自动注入
-                AsyncImage(
-                    model = block.src,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
- * 一段文字，长按弹出"添加书签 / 复制段落"菜单。
- * 分章模式下点击左/右区域（占屏幕宽度 20%）触发翻章；其余区域或滚动模式下触发 chrome 切换。
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun ParagraphItem(
-    text: String,
-    fontSizeSp: TextUnit,
-    lineHeightSp: TextUnit,
-    letterSpacingSp: TextUnit = 0.sp,
-    fontFamily: FontFamily,
-    firstLineIndent: Boolean,
-    paragraphGapEm: Float,  // 1.2f or 1.6f
-    readingMode: com.juziss.localmediahub.data.ReadingMode = com.juziss.localmediahub.data.ReadingMode.CHAPTER,
-    onAddBookmark: () -> Unit,
-    onCopy: () -> Unit,
-    onPrevChapter: () -> Unit = {},
-    onNextChapter: () -> Unit = {},
-) {
-    var showMenu by remember { mutableStateOf(false) }
-    val configuration = LocalConfiguration.current
-    val density = LocalDensity.current
-    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
-
-    Column {
-        Text(
-            text = text,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(vertical = (paragraphGapEm * 4).dp)
-                .pointerInput(readingMode) {
-                    detectTapGestures(
-                        onTap = { offset ->
-                            if (readingMode == com.juziss.localmediahub.data.ReadingMode.CHAPTER) {
-                                val ratio = offset.x / screenWidthPx.coerceAtLeast(1f)
-                                if (ratio < 0.20f) {
-                                    onPrevChapter()
-                                } else if (ratio > 0.80f) {
-                                    onNextChapter()
-                                }
-                            }
-                        },
-                        onLongPress = { showMenu = true }
-                    )
-                },
-            style = LocalTextStyle.current.copy(
-                fontSize = fontSizeSp,
-                lineHeight = lineHeightSp,
-                fontFamily = fontFamily,
-                letterSpacing = letterSpacingSp,
-                textIndent = if (firstLineIndent) TextIndent(firstLine = 2.em) else TextIndent.None,
-            ),
-        )
-        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.reader_add_bookmark)) },
-                onClick = { onAddBookmark(); showMenu = false },
-                leadingIcon = { Icon(Icons.Filled.Favorite, contentDescription = null) },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.reader_copy_paragraph)) },
-                onClick = { onCopy(); showMenu = false },
-            )
-        }
-    }
-}
-
-/**
- * 书签列表条目。点击加载对应章节并跳转至段落；末尾图标删除书签。
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BookmarkRow(
-    bookmark: Bookmark,
-    chapterTitle: String,
-    onClick: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .combinedClickable(onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                chapterTitle,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                bookmark.preview,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                stringResource(R.string.reader_bookmark_paragraph, bookmark.paragraphIndex + 1),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelSmall,
-            )
-        }
-        IconButton(onClick = onDelete) {
-            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.reader_delete_bookmark))
-        }
-    }
-}
-
-/**
- * 动画顶层：用静态 Column 渲染旧章内容快照（[ParagraphItem] 列表），
- * 供 COVER/SIMULATION 动画期间使用。动画 280-400ms 内不需要滚动交互，
- * 避免与底层 LazyColumn 共享 listState 的复杂化。
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun StaticChapterOverlay(
-    blocks: List<com.juziss.localmediahub.data.Block>,
-    idx: Int,
-    book: com.juziss.localmediahub.data.Book?,
-    settings: com.juziss.localmediahub.data.ReaderSettings,
-    contentDp: androidx.compose.ui.unit.Dp,
-    context: Context,
-    viewModel: TextReaderViewModel,
-    onTurnPrev: () -> Unit = {},
-    onTurnNext: () -> Unit = {},
-) {
-    Column(
-        modifier = Modifier
-            .width(contentDp)
-            .padding(vertical = 16.dp)
-    ) {
-        // 章节大标题（镜像 ChapterModeContent item 0）
-        val chapterTitle = book?.chapters?.getOrNull(idx)?.title ?: ""
-        Text(
-            text = chapterTitle,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontWeight = FontWeight.Normal,
-                fontSize = (settings.fontSizeSp + 6).sp,
-                fontFamily = FontFamily.Serif,
-                textAlign = TextAlign.Center,
-            ),
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 32.dp, bottom = 24.dp),
-        )
-
-        // 内容块（仅文本；图片在动画期间跳过）
-        blocks.forEachIndexed { blockIdx, block ->
-            when (block.type) {
-                "text" -> ParagraphItem(
-                    text = block.value ?: "",
-                    fontSizeSp = settings.fontSizeSp.sp,
-                    lineHeightSp = (settings.fontSizeSp * settings.lineHeightMultiplier).sp,
-                    letterSpacingSp = (settings.fontSizeSp * settings.letterSpacing).sp,
-                    fontFamily = settings.fontFamily.toFontFamily(),
-                    firstLineIndent = settings.firstLineIndent,
-                    paragraphGapEm = if (settings.paragraphSpacing) 1.6f else 1.2f,
-                    readingMode = ReadingMode.CHAPTER,
-                    onAddBookmark = {},
-                    onCopy = {},
-                    onPrevChapter = {},
-                    onNextChapter = {},
-                )
-                "image" -> {
-                    // 动画 280-400ms 内不渲染图片（顶层快照无需请求网络）
-                }
-            }
-        }
     }
 }
