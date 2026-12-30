@@ -52,10 +52,12 @@ function measureCard(el) {
 export function initScrollMemory(container) {
     if (!container) return;
     // A live collection follows chunk appends and whole-list replacements.
-    const cards = (container.querySelector('#browser-list') || container).children;
+    const list = container.querySelector('#browser-list') || container;
+    const cards = list.children;
     let lastCapture = -Infinity;
     container.addEventListener('scroll', () => {
-        if (document.body.dataset.activeTab !== 'browser') return;
+        // A virtual grid updates its own anchor after filling the new window.
+        if (document.body.dataset.activeTab !== 'browser' || list.classList?.contains('browser-window')) return;
         const now = Date.now();
         if (now - lastCapture < 200) return;
         if (!cards[0]?.matches('.media-card[data-path]')) return;

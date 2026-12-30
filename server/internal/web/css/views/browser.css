@@ -515,3 +515,15 @@ button.crumb:hover {
     .browser-list-view .card-details { padding: 0 8px; }
     .browser-list-view .card-action-btn { width: 34px; }
 }
+
+/* JS reads resolved tracks and gaps to reserve the exact offscreen space. */
+.browser-grid.browser-window {
+    grid-auto-rows: 216px;
+    /* Reduced-motion rules still set a nonzero duration. Never animate spacer geometry. */
+    transition-property: none;
+    overflow-anchor: none;
+}
+.browser-window.browser-list-view { grid-auto-rows: 76px; }
+@media (max-width: 600px) {
+    .browser-window.browser-list-view { grid-auto-rows: 100px; }
+}

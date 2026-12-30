@@ -153,6 +153,54 @@ async function measure({ page, counts, errors }, iteration) {
     return { ...result, ...counts };
 }
 
+// Browser-only regression checks. These run outside the timed samples.
+async function checkWindow({ page, errors }) {
+    await page.evaluate(async () => {
+        const { state } = await import('/state.js');
+        const { renderBrowserList } = await import('/browserView.js');
+        state.currentPath = '/window';
+        state.currentFiles = Array.from({ length: 4001 }, (_, i) => ({
+            name: 'image' + i, path: '/window/' + i, media_type: 'image', extension: '.jpg', size: 12345,
+        }));
+        renderBrowserList();
+    });
+    const view = page.locator('.view-container');
+    const list = page.locator('#browser-list');
+    await view.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await list.locator('[data-path="/window/4000"]').first().waitFor({ timeout: 3000 });
+    await view.evaluate(el => { el.scrollTop = el.scrollHeight / 2; });
+    await page.waitForFunction(() => document.querySelector('#browser-list [data-path="/window/2000"]'));
+    const checkPosition = async () => {
+        await page.evaluate(async () => {
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const view = document.querySelector('.view-container');
+            const list = document.querySelector('#browser-list');
+            const anchor = list.querySelector('[data-path="/window/2000"]');
+            if (!anchor || list.childElementCount > 180 ||
+                Math.abs(anchor.getBoundingClientRect().top - view.getBoundingClientRect().top) > view.clientHeight) {
+                throw Error('Layout switch lost scroll position or mounted too many cards');
+            }
+        });
+    };
+    await page.locator('[data-layout=list]').evaluate(btn => btn.click());
+    await checkPosition();
+    await page.setViewportSize({ width: 390, height: 820 });
+    await checkPosition();
+    await page.locator('[data-layout=grid]').evaluate(btn => btn.click());
+    await checkPosition();
+    await view.evaluate(el => { el.scrollTop = 0; });
+    await list.locator('[data-path="/window/0"]').first().waitFor({ timeout: 3000 });
+    await page.evaluate(async () => {
+        const { state } = await import('/state.js');
+        const { renderBrowserList } = await import('/browserView.js');
+        state.currentFiles = state.currentFiles.slice(0, 3);
+        renderBrowserList();
+        const list = document.querySelector('#browser-list');
+        if (list.style.paddingTop || list.style.paddingBottom || list.childElementCount !== 3) throw Error('Stale window');
+    });
+    assert.deepEqual(errors, []);
+}
+
 (async () => {
     const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM || '/usr/bin/chromium' });
     try {
@@ -167,6 +215,7 @@ async function measure({ page, counts, errors }, iteration) {
                 if (i) fixture.samples.push(sample); // discard warmup
             }
         }
+        await checkWindow(fixtures.after);
         const output = { chromium: browser.version(), node: process.version };
         for (const [version, { samples }] of Object.entries(fixtures)) {
             const median = {};

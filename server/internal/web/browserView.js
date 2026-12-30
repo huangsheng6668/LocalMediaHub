@@ -10,7 +10,8 @@ import { formatSize, encodeRoutePath, escapeHtml, computeInitialRenderCount } fr
 import { openMedia } from './lightbox.js';
 import { deleteMediaFile, deleteFolder } from './delete.js';
 import { resetDecorations, refreshDecorations, decorateBrowserList, toggleFavorite, markStatus, openStatusMenu, applyListFilters, getDecorations } from './library.js';
-import { initScrollMemory, restoreScrollMemory, clearScrollMemory, recallScroll } from './scrollMemory.js';
+import { mountBrowserWindow } from './browserWindow.js';
+import { rememberScroll, initScrollMemory, restoreScrollMemory, clearScrollMemory, recallScroll } from './scrollMemory.js';
 
 // Module-level variables for currently rendered items in browser list
 let shownFolders = [];
@@ -24,6 +25,7 @@ const RENDER_FIRST_CHUNK = 120;
 const RENDER_CHUNK_SIZE = 400;
 const RENDER_CHUNK_DELAY_MS = 16;
 
+let browserWindow = null;
 let renderGeneration = 0;
 let renderChunkTimer = 0;
 
@@ -31,6 +33,8 @@ let renderChunkTimer = 0;
 // the grid wholesale (renderBrowserList, loading notes, roots/drives lists),
 // otherwise a stale append lands in the new content.
 function cancelChunkRendering() {
+    browserWindow?.dispose();
+    browserWindow = null;
     renderGeneration++;
     if (renderChunkTimer) {
         clearTimeout(renderChunkTimer);
@@ -489,13 +493,13 @@ function findAnchorIndex(path) {
     return file < 0 ? -1 : shownFolders.length + file;
 }
 
-function renderBatch(start, end) {
+function buildBatch(start, end) {
     const html = [];
     for (let i = start; i < end; i++) {
         const fileIndex = i - shownFolders.length;
-        html.push(fileIndex < 0
+        html.push((fileIndex < 0
             ? buildFolderCardHtml(shownFolders[i], i)
-            : buildFileCardHtml(shownFiles[fileIndex], fileIndex));
+            : buildFileCardHtml(shownFiles[fileIndex], fileIndex)).trim());
     }
 
     // Decorate only the new nodes. A full patch still runs when server
@@ -503,8 +507,7 @@ function renderBatch(start, end) {
     const batch = document.createElement('template');
     batch.innerHTML = html.join(''); // XSS-SAFE: both card builders escape dynamic fields.
     decorateBrowserList(batch.content);
-    if (start === 0) elements.browserList.replaceChildren(batch.content);
-    else elements.browserList.append(batch.content);
+    return batch.content;
 }
 
 function scheduleChunkAppend(nextIndex, total, generation) {
@@ -512,7 +515,7 @@ function scheduleChunkAppend(nextIndex, total, generation) {
         renderChunkTimer = 0;
         if (generation !== renderGeneration) return;
         const end = Math.min(total, nextIndex + RENDER_CHUNK_SIZE);
-        renderBatch(nextIndex, end);
+        elements.browserList.append(buildBatch(nextIndex, end));
         if (end < total) scheduleChunkAppend(end, total, generation);
         else restoreScrollMemory(document.querySelector('.view-container'), state.currentPath);
     }, RENDER_CHUNK_DELAY_MS);
@@ -543,9 +546,18 @@ export function renderBrowserList() {
     }
 
     const anchorIndex = findAnchorIndex(recallScroll(state.currentPath)?.anchorPath);
+    const viewport = document.querySelector('.view-container');
+    browserWindow = mountBrowserWindow({
+        list: elements.browserList, viewport, total, anchorIndex, build: buildBatch,
+        remember: anchor => rememberScroll(state.currentPath, anchor),
+    });
+    if (browserWindow) {
+        if (!restoreScrollMemory(viewport, state.currentPath)) viewport.scrollTop = 0;
+        return;
+    }
     const initialCount = computeInitialRenderCount(total, RENDER_FIRST_CHUNK, anchorIndex);
-    renderBatch(0, initialCount);
-    restoreScrollMemory(document.querySelector('.view-container'), state.currentPath);
+    elements.browserList.replaceChildren(buildBatch(0, initialCount));
+    restoreScrollMemory(viewport, state.currentPath);
     if (initialCount < total) scheduleChunkAppend(initialCount, total, generation);
 }
 
@@ -623,6 +635,7 @@ function setupLayout(list) {
         const button = event.target.closest('button');
         if (!button) return;
         select(button.dataset.layout);
+        browserWindow?.reflow();
         localStorage.setItem('lmh_browser_layout', button.dataset.layout);
     });
 }
