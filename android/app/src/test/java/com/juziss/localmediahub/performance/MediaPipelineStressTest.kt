@@ -149,6 +149,9 @@ class MediaPipelineStressTest {
             }
         }
         assertEquals(100, seeks)
+        assertEquals(100, durationReads)
+        assertEquals(0, audioLookups)
+        assertEquals(30_000_000L, offsetSum)
         reportWorkload("video", "gestures" to 100, "moves" to 12_000, "durationReads" to durationReads,
             "audioLookups" to audioLookups, "completedSeeks" to seeks, "offsetChecksum" to offsetSum)
     }

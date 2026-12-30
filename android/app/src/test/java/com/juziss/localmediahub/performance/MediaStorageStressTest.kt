@@ -99,6 +99,7 @@ class MediaStorageStressTest {
             }
             history.saveBookProgress(BookProgress("sentinel", 1, 0, 0, 500L))
             val refreshes = shelf.await() - 1 // Exclude initial and sentinel updates.
+            assertEquals(0, refreshes)
             video.cancelAndJoin()
             reportWorkload("videoStore", "books" to 50, "positionWrites" to 120,
                 "unrelatedShelfEmissions" to refreshes)

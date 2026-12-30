@@ -2,6 +2,7 @@ package com.juziss.localmediahub.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
@@ -14,6 +15,7 @@ import com.google.gson.stream.JsonWriter
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -187,37 +189,29 @@ class RecentActivityStore @Inject constructor(@ApplicationContext private val co
     private val typeMapBookProgress = object : TypeToken<MutableMap<String, BookProgress>>() {}.type
     private val typeMapBookmarks = object : TypeToken<MutableMap<String, MutableList<Bookmark>>>() {}.type
 
-    // Gson 解码放在 IO：DataStore 读盘虽已在 IO，但 map 变换默认跟随收集者
-    // （界面层为 Main），大 JSON 解码会占用主线程。
-    val recentMedia: Flow<List<RecentMediaEntry>> = context.recentActivityDataStore.data.map { preferences ->
-        decodeRecentMedia(preferences[recentMediaKey])
-    }.flowOn(Dispatchers.IO)
+    // DataStore emits all preferences on every write. Compare the selected JSON
+    // before decoding so a video progress tick cannot re-parse a whole bookshelf.
+    private fun <T> observe(key: Preferences.Key<String>, decode: (String?) -> T): Flow<T> =
+        context.recentActivityDataStore.data
+            .map { it[key] }
+            .distinctUntilChanged()
+            .map { decode(it) }
+            .flowOn(Dispatchers.IO)
 
-    val lastBrowseLocation: Flow<LastBrowseLocation?> = context.recentActivityDataStore.data.map { preferences ->
-        decodeLastBrowseLocation(preferences[lastBrowseLocationKey])
-    }.flowOn(Dispatchers.IO)
-
-    val playbackProgress: Flow<List<PlaybackProgressEntry>> = context.recentActivityDataStore.data.map { preferences ->
-        decodePlaybackProgress(preferences[playbackProgressKey])
-    }.flowOn(Dispatchers.IO)
-
-    val bookProgressFlow: Flow<Map<String, BookProgress>> = context.recentActivityDataStore.data.map { preferences ->
-        decodeBookProgress(preferences[bookProgressKey])
-    }.flowOn(Dispatchers.IO)
+    val recentMedia: Flow<List<RecentMediaEntry>> = observe(recentMediaKey, ::decodeRecentMedia)
+    val lastBrowseLocation: Flow<LastBrowseLocation?> = observe(lastBrowseLocationKey, ::decodeLastBrowseLocation)
+    val playbackProgress: Flow<List<PlaybackProgressEntry>> = observe(playbackProgressKey, ::decodePlaybackProgress)
+    val bookProgressFlow: Flow<Map<String, BookProgress>> = observe(bookProgressKey, ::decodeBookProgress)
 
     /** 以 lastReadAt 倒序返回全部阅读进度(供 HomeViewModel 书架使用)。 */
     fun getAllBookProgressFlow(): Flow<List<BookProgress>> = bookProgressFlow
         .map { map -> map.values.sortedByDescending { it.lastReadAt } }
         .flowOn(Dispatchers.IO)
 
-    val readerSettingsFlow: Flow<ReaderSettings> = context.recentActivityDataStore.data.map { preferences ->
-        decodeReaderSettings(preferences[readerSettingsKey])
-    }.flowOn(Dispatchers.IO)
+    val readerSettingsFlow: Flow<ReaderSettings> = observe(readerSettingsKey, ::decodeReaderSettings)
 
     fun getBookmarksFlow(path: String): Flow<List<Bookmark>> =
-        context.recentActivityDataStore.data.map { preferences ->
-            decodeBookmarks(preferences[bookBookmarksKey])[path] ?: emptyList()
-        }.flowOn(Dispatchers.IO)
+        observe(bookBookmarksKey) { decodeBookmarks(it)[path] ?: emptyList() }
 
     suspend fun addRecentMedia(
         file: MediaFile,

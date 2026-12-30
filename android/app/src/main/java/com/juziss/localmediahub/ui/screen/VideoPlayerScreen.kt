@@ -346,7 +346,7 @@ fun VideoPlayerScreen(
                     exoPlayer.seekTo(newPos)
                 }
                 PipController.ACTION_PIP_FORWARD -> {
-                    val duration = if (exoPlayer.duration > 0) exoPlayer.duration else Long.MAX_VALUE
+                    val duration = exoPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
                     val newPos = (exoPlayer.currentPosition + 10000L).coerceAtMost(duration)
                     exoPlayer.seekTo(newPos)
                 }
@@ -470,8 +470,9 @@ fun VideoPlayerScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBufferingState.value = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_ENDED) {
-                    if (exoPlayer.duration > 0L) {
-                        wrappedOnProgress(exoPlayer.duration, exoPlayer.duration)
+                    val duration = exoPlayer.duration
+                    if (duration > 0L) {
+                        wrappedOnProgress(duration, duration)
                     }
                     // Spec §4.3: 视频在 PiP 中自然结束 → 退出 PiP 回全屏结束画面
                     // Android 没有直接 exitPictureInPictureMode() API；通过启动自己 + REORDER_TO_FRONT
@@ -642,7 +643,7 @@ fun VideoPlayerScreen(
         onPlayPauseIndicatorChange = { overlay.playPauseIndicator = it },
         onDoubleTapSeek = { isForward, seconds ->
             if (isForward) {
-                val duration = if (exoPlayer.duration > 0) exoPlayer.duration else Long.MAX_VALUE
+                val duration = exoPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
                 val target = (exoPlayer.currentPosition + seconds * 1000L).coerceAtMost(duration)
                 exoPlayer.seekTo(target)
                 overlay.forwardSeekSeconds =
@@ -819,7 +820,7 @@ private fun BoxScope.SeekIndicator(exoPlayer: Player, overlay: PlayerOverlayStat
             // continuously-advancing currentPosition — so the final seek
             // target matches what the user saw in the overlay indicator.
             val basePos = seekState.basePositionMs
-            val maxPos = if (exoPlayer.duration > 0) exoPlayer.duration else Long.MAX_VALUE
+            val maxPos = exoPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
             val newPos = (basePos + seekState.offsetMs).coerceIn(0L, maxPos)
             // HLS era: both direct and transcoded (HLS) streams seek
             // natively — the URL-rebuild workaround is gone.

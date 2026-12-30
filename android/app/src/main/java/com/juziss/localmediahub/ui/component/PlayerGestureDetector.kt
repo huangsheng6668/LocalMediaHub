@@ -94,6 +94,7 @@ fun rememberPlayerGestureListener(
         var brightnessStart = 0f
         var volumeStart = 0
         var initialPlayerPosition = 0L
+        var seekLimit = Long.MAX_VALUE
         var gestureActive = false
         var lastSeekTargetPosition = -1L
         var currentSeekState = SeekState()
@@ -158,13 +159,6 @@ fun rememberPlayerGestureListener(
 
                     isDragging = false
                     isHorizontal = null
-                    val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                    audioManager = am
-                    maxVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                    brightnessStart = getBrightness(ctx)
-                    volumeStart = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-                    brightnessGate.reset()
-                    volumeGate.reset()
                     currentSeekState = SeekState()
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -179,6 +173,20 @@ fun rememberPlayerGestureListener(
                         if (abs(dx) > threshold || abs(dy) > threshold) {
                             isDragging = true
                             isHorizontal = abs(dx) > abs(dy)
+                            // Capture only the selected gesture's state. SeekIndicator
+                            // checks the latest duration again when the user releases.
+                            if (isHorizontal == true) {
+                                seekLimit = exoPlayer.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+                            } else if (gestureStartX < viewWidth / 2) {
+                                brightnessStart = getBrightness(ctx)
+                                brightnessGate.reset()
+                            } else {
+                                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                                audioManager = am
+                                maxVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                volumeStart = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                volumeGate.reset()
+                            }
                         }
                     }
 
@@ -186,8 +194,7 @@ fun rememberPlayerGestureListener(
                         if (isHorizontal == true) {
                             // 1dp horizontal drag = 0.4 seconds seek offset
                             val seekSec = (dx / (density * 2.5f)).toLong().coerceIn(-300L, 300L)
-                            val duration = if (exoPlayer.duration > 0) exoPlayer.duration else Long.MAX_VALUE
-                            val targetPos = (initialPlayerPosition + seekSec * 1000L).coerceIn(0L, duration)
+                            val targetPos = (initialPlayerPosition + seekSec * 1000L).coerceIn(0L, seekLimit)
                             val offsetMs = targetPos - initialPlayerPosition
 
                             lastSeekTargetPosition = targetPos
