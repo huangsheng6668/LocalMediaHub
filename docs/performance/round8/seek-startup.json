@@ -1,0 +1,666 @@
+{
+  "headBytes": 147456,
+  "mediaFixture": true,
+  "rounds": 5,
+  "model": {
+    "before": {
+      "windows": 42,
+      "firstIfUninterruptedMedianMs": 1018.0,
+      "firstInWindow": 0,
+      "thirdFromCache": 0,
+      "thirdMedianMs": 457.0,
+      "thirdBeforePress": 8
+    },
+    "perConnection": {
+      "windows": 42,
+      "firstIfUninterruptedMedianMs": 721.0,
+      "firstInWindow": 42,
+      "thirdFromCache": 41,
+      "thirdMedianMs": 14.0,
+      "thirdBeforePress": 42
+    },
+    "fixedHalves": {
+      "windows": 42,
+      "firstIfUninterruptedMedianMs": 1216.0,
+      "firstInWindow": 0,
+      "thirdFromCache": 0,
+      "thirdMedianMs": 522.0,
+      "thirdBeforePress": 3
+    }
+  },
+  "wakeup": {
+    "case": "seek-wakeup",
+    "samples": 42,
+    "periodMs": 10,
+    "modeledDispatchMs": 1,
+    "wakeups": 42,
+    "pollWaitSumMsByPhase": [
+      178,
+      186,
+      154,
+      162,
+      190,
+      208,
+      196,
+      204,
+      212,
+      200
+    ],
+    "hintWaitSumMsByPhase": [
+      37,
+      41,
+      37,
+      35,
+      36,
+      39,
+      37,
+      37,
+      39,
+      40
+    ],
+    "advancedByPhase": [
+      36,
+      36,
+      30,
+      29,
+      33,
+      34,
+      32,
+      34,
+      37,
+      35
+    ]
+  },
+  "unchangedReplay": [
+    {
+      "case": "seek-history",
+      "requests": 285,
+      "headers": 285,
+      "blocks": 2016,
+      "networkBytes": 253766296,
+      "verifiedBytes": 473780103,
+      "replayBytes": 220013807,
+      "stepNetworkBytes": [
+        13837552,
+        0,
+        14018449,
+        0,
+        13642515,
+        0,
+        6894136,
+        0,
+        5269436
+      ]
+    },
+    {
+      "case": "seek-window",
+      "delayMs": 300,
+      "bytesPerMs": 250,
+      "requests": 210,
+      "networkBytes": 31494000,
+      "stepNetworkBytes": [
+        6279250,
+        0,
+        6314500,
+        0,
+        6302500,
+        0,
+        6295750,
+        0,
+        6302000
+      ],
+      "emptyRequests": 0,
+      "covered": 297,
+      "stepCovered": [
+        0,
+        42,
+        3,
+        42,
+        42,
+        42,
+        42,
+        42,
+        42
+      ],
+      "shortAtEnd": 6
+    },
+    {
+      "case": "seek-window",
+      "delayMs": 180,
+      "bytesPerMs": 500,
+      "requests": 170,
+      "networkBytes": 51286185,
+      "stepNetworkBytes": [
+        15078500,
+        0,
+        15149000,
+        0,
+        14730185,
+        0,
+        4718182,
+        0,
+        1610318
+      ],
+      "emptyRequests": 0,
+      "covered": 336,
+      "stepCovered": [
+        0,
+        42,
+        42,
+        42,
+        42,
+        42,
+        42,
+        42,
+        42
+      ],
+      "shortAtEnd": 0
+    },
+    {
+      "case": "seek-window",
+      "delayMs": 50,
+      "bytesPerMs": 1250,
+      "requests": 89,
+      "networkBytes": 51164400,
+      "stepNetworkBytes": [
+        44518561,
+        0,
+        0,
+        0,
+        0,
+        0,
+        5974455,
+        0,
+        671384
+      ],
+      "emptyRequests": 0,
+      "covered": 378,
+      "stepCovered": [
+        42,
+        42,
+        42,
+        42,
+        42,
+        42,
+        42,
+        42,
+        42
+      ],
+      "shortAtEnd": 0
+    },
+    {
+      "case": "seek-churn",
+      "requests": 100,
+      "headers": 100,
+      "blocks": 16,
+      "networkBytes": 52428800
+    }
+  ],
+  "before": {
+    "perConnection": {
+      "firstInWindow": 0,
+      "firstInWindowMedianUs": null,
+      "secondMedianUs": 31644,
+      "secondReadMedianUs": 713,
+      "thirdFromCache": 0,
+      "thirdMedianUs": 414772,
+      "thirdMedianBytes": 101718,
+      "networkMedianBytes": 453974,
+      "samples": [
+        {
+          "timesUs": {
+            "open1": 44653,
+            "close1": 906664,
+            "open2": 30193,
+            "target2": 31489,
+            "ready2": 31644,
+            "open3": 16620,
+            "target3": 425285,
+            "ready3": 525730
+          },
+          "network": [
+            335872,
+            0,
+            118102
+          ],
+          "requests": 2,
+          "withinBytes": 327680,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43203,
+            "close1": 900914,
+            "open2": 30194,
+            "target2": 30889,
+            "ready2": 30907,
+            "open3": 14829,
+            "target3": 417017,
+            "ready3": 517034
+          },
+          "network": [
+            335872,
+            0,
+            118102
+          ],
+          "requests": 2,
+          "withinBytes": 327680,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43204,
+            "target1": 896035,
+            "close1": 929665,
+            "open2": 31163,
+            "target2": 32394,
+            "ready2": 32417,
+            "open3": 12227,
+            "target3": 299454,
+            "ready3": 399253
+          },
+          "network": [
+            352256,
+            0,
+            101718
+          ],
+          "requests": 2,
+          "withinBytes": 344064,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43202,
+            "target1": 895552,
+            "close1": 929108,
+            "open2": 30588,
+            "target2": 30917,
+            "ready2": 30931,
+            "open3": 12211,
+            "target3": 300410,
+            "ready3": 400764
+          },
+          "network": [
+            352256,
+            0,
+            101718
+          ],
+          "requests": 2,
+          "withinBytes": 344064,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43183,
+            "target1": 895786,
+            "close1": 929613,
+            "open2": 31237,
+            "target2": 31766,
+            "ready2": 31779,
+            "open3": 12232,
+            "target3": 300524,
+            "ready3": 414772
+          },
+          "network": [
+            352256,
+            0,
+            101718
+          ],
+          "requests": 2,
+          "withinBytes": 344064,
+          "overrunBytes": 8192
+        }
+      ]
+    },
+    "fixedHalves": {
+      "firstInWindow": 0,
+      "firstInWindowMedianUs": null,
+      "secondMedianUs": 31122,
+      "secondReadMedianUs": 734,
+      "thirdFromCache": 0,
+      "thirdMedianUs": 442412,
+      "thirdMedianBytes": 118102,
+      "networkMedianBytes": 453974,
+      "samples": [
+        {
+          "timesUs": {
+            "open1": 43325,
+            "close1": 908151,
+            "open2": 30811,
+            "target2": 37773,
+            "ready2": 37878,
+            "open3": 12240,
+            "target3": 383965,
+            "ready3": 484694
+          },
+          "network": [
+            319488,
+            0,
+            134486
+          ],
+          "requests": 2,
+          "withinBytes": 311296,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 45953,
+            "close1": 909392,
+            "open2": 30354,
+            "target2": 31158,
+            "ready2": 31184,
+            "open3": 12207,
+            "target3": 341825,
+            "ready3": 442412
+          },
+          "network": [
+            335872,
+            0,
+            118102
+          ],
+          "requests": 2,
+          "withinBytes": 327680,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43215,
+            "close1": 907334,
+            "open2": 30388,
+            "target2": 31102,
+            "ready2": 31122,
+            "open3": 12303,
+            "target3": 371750,
+            "ready3": 471938
+          },
+          "network": [
+            319488,
+            0,
+            134486
+          ],
+          "requests": 2,
+          "withinBytes": 311296,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43169,
+            "target1": 895145,
+            "close1": 929057,
+            "open2": 30494,
+            "target2": 30898,
+            "ready2": 30909,
+            "open3": 12172,
+            "target3": 300849,
+            "ready3": 402465
+          },
+          "network": [
+            352256,
+            0,
+            101718
+          ],
+          "requests": 2,
+          "withinBytes": 344064,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43189,
+            "target1": 894918,
+            "close1": 928439,
+            "open2": 30115,
+            "target2": 30489,
+            "ready2": 30501,
+            "open3": 12221,
+            "target3": 298199,
+            "ready3": 398120
+          },
+          "network": [
+            352256,
+            0,
+            101718
+          ],
+          "requests": 2,
+          "withinBytes": 344064,
+          "overrunBytes": 8192
+        }
+      ]
+    }
+  },
+  "after": {
+    "perConnection": {
+      "firstInWindow": 5,
+      "firstInWindowMedianUs": 712071,
+      "secondMedianUs": 31303,
+      "secondReadMedianUs": 649,
+      "thirdFromCache": 5,
+      "thirdMedianUs": 13516,
+      "thirdMedianBytes": 0,
+      "networkMedianBytes": 483328,
+      "samples": [
+        {
+          "timesUs": {
+            "open1": 44333,
+            "target1": 611942,
+            "ready1": 712071,
+            "close1": 913932,
+            "open2": 30163,
+            "target2": 33933,
+            "ready2": 34031,
+            "open3": 12182,
+            "target3": 12895,
+            "ready3": 12913
+          },
+          "network": [
+            483328,
+            0,
+            0
+          ],
+          "requests": 2,
+          "withinBytes": 475136,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43263,
+            "target1": 640895,
+            "ready1": 741046,
+            "close1": 908336,
+            "open2": 30335,
+            "target2": 31280,
+            "ready2": 31303,
+            "open3": 12728,
+            "target3": 13493,
+            "ready3": 13516
+          },
+          "network": [
+            466944,
+            0,
+            0
+          ],
+          "requests": 2,
+          "withinBytes": 458752,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43239,
+            "target1": 605302,
+            "ready1": 695087,
+            "close1": 928595,
+            "open2": 30148,
+            "target2": 30705,
+            "ready2": 30722,
+            "open3": 12252,
+            "target3": 12805,
+            "ready3": 12821
+          },
+          "network": [
+            499712,
+            0,
+            0
+          ],
+          "requests": 2,
+          "withinBytes": 491520,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43249,
+            "target1": 606460,
+            "ready1": 696446,
+            "close1": 930818,
+            "open2": 32608,
+            "target2": 33103,
+            "ready2": 33158,
+            "open3": 13952,
+            "target3": 33194,
+            "ready3": 33387
+          },
+          "network": [
+            499712,
+            0,
+            0
+          ],
+          "requests": 2,
+          "withinBytes": 491520,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43469,
+            "target1": 636376,
+            "ready1": 736005,
+            "close1": 904505,
+            "open2": 30172,
+            "target2": 30804,
+            "ready2": 30821,
+            "open3": 12476,
+            "target3": 13629,
+            "ready3": 13650
+          },
+          "network": [
+            466944,
+            0,
+            0
+          ],
+          "requests": 2,
+          "withinBytes": 458752,
+          "overrunBytes": 8192
+        }
+      ]
+    },
+    "fixedHalves": {
+      "firstInWindow": 0,
+      "firstInWindowMedianUs": null,
+      "secondMedianUs": 33795,
+      "secondReadMedianUs": 716,
+      "thirdFromCache": 0,
+      "thirdMedianUs": 441728,
+      "thirdMedianBytes": 126294,
+      "networkMedianBytes": 453974,
+      "samples": [
+        {
+          "timesUs": {
+            "open1": 43220,
+            "close1": 909510,
+            "open2": 30168,
+            "target2": 30801,
+            "ready2": 30820,
+            "open3": 12454,
+            "target3": 374886,
+            "ready3": 475070
+          },
+          "network": [
+            311296,
+            0,
+            142678
+          ],
+          "requests": 3,
+          "withinBytes": 303104,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43258,
+            "close1": 915498,
+            "open2": 30153,
+            "target2": 30698,
+            "ready2": 30715,
+            "open3": 12212,
+            "target3": 380756,
+            "ready3": 480489
+          },
+          "network": [
+            319488,
+            0,
+            134486
+          ],
+          "requests": 3,
+          "withinBytes": 311296,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43290,
+            "close1": 931924,
+            "open2": 33495,
+            "target2": 34192,
+            "ready2": 34211,
+            "open3": 14119,
+            "target3": 339375,
+            "ready3": 441728
+          },
+          "network": [
+            327680,
+            0,
+            126294
+          ],
+          "requests": 3,
+          "withinBytes": 319488,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43188,
+            "close1": 929392,
+            "open2": 32057,
+            "target2": 33774,
+            "ready2": 33795,
+            "open3": 12194,
+            "target3": 331109,
+            "ready3": 430829
+          },
+          "network": [
+            327680,
+            0,
+            126294
+          ],
+          "requests": 3,
+          "withinBytes": 319488,
+          "overrunBytes": 8192
+        },
+        {
+          "timesUs": {
+            "open1": 43229,
+            "close1": 932537,
+            "open2": 33971,
+            "target2": 34697,
+            "ready2": 34723,
+            "open3": 12199,
+            "target3": 335803,
+            "ready3": 435511
+          },
+          "network": [
+            327680,
+            0,
+            126294
+          ],
+          "requests": 3,
+          "withinBytes": 319488,
+          "overrunBytes": 8192
+        }
+      ]
+    }
+  }
+}

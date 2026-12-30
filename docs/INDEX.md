@@ -4,6 +4,7 @@
 
 ## 快速跳转
 
+- [Android 1.6.11 与 1.6.12 冷定位、播放线程唤醒与解码等待](performance/round8.md) · [两档弱网对照](performance/round8/seek-startup.json) · [历史分段数据](performance/round8/phases.csv)
 - [Android 1.6.10 与 1.6.11 无设备回放、弱网压测和回归界限](performance/round7.md) · [测试结果](performance/round7/seek-regression.json) · [设计](superpowers/specs/2026-12-31-android-seek-replay-design.md)
 - [Android 1.6.8 与 1.6.9 六组真机复盘及 1.6.10 定位优化](performance/round6-tail.md) · [逐次数据](performance/round6/seek-tail.csv)
 - [Android 1.6.7 与 1.6.8 六组真机复盘及 1.6.9 连续定位优化](performance/round6-early.md) · [逐次数据](performance/round6/seek-early.csv) · [同机复测工具](../tools/perf/device/README.md)
