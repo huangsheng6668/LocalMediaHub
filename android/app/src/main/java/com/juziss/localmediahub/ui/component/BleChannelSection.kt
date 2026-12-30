@@ -52,6 +52,20 @@ import com.juziss.localmediahub.ble.BleToggleRule
 import com.juziss.localmediahub.data.BleDevice
 import com.juziss.localmediahub.viewmodel.BleSettingsViewModel
 
+/** Test and preview hosts can lack a Hilt entry point. */
+@Composable
+internal fun bleSettingsViewModelOrNull(): BleSettingsViewModel? {
+    val context = LocalContext.current
+    val isHiltAvailable = remember(context) {
+        context is dagger.hilt.internal.GeneratedComponentManager<*> ||
+        context is dagger.hilt.internal.GeneratedComponent ||
+        (context as? android.app.Activity) is dagger.hilt.internal.GeneratedComponentManager<*> ||
+        (context as? android.app.Activity) is dagger.hilt.internal.GeneratedComponent
+    }
+
+    return if (isHiltAvailable) androidx.hilt.navigation.compose.hiltViewModel<BleSettingsViewModel>() else null
+}
+
 /**
  * Self-contained BLE control-channel section: experimental toggle card plus,
  * when enabled, the scan / connect / send-test card.
@@ -63,22 +77,8 @@ import com.juziss.localmediahub.viewmodel.BleSettingsViewModel
  * the host screen does not need to know anything about BLE.
  */
 @Composable
-fun BleChannelSection(
-    bleViewModel: BleSettingsViewModel? = null,
-) {
+fun BleChannelSection(viewModel: BleSettingsViewModel) {
     val context = LocalContext.current
-    val isHiltAvailable = remember(context) {
-        context is dagger.hilt.internal.GeneratedComponentManager<*> ||
-        context is dagger.hilt.internal.GeneratedComponent ||
-        (context as? android.app.Activity) is dagger.hilt.internal.GeneratedComponentManager<*> ||
-        (context as? android.app.Activity) is dagger.hilt.internal.GeneratedComponent
-    }
-
-    val viewModel: BleSettingsViewModel = when {
-        bleViewModel != null -> bleViewModel
-        isHiltAvailable -> androidx.hilt.navigation.compose.hiltViewModel()
-        else -> return
-    }
 
     // Experimental BLE channel toggle. Collected here so the card reflects
     // the persisted setting + live connection state from BleController.

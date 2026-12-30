@@ -13,18 +13,20 @@ import com.juziss.localmediahub.data.ServerConfigStore
 import com.juziss.localmediahub.ble.BleTransportFallback
 import com.juziss.localmediahub.ble.TestBleFixtures
 import com.juziss.localmediahub.network.ServerConfig
-import okhttp3.OkHttpClient
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -70,14 +72,23 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `saved server config initializes retrofit before first refresh`() = runTest(dispatcher) {
+    fun `saved server config initializes the client before first refresh`() = runTest(dispatcher) {
         serverConfigStore.saveServerConfig("127.0.0.1", "1")
 
         // Round 19 C1: ServerConfig (network) is a Hilt @Singleton holding the
         // shared OkHttpClient + baseUrl state. No reflection reset needed — it
         // is recreated as a fresh instance per test.
-        val httpClient = OkHttpClient()
-        val favoritesStore = FavoritesStore(context, CoroutineScope(Dispatchers.Unconfined))
+        val httpClient = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val body = when (request.url.encodedPath) {
+                "/api/v1/folders" -> """[{"name":"电影","path":"/media","relative_path":"movies"}]"""
+                "/api/v1/tags/file-tags" -> "{}"
+                else -> "[]"
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(body.toResponseBody()).build()
+        }.build()
+        val favoritesStore = FavoritesStore(context, backgroundScope)
         val recentActivityStore = RecentActivityStore(context)
         val repository = MediaRepository(
             httpClient,
@@ -95,17 +106,18 @@ class HomeViewModelTest {
                 favoritesStore, recentActivityStore,
                 ReadingTimeStore(context),
                 repository,
-                CoroutineScope(Dispatchers.Unconfined),
+                backgroundScope,
             ),
         )
 
-        advanceUntilIdle()
-
+        // DataStore and OkHttp use real IO outside the test dispatcher.
+        val state = viewModel.uiState.first { !it.isLoading }
         assertTrue(serverConfig.isInitialized())
-        assertNotEquals(
-            "ServerConfig not initialized.",
-            viewModel.uiState.value.errorMessage,
-        )
+        assertEquals("http://127.0.0.1:1", serverConfig.getBaseUrl())
+        assertEquals(serverConfig.getBaseUrl(), state.serverLabel)
+        assertNull(state.libraryError)
+        assertNull(state.collectionError)
+        assertEquals(listOf(LibrarySummary("电影", "movies")), state.libraries)
     }
 
     @Test

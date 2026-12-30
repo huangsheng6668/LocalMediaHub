@@ -9,10 +9,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.juziss.localmediahub.data.LastBrowseLocation
+import com.juziss.localmediahub.network.NetworkResult
 import com.juziss.localmediahub.ui.theme.LocalMediaHubTheme
 import com.juziss.localmediahub.viewmodel.HomeUiState
 import com.juziss.localmediahub.viewmodel.LibrarySummary
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,9 +54,7 @@ class HomeComponentsStyleTest {
     }
 
     @Test
-    fun hero_card_continue_button_is_primary_filled() {
-        // HomeUiState: all fields have defaults — only override serverLabel + lastBrowseLocation.
-        // LastBrowseLocation requires path + title + isSystemBrowse (no defaults).
+    fun refresh_keeps_continue_favorites_and_downloads_available() {
         val uiState = HomeUiState(
             serverLabel = "https://demo.local",
             lastBrowseLocation = LastBrowseLocation(
@@ -72,18 +73,48 @@ class HomeComponentsStyleTest {
                         downloadCount = 0,
                         onOpenDownloads = {},
                         onOpenWeb = {},
+                        onRetry = {},
                     )
                 }
             }
         }
         composeRule.waitForIdle()
-        // Primary continue button — filled. Under Robolectric the HeroCard's nested Card +
-        // Surface backgrounds cause Compose to flag nested children as not displayed (their
-        // bounds fall outside the test window). We assert existence via onAllNodesWithText
-        // (not display) for the primary continue button label, and confirm the unconditional
-        // outlined favorites button label also composes — together they verify the new
-        // primary/outlined button row renders with the user's last-browse title.
         composeRule.onAllNodesWithText("继续浏览 电影").assertCountEquals(1)
         composeRule.onAllNodesWithText("查看我的最爱").assertCountEquals(1)
+        composeRule.onAllNodesWithText("离线已下载").assertCountEquals(1)
+        composeRule.onAllNodesWithText("正在刷新媒体库…").assertCountEquals(1)
+        composeRule.onAllNodesWithText("媒体库已更新").assertCountEquals(0)
+    }
+
+    @Test
+    fun failed_refresh_shows_retry_and_downloads() {
+        var retried = false
+        var openedDownloads = false
+        val unauthorized = NetworkResult.Error("Server returned 401", code = 401)
+        composeRule.setContent {
+            LocalMediaHubTheme(themeKey = "DAY") {
+                HeroCard(
+                    uiState = HomeUiState(
+                        serverLabel = "https://demo.local",
+                        isLoading = false,
+                        libraryError = unauthorized,
+                        collectionError = unauthorized,
+                    ),
+                    onResumeBrowse = {},
+                    onOpenFavorites = {},
+                    downloadCount = 1,
+                    onOpenDownloads = { openedDownloads = true },
+                    onOpenWeb = {},
+                    onRetry = { retried = true },
+                )
+            }
+        }
+        composeRule.onNodeWithText("刷新失败").assertIsDisplayed()
+        composeRule.onNodeWithText("请重新连接并检查访问令牌。").assertIsDisplayed()
+        composeRule.onAllNodesWithText("媒体库已更新").assertCountEquals(0)
+        composeRule.onNodeWithText("重试").performClick()
+        composeRule.onNodeWithText("离线已下载").performClick()
+        assertTrue(retried)
+        assertTrue(openedDownloads)
     }
 }

@@ -17,6 +17,7 @@ import com.juziss.localmediahub.ui.theme.LocalMediaHubTheme
 import com.juziss.localmediahub.viewmodel.HomeViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import org.junit.Rule
 import org.junit.Test
@@ -40,9 +41,8 @@ import org.robolectric.RobolectricTestRunner
  * `viewModel()` factory inside a plain `ComponentActivity` (no Hilt entry
  * point). To keep this a fast JVM unit test we instantiate the VM directly,
  * wiring its real store/repository dependencies against the Robolectric
- * Activity's applicationContext. DataStore flows surface as empty lists, so
- * the screen renders the loading state — which is fine: the TopAppBar title
- * is always composed regardless of state.
+ * Activity's applicationContext. Pin the disconnected state so addresses
+ * persisted by other Robolectric tests cannot trigger network requests.
  */
 @RunWith(RobolectricTestRunner::class)
 class HomeScreenResponsiveTest {
@@ -56,17 +56,20 @@ class HomeScreenResponsiveTest {
         val appScope: CoroutineScope = TestScope(SupervisorJob())
         val favStore = FavoritesStore(ctx, appScope)
         val actStore = RecentActivityStore(ctx)
+        val serverConfig = ServerConfig()
         val repo = MediaRepository(
             okhttp3.OkHttpClient(),
-            ServerConfig(),
+            serverConfig,
             TestBleFixtures.disabledBleController(),
             BleTransportFallback(),
         )
         val viewModel = HomeViewModel(
             favoritesStore = favStore,
             recentActivityStore = actStore,
-            serverConfigStore = ServerConfigStore(ctx),
-            serverConfig = ServerConfig(),
+            serverConfigStore = object : ServerConfigStore(ctx) {
+                override val serverUrl = flowOf("")
+            },
+            serverConfig = serverConfig,
             repository = repo,
             librarySyncManager = LibrarySyncManager(favStore, actStore, ReadingTimeStore(ctx), repo, appScope),
         )
@@ -86,5 +89,7 @@ class HomeScreenResponsiveTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("LocalMediaHub").assertIsDisplayed()
+        composeRule.onNodeWithText("未连接服务器").assertIsDisplayed()
+        composeRule.onNodeWithText("离线已下载").assertIsDisplayed()
     }
 }

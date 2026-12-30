@@ -1,61 +1,23 @@
 package com.juziss.localmediahub.ui.screen
 
-import com.juziss.localmediahub.ui.component.BleChannelSection
-import com.juziss.localmediahub.ui.component.home.HeroCard
-import com.juziss.localmediahub.ui.component.home.EmptyHomeStateCard
-import com.juziss.localmediahub.ui.component.home.LibraryCard
-import com.juziss.localmediahub.ui.component.home.CollectionChip
-import com.juziss.localmediahub.ui.component.home.ContinueWatchingCard
-import com.juziss.localmediahub.ui.component.home.RecentMediaCard
-import com.juziss.localmediahub.ui.component.home.FavoritePreviewCard
-import com.juziss.localmediahub.ui.component.home.DownloadedPreviewCard
-import com.juziss.localmediahub.ui.component.home.StatusNoticeCard
-import com.juziss.localmediahub.ui.component.home.SectionHeader
-import com.juziss.localmediahub.ui.component.home.BookshelfCard
-import com.juziss.localmediahub.TextReaderActivity
- 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -66,29 +28,36 @@ import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil3.compose.AsyncImage
+import com.juziss.localmediahub.R
+import com.juziss.localmediahub.TextReaderActivity
 import com.juziss.localmediahub.data.DownloadEntry
 import com.juziss.localmediahub.data.LastBrowseLocation
-import androidx.compose.ui.res.stringResource
-import com.juziss.localmediahub.R
 import com.juziss.localmediahub.data.MediaFile
 import com.juziss.localmediahub.data.PlaybackProgressEntry
 import com.juziss.localmediahub.data.RecentMediaEntry
 import com.juziss.localmediahub.data.Tag
-import com.juziss.localmediahub.viewmodel.CollectionSummary
-import com.juziss.localmediahub.viewmodel.HomeUiState
+import com.juziss.localmediahub.ui.component.BleChannelSection
+import com.juziss.localmediahub.ui.component.bleSettingsViewModelOrNull
+import com.juziss.localmediahub.ui.component.home.BookshelfCard
+import com.juziss.localmediahub.ui.component.home.CollectionChip
+import com.juziss.localmediahub.ui.component.home.ContinueWatchingCard
+import com.juziss.localmediahub.ui.component.home.DownloadedPreviewCard
+import com.juziss.localmediahub.ui.component.home.EmptyHomeStateCard
+import com.juziss.localmediahub.ui.component.home.FavoritePreviewCard
+import com.juziss.localmediahub.ui.component.home.HeroCard
+import com.juziss.localmediahub.ui.component.home.LibraryCard
+import com.juziss.localmediahub.ui.component.home.RecentMediaCard
+import com.juziss.localmediahub.ui.component.home.SectionHeader
 import com.juziss.localmediahub.viewmodel.HomeViewModel
 import com.juziss.localmediahub.viewmodel.LibrarySummary
- 
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
 fun HomeScreen(
@@ -110,61 +79,33 @@ fun HomeScreen(
     val recentBooks by viewModel.recentBooks.collectAsState()
     val context = LocalContext.current
 
-    // Task 7: responsive horizontal padding via WindowSizeClass.
-    // DOWNSCOPED: only `horizontalPadding` is consumed; `columns` is computed
-    // (and reserved for a future multi-column LazyVerticalGrid enhancement) but
-    // the LazyColumn below still renders a single column regardless of value.
-    //
-    // `calculateWindowSizeClass` is a @Composable that requires a real Activity
-    // window. Because the Compose compiler forbids try/catch around composable
-    // invocations, we guard the call with a null-check on the cast Activity and
-    // only invoke it when we actually have one. When null (e.g. the composable
-    // is hosted in a non-Activity Context), we fall back to Compact-width
-    // defaults: columns = 1 → 20.dp.
+    // Start BLE auto-reconnect even when its settings are below the fold.
+    val bleSettings = bleSettingsViewModelOrNull()
     val activity = context as? android.app.Activity
     val windowClass = activity?.let { calculateWindowSizeClass(it) }
-    val columns = when (windowClass?.widthSizeClass) {
-        WindowWidthSizeClass.Expanded -> 3
-        WindowWidthSizeClass.Medium -> 2
-        else -> 1
+    val horizontalPadding = when (windowClass?.widthSizeClass) {
+        WindowWidthSizeClass.Expanded -> 32.dp
+        WindowWidthSizeClass.Medium -> 24.dp
+        else -> 16.dp
     }
-    val horizontalPadding = when (columns) {
-        3 -> 32.dp
-        2 -> 24.dp
-        else -> 20.dp
-    }
- 
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("LocalMediaHub", fontWeight = FontWeight.Bold)
-                        Text(
-                            text = stringResource(R.string.home_subtitle),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 },
                 actions = {
-                    val url = uiState.serverLabel
-                    if (url.isNotBlank()) {
-                        IconButton(onClick = {
-                            try {
-                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
-                                context.startActivity(intent)
-                            } catch (_: Exception) {}
-                        }) {
-                            Icon(
-                                painterResource(R.drawable.ic_language),
-                                contentDescription = stringResource(R.string.home_web_btn),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                    IconButton(onClick = viewModel::refresh) {
+                    IconButton(
+                        onClick = viewModel::refresh,
+                        enabled = !uiState.isLoading && uiState.serverLabel.isNotBlank(),
+                    ) {
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.refresh))
                     }
                     IconButton(onClick = onDisconnect) {
@@ -182,51 +123,22 @@ fun HomeScreen(
             )
         }
     ) { innerPadding ->
-        if (uiState.isLoading && uiState.libraries.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CircularProgressIndicator()
-                    Text(
-                        text = stringResource(R.string.home_loading_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = stringResource(R.string.home_loading_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            return@Scaffold
-        }
- 
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding),
             contentPadding = PaddingValues(start = horizontalPadding, end = horizontalPadding, top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            item {
-                BleChannelSection()
-            }
-
-            item {
+            item(key = "overview") {
                 HeroCard(
                     uiState = uiState,
                     onResumeBrowse = onResumeBrowse,
                     onOpenFavorites = onOpenFavorites,
                     downloadCount = downloadedEntries.size,
                     onOpenDownloads = onOpenDownloads,
+                    onRetry = viewModel::refresh,
                     onOpenWeb = {
                         try {
                             val url = uiState.serverLabel
@@ -239,7 +151,7 @@ fun HomeScreen(
                 )
             }
  
-            if (uiState.libraries.isEmpty() && uiState.errorMessage == null) {
+            if (uiState.showEmptyLibrary) {
                 item {
                     EmptyHomeStateCard()
                 }
@@ -249,7 +161,11 @@ fun HomeScreen(
                 item {
                     SectionHeader(
                         title = stringResource(R.string.home_section_libraries),
-                        subtitle = stringResource(R.string.home_section_libraries_desc, uiState.libraries.size),
+                        subtitle = if (uiState.libraryError != null) {
+                            stringResource(R.string.home_previous_result)
+                        } else {
+                            stringResource(R.string.home_section_libraries_desc, uiState.libraries.size)
+                        },
                     )
                 }
                 item {
@@ -268,7 +184,10 @@ fun HomeScreen(
                 item {
                     SectionHeader(
                         title = stringResource(R.string.home_section_collections),
-                        subtitle = stringResource(R.string.home_section_collections_desc),
+                        subtitle = stringResource(
+                            if (uiState.collectionError != null) R.string.home_previous_result
+                            else R.string.home_section_collections_desc
+                        ),
                     )
                 }
                 item {
@@ -399,12 +318,9 @@ fun HomeScreen(
                 }
             }
  
-            uiState.errorMessage?.let { message ->
-                item {
-                    StatusNoticeCard(message = message)
-                }
+            if (bleSettings != null) {
+                item(key = "ble") { BleChannelSection(bleSettings) }
             }
         }
     }
 }
- 

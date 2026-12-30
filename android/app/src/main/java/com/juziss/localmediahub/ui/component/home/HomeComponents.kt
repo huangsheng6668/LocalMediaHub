@@ -1,5 +1,7 @@
 package com.juziss.localmediahub.ui.component.home
 
+import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -43,13 +45,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
@@ -61,6 +67,7 @@ import com.juziss.localmediahub.data.MediaFile
 import com.juziss.localmediahub.data.PlaybackProgressEntry
 import com.juziss.localmediahub.data.RecentMediaEntry
 import com.juziss.localmediahub.data.Tag
+import com.juziss.localmediahub.network.userText
 import com.juziss.localmediahub.util.formatTime
 import com.juziss.localmediahub.viewmodel.CollectionSummary
 import com.juziss.localmediahub.viewmodel.HomeUiState
@@ -76,184 +83,75 @@ fun HeroCard(
     downloadCount: Int,
     onOpenDownloads: () -> Unit,
     onOpenWeb: () -> Unit,
+    onRetry: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     Card(
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                width = 1.dp,
-                color = outlineSoftColor(),
-                shape = RoundedCornerShape(20.dp)
-            ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        colors = CardDefaults.cardColors(containerColor = colors.surface, contentColor = colors.onSurface),
+        border = BorderStroke(1.dp, outlineSoftColor()),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    brush = androidx.compose.ui.graphics.Brush.linearGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
-                        )
-                    )
-                )
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = stringResource(R.string.home_empty_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            Text(
-                text = if (uiState.serverLabel.isNotBlank()) {
-                    "已成功连接至 ${condenseServerLabel(uiState.serverLabel)}。以下所有内容均已同步，点击可直接进入。"
-                } else {
-                    "等待下一次连接，随时从您上次停留的播放进度恢复。"
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-            )
+            ServerStatus(uiState, onOpenWeb, onRetry)
 
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                HeroMetric(label = stringResource(R.string.home_chip_library), value = uiState.libraries.size.toString())
-                HeroMetric(label = stringResource(R.string.home_chip_collection), value = uiState.collections.size.toString())
-                HeroMetric(label = stringResource(R.string.home_chip_continue), value = uiState.continueWatching.size.toString())
-                HeroMetric(label = stringResource(R.string.home_chip_recent), value = uiState.recentMedia.size.toString())
-                HeroMetric(label = stringResource(R.string.home_chip_offline), value = downloadCount.toString())
-            }
-
-            Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                shape = RoundedCornerShape(12.dp),
-                border = androidx.compose.foundation.BorderStroke(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.15f)
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(
-                        Icons.Outlined.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.home_current_server),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = uiState.serverLabel.ifBlank { "等待下一次连接" },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (uiState.serverLabel.isNotBlank()) {
-                        IconButton(onClick = onOpenWeb) {
-                            Icon(
-                                painterResource(R.drawable.ic_language),
-                                contentDescription = stringResource(R.string.home_open_web),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
+                HeroMetric(R.string.home_chip_library, uiState.libraryCount)
+                HeroMetric(R.string.home_chip_collection, uiState.collectionCount)
+                HeroMetric(R.string.home_chip_continue, uiState.continueWatching.size)
+                HeroMetric(R.string.home_chip_recent, uiState.recentMedia.size)
+                HeroMetric(R.string.home_chip_offline, downloadCount)
             }
 
             uiState.lastBrowseLocation?.let { location ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                Button(
+                    onClick = { onResumeBrowse(location) },
+                    modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.15f)
-                    )
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_history),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.home_last_browse),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = location.title,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (location.isSystemBrowse) stringResource(R.string.home_path_system) else stringResource(R.string.home_path_library),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    Icon(painterResource(R.drawable.ic_history), contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.home_resume_browse, location.title),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null)
                 }
             }
 
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                uiState.lastBrowseLocation?.let { location ->
-                    Button(
-                        onClick = { onResumeBrowse(location) },
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_history), contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.home_resume_browse, location.title))
-                    }
-                }
+                val padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                val outline = BorderStroke(1.dp, outlineSoftColor())
                 OutlinedButton(
                     onClick = onOpenFavorites,
                     shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, outlineSoftColor()),
+                    contentPadding = padding,
+                    border = outline,
                 ) {
-                    Icon(Icons.Outlined.Favorite, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(Icons.Outlined.Favorite, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(stringResource(R.string.home_view_favorites))
                 }
                 OutlinedButton(
                     onClick = onOpenDownloads,
                     shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, outlineSoftColor()),
+                    contentPadding = padding,
+                    border = outline,
                 ) {
-                    Icon(painterResource(R.drawable.ic_folder), contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(painterResource(R.drawable.ic_folder), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(stringResource(R.string.home_offline_downloaded))
                 }
             }
@@ -262,35 +160,100 @@ fun HeroCard(
 }
 
 @Composable
-fun HeroMetric(
-    label: String,
-    value: String,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-        shape = RoundedCornerShape(12.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
-        )
+private fun ServerStatus(uiState: HomeUiState, onOpenWeb: () -> Unit, onRetry: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val error = uiState.libraryError ?: uiState.collectionError
+    val status = when {
+        uiState.isLoading -> R.string.home_loading_title
+        uiState.serverLabel.isBlank() -> R.string.home_disconnected
+        uiState.libraryError != null && uiState.collectionError != null -> R.string.home_sync_error
+        uiState.libraryError != null -> R.string.home_library_error
+        uiState.collectionError != null -> R.string.home_collection_error
+        else -> R.string.home_updated
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        when {
+            uiState.isLoading -> CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+            error != null -> Icon(painterResource(R.drawable.ic_error), contentDescription = null, tint = colors.error)
+            uiState.serverLabel.isBlank() -> Icon(painterResource(R.drawable.ic_cloud_off), contentDescription = null)
+            else -> Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = colors.secondary)
+        }
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = value,
+                text = stringResource(status),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = primaryTextColor(),
             )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (uiState.serverLabel.isNotBlank()) {
+                Text(
+                    text = condenseServerLabel(uiState.serverLabel),
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+        if (uiState.serverLabel.isNotBlank()) {
+            IconButton(onClick = onOpenWeb) {
+                Icon(
+                    painterResource(R.drawable.ic_language),
+                    contentDescription = stringResource(R.string.home_open_web),
+                    tint = colors.primary,
+                )
+            }
+        }
+    }
+
+    if (error != null) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = colors.errorContainer,
+            contentColor = colors.onErrorContainer,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = when (error.code) {
+                        401 -> stringResource(R.string.home_auth_error)
+                        403 -> stringResource(R.string.home_access_denied)
+                        else -> error.userText(LocalContext.current)
+                    },
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onClick = onRetry) {
+                    Text(stringResource(R.string.retry), color = colors.onErrorContainer)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroMetric(@StringRes label: Int, value: Int?) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = stringResource(label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value?.toString() ?: "—",
+            color = primaryTextColor(),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
@@ -655,33 +618,6 @@ fun EmptyHomeStateCard() {
                 text = stringResource(R.string.home_no_library_desc),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-fun StatusNoticeCard(message: String) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.home_sync_error),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-            Text(
-                text = message,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                style = MaterialTheme.typography.bodyMedium,
             )
         }
     }
