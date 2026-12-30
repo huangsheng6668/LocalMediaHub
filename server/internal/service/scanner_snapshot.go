@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -106,6 +107,12 @@ func (snap *scanSnapshotFile) identity() scanIdentity {
 // corrupt the previous snapshot (same pattern as config.Save; on Windows
 // os.Rename uses MoveFileEx with REPLACE_EXISTING).
 func saveScanSnapshot(path string, snap *scanSnapshotFile) error {
+	return stageSnapshot(path, snap, os.Rename)
+}
+
+// Heavy serialization and fsync run outside the scanner lock. Only the
+// final replacement needs to check that this snapshot is still current.
+func stageSnapshot(path string, snap *scanSnapshotFile, commit func(string, string) error) error {
 	data, err := json.Marshal(snap)
 	if err != nil {
 		return err
@@ -131,7 +138,7 @@ func saveScanSnapshot(path string, snap *scanSnapshotFile) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, path)
+	return commit(tmpName, path)
 }
 
 // loadScanSnapshot reads and validates a snapshot against the expected
@@ -150,6 +157,9 @@ func loadScanSnapshot(path string, want scanIdentity) (snap *scanSnapshotFile, o
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return nil, false, err
 	}
+	if snap == nil {
+		return nil, false, fmt.Errorf("empty scan snapshot")
+	}
 	if snap.Version != scanSnapshotVersion {
 		return nil, false, fmt.Errorf("scan snapshot version %d != supported %d", snap.Version, scanSnapshotVersion)
 	}
@@ -166,55 +176,53 @@ func loadScanSnapshot(path string, want scanIdentity) (snap *scanSnapshotFile, o
 // unthrottled scan.
 const snapshotWriteMinInterval = 30 * time.Second
 
-// maybeWriteSnapshot persists the scan result after a successful Scan.
-// Write failures only WARN — persistence must never fail a scan. The
-// throttle timestamp is set before the write so a failing write does not
-// retry every 2s during copy storms either.
-func (s *Scanner) maybeWriteSnapshot(roots []string, allFiles []models.MediaFile, cacheDirMap map[string]time.Time) {
-	if s.snapshotPath == "" {
-		return
-	}
-	s.mu.Lock()
-	if time.Since(s.lastSnapWrite) < snapshotWriteMinInterval {
-		s.mu.Unlock()
+// The index and roots are immutable after publication. Capture them under
+// the lock instead of copying the entire directory map in the request path.
+func (s *Scanner) writeSnapshotLocked() {
+	if s.snapshotPath == "" || time.Since(s.lastSnapWrite) < snapshotWriteMinInterval {
 		return
 	}
 	s.lastSnapWrite = time.Now()
-	s.mu.Unlock()
-
-	dirs := make(map[string]time.Time, len(cacheDirMap))
-	for d, mtime := range cacheDirMap {
-		dirs[d] = mtime
-	}
+	s.snapshotEpoch++
+	epoch := s.snapshotEpoch
 	snap := &scanSnapshotFile{
 		Version:   scanSnapshotVersion,
-		Roots:     roots,
+		Roots:     s.roots,
 		VideoExts: sortedExts(s.videoExts),
 		ImageExts: sortedExts(s.imageExts),
 		TextExts:  sortedExts(s.textExts),
-		SavedAt:   time.Now(),
-		Files:     allFiles,
-		Dirs:      dirs,
+		SavedAt:   s.cacheTime,
+		Files:     s.cache["all"],
+		Dirs:      s.cacheDirMap,
 	}
-
-	// 落盘包含 json.Marshal（大库可达数 MB）+ tmp.Sync()（fsync），是整个 Scan
-	// 里最慢的一段。而 Scan 在缓存 miss 时由 GetCached 在**请求线程**同步调用，
-	// 所以这里必须异步 —— 否则首个请求要多等一次 fsync。
-	//
-	// 节流判定已在上面同步完成：放进 goroutine 会让并发调用同时通过检查，
-	// 节流彻底失效。
-	//
-	// 退出时不会丢：Shutdown 通过 snapshotWG 等待在途写入落盘。
-	path := s.snapshotPath
-	s.snapshotWG.Add(1)
-	go func() {
-		defer s.snapshotWG.Done()
-		if err := saveScanSnapshot(path, snap); err != nil {
-			slog.Warn("scan snapshot write failed", "path", path, "error", err)
-		} else {
-			slog.Info("scan snapshot saved", "path", path, "files", len(snap.Files))
+	s.snapshotWG.Go(func() {
+		err := stageSnapshot(s.snapshotPath, snap, func(tmp, path string) error {
+			return s.commitSnapshot(epoch, tmp, path)
+		})
+		if err != nil && err != context.Canceled {
+			slog.Warn("scan snapshot write failed", "path", s.snapshotPath, "error", err)
 		}
-	}()
+	})
+}
+
+func (s *Scanner) commitSnapshot(epoch uint64, tmp, path string) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if epoch != s.snapshotEpoch {
+		return context.Canceled
+	}
+	return os.Rename(tmp, path)
+}
+
+// Deleting a media file must also invalidate the last persisted generation.
+// Otherwise a restart before the next walk could restore a deleted entry.
+func (s *Scanner) discardSnapshotLocked() {
+	if s.snapshotPath == "" {
+		return
+	}
+	if err := os.Remove(s.snapshotPath); err != nil && !os.IsNotExist(err) {
+		slog.Warn("scan snapshot invalidation failed", "path", s.snapshotPath, "error", err)
+	}
 }
 
 func sortedExts(m map[string]bool) []string {

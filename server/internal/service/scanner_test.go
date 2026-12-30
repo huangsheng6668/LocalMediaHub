@@ -496,7 +496,7 @@ func TestGetCachedByDir(t *testing.T) {
 }
 
 // TestGetCachedByDir_CacheMissTriggersScan verifies that calling GetCachedByDir
-// before any Scan triggers a Scan via singleflight (same contract as GetCached).
+// before any Scan triggers one shared walk (same contract as GetCached).
 func TestGetCachedByDir_CacheMissTriggersScan(t *testing.T) {
 	tempDir := t.TempDir()
 	assert.NoError(t, os.WriteFile(filepath.Join(tempDir, "v.mp4"), []byte("x"), 0644))
@@ -854,7 +854,7 @@ func TestScannerSnapshotWriteThrottle(t *testing.T) {
 }
 
 // TestSoftInvalidateKeepsCacheReadable pins the contract the fsnotify loop
-// depends on. A hard wipe (InvalidateCache) makes cachedSnapshot report
+// depends on. A hard wipe (InvalidateCache) makes cachedIndex report
 // ok=false, which sends GetCached into its synchronous scan branch — during an
 // event storm (copying a large file into the library) that blocks every browse
 // request on a full-tree walk. softInvalidate must therefore mark the cache
@@ -875,7 +875,7 @@ func TestSoftInvalidateKeepsCacheReadable(t *testing.T) {
 
 	sc.softInvalidate()
 
-	index, fresh := sc.cachedIndex()
+	index, fresh := sc.cachedIndex([]string{media})
 	files, ok := index.cache["all"]
 	assert.True(t, ok, "soft invalidate must keep the cache readable")
 	assert.False(t, fresh, "soft invalidate must mark the cache stale")
@@ -891,7 +891,7 @@ func TestSoftInvalidateKeepsCacheReadable(t *testing.T) {
 
 	// The hard wipe is still available, and still clears everything.
 	sc.InvalidateCache()
-	index, _ = sc.cachedIndex()
+	index, _ = sc.cachedIndex([]string{media})
 	_, ok = index.cache["all"]
 	assert.False(t, ok, "InvalidateCache must still clear the cache")
 	assert.False(t, index.cacheByDir != nil, "InvalidateCache must still clear cacheByDir")

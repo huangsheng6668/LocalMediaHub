@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -38,6 +39,9 @@ func (s *Scanner) StartWatching(roots []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if s.closed {
+		return context.Canceled
+	}
 	if s.watcher != nil {
 		s.watcher.Close()
 	}
@@ -47,7 +51,8 @@ func (s *Scanner) StartWatching(roots []string) error {
 		return err
 	}
 	s.watcher = watcher
-	s.watchRoots = roots
+	s.selectRootsLocked(roots)
+	s.watchRoots = s.roots
 
 	// Watch all directories recursively, capped at maxWatchedDirs in total.
 	// A very deep tree otherwise registers one OS watch per directory

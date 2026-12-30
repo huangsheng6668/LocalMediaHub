@@ -14,31 +14,23 @@ import (
 // Every query uses one published index. A scan or invalidation replaces
 // the whole index, never its underlying maps or slices. Filtering, sorting
 // and copying therefore do not need to hold the scanner lock.
-func (s *Scanner) cachedIndex() (scanIndex, bool) {
+func (s *Scanner) cachedIndex(roots []string) (scanIndex, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if s.closed || !slices.Equal(s.roots, roots) {
+		return scanIndex{}, false
+	}
 	return s.scanIndex, time.Since(s.cacheTime) < s.cacheTTL
 }
 
 func (s *Scanner) readIndex(ctx context.Context, roots []string) (scanIndex, error) {
-	index, fresh := s.cachedIndex()
-	if index.cache != nil {
-		if !fresh {
-			s.refreshInBackground(roots)
-		}
-		return index, nil
-	}
-	result, err, _ := s.sf.Do("scan", func() (any, error) {
-		if _, err := s.Scan(ctx, roots); err != nil {
-			return nil, err
-		}
-		index, _ := s.cachedIndex()
-		return index, nil
-	})
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return scanIndex{}, err
 	}
-	return result.(scanIndex), nil
+	if index, fresh := s.cachedIndex(roots); fresh && index.cache != nil {
+		return index, nil
+	}
+	return s.requestIndex(ctx, roots, false)
 }
 
 // GetCached and GetCachedByType expose read-only slices in path order.
