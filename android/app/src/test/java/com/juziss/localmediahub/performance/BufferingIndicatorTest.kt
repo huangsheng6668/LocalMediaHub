@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,7 +40,7 @@ class BufferingIndicatorTest {
         val buffering = mutableStateOf(false)
         val reconnecting = mutableStateOf(false)
         val label = compose.activity.getString(R.string.player_buffering)
-        val normal = compose.onNodeWithContentDescription(label)
+        fun normal() = compose.onNodeWithContentDescription(label)
         val retry = compose.onNodeWithContentDescription(compose.activity.getString(R.string.player_reconnecting))
         var oldMeasures = 0
         var newMeasures = 0
@@ -57,40 +58,50 @@ class BufferingIndicatorTest {
         }
         val clock = compose.mainClock
         clock.autoAdvance = false
-        compose.runOnIdle { buffering.value = true }
-        clock.advanceTimeBy(240)
-        compose.runOnIdle { buffering.value = false }
-        clock.advanceTimeBy(480)
-        normal.assertDoesNotExist()
+        // Dispatch snapshotFlow before the large virtual-time jump, even if the
+        // Android main looper is paused. Keep the first frame inside each wait.
+        fun setBuffering(value: Boolean) {
+            compose.runOnIdle {
+                buffering.value = value
+                Snapshot.sendApplyNotifications()
+            }
+            clock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        setBuffering(true)
+        clock.advanceTimeBy(224)
+        setBuffering(false)
+        clock.advanceTimeBy(464)
+        normal().assertDoesNotExist()
 
         // R6 device waits, using the virtual clock. Measure the badge content, not its parent.
         val waits = listOf(2251L, 365L, 2134L, 579L, 2245L, 368L)
         for (wait in waits) {
-            compose.runOnIdle { buffering.value = true }
-            clock.advanceTimeBy(240)
-            normal.assertDoesNotExist()
+            setBuffering(true)
+            clock.advanceTimeBy(224)
+            normal().assertDoesNotExist()
             clock.advanceTimeBy(112)
-            normal.assertIsDisplayed()
+            normal().assertIsDisplayed()
             clock.advanceTimeBy(wait - 352, ignoreFrameDuration = true)
-            compose.runOnIdle { buffering.value = false }
-            clock.advanceTimeBy(480)
-            normal.assertDoesNotExist()
+            setBuffering(false)
+            clock.advanceTimeBy(464)
+            normal().assertDoesNotExist()
         }
         reportWorkload("buffer-layout", "waits" to waits.size,
             "v164TextMeasures" to oldMeasures, "v165BadgeMeasures" to newMeasures)
         assertTrue(oldMeasures >= waits.size)
         assertEquals(0, newMeasures)
 
-        compose.runOnIdle { buffering.value = true }
-        clock.advanceTimeBy(352)
-        normal.assertIsDisplayed()
+        setBuffering(true)
+        clock.advanceTimeBy(336)
+        normal().assertIsDisplayed()
         compose.runOnIdle { reconnecting.value = true }
         clock.advanceTimeByFrame()
-        normal.assertDoesNotExist()
+        normal().assertDoesNotExist()
         val semantics = retry.assertIsDisplayed().fetchSemanticsNode().config
         assertEquals(LiveRegionMode.Polite, semantics[SemanticsProperties.LiveRegion])
         assertEquals(ProgressBarRangeInfo.Indeterminate, semantics[SemanticsProperties.ProgressBarRangeInfo])
-        compose.runOnIdle { buffering.value = false }
+        setBuffering(false)
         clock.advanceTimeBy(48)
         retry.assertDoesNotExist()
         assertEquals(0, newMeasures)
