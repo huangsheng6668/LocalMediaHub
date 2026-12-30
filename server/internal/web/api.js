@@ -27,7 +27,7 @@ function localAPI(url) {
 
 export async function apiRequest(url, options = {}) {
     if (!localAPI(url)) throw new Error('仅允许请求当前服务的 API');
-    const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: caller, statusOnly = false, ...request } = options;
+    const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: caller, statusOnly = false, playlist = false, ...request } = options;
     const token = state.authToken;
     if (token) request.headers = { ...request.headers, Authorization: `Bearer ${token}` };
 
@@ -51,7 +51,7 @@ export async function apiRequest(url, options = {}) {
         if (signal.aborted) throw signal.reason;
         // The HLS playlist endpoint sends headers only once the first segment
         // is ready. Do not buffer or parse its body just to check readiness.
-        if (statusOnly || res.status === 401) res.body?.cancel().catch(() => {});
+        if (statusOnly || (playlist && !res.ok) || res.status === 401) res.body?.cancel().catch(() => {});
         if (res.status === 401) {
             // Ignore late failures for an old token after a successful retry.
             if (token === state.authToken) {
@@ -60,7 +60,8 @@ export async function apiRequest(url, options = {}) {
             throw Object.assign(new Error('Authentication required'), { status: 401 });
         }
 
-        if (statusOnly) {
+        if (playlist && res.ok) return await readPlaylist(res, signal);
+        if (statusOnly || playlist) {
             if (res.ok) return null;
             throw Object.assign(new Error('HTTP ' + res.status), {
                 status: res.status, retryAfter: res.headers.get('Retry-After'),
@@ -84,6 +85,34 @@ export async function apiRequest(url, options = {}) {
     } finally {
         if (timer !== null) clearTimeout(timer);
         caller?.removeEventListener('abort', cancel);
+    }
+}
+
+// Only hand a bounded, complete response to hls.js. Very large playlists
+// still work via its normal loader. The caller owns the one-shot result.
+async function readPlaylist(response, signal) {
+    const limit = 4 * 1024 * 1024;
+    if (!response.body) return null;
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let text = '';
+    let bytes = 0;
+    try {
+        for (;;) {
+            const { value, done } = await reader.read();
+            if (signal.aborted) throw signal.reason;
+            if (done) break;
+            bytes += value.byteLength;
+            if (bytes > limit) {
+                reader.cancel().catch(() => {});
+                return null;
+            }
+            text += decoder.decode(value, { stream: true });
+        }
+        text += decoder.decode();
+        return text.startsWith('#EXTM3U') ? { text, bytes } : null;
+    } finally {
+        reader.releaseLock();
     }
 }
 

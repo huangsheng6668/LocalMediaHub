@@ -255,3 +255,75 @@ test('a late manifest cannot restart playback or reset the clock during a pendin
     assert.equal(session.position(), 75);
     assert.equal(plays(), 1);
 });
+
+function foreground(t) {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    t.after(() => { delete document.hidden; });
+    t.mock.method(global, 'fetch', async () => Response.json({ duration: 120 }));
+}
+
+test('a seek before direct metadata keeps the silence timer and absolute target', async t => {
+    foreground(t);
+    const { session, video, plays } = fixture(t, 'silent.mp4');
+    await session.start(0);
+    session.seek(20);
+    t.mock.timers.tick(5000);
+    t.mock.timers.tick(1000);
+    assert.equal(plays(), 2);
+    video.currentTime = 0;
+    video.dispatchEvent(new window.Event('loadedmetadata'));
+    assert.equal(video.currentTime, 20);
+});
+
+test('progress during Range backoff, deliberate pause and close prevent a source reset', async t => {
+    foreground(t);
+    const { session, video, plays, statuses } = fixture(t, 'recover.mp4');
+    await session.start(0);
+    t.mock.timers.tick(5000);
+    assert.match(statuses.at(-1).text, /重试/);
+    video.dispatchEvent(new window.Event('progress'));
+    t.mock.timers.tick(1500);
+    assert.equal(statuses.at(-1).text, '');
+    t.mock.timers.tick(3500);
+    assert.equal(session.toggle(), false);
+    t.mock.timers.tick(6500);
+    assert.equal(plays(), 1);
+    session.dispose();
+    window.dispatchEvent(new window.Event('online'));
+    t.mock.timers.tick(30000);
+    assert.equal(plays(), 1);
+});
+
+test('progressive HLS honors server backoff even before the error becomes fatal', async t => {
+    foreground(t);
+    const { session, instances, statuses } = fixture(t);
+    window.Hls.DefaultConfig = {
+        fragLoadPolicy: { default: { maxTimeToFirstByteMs: 10000, maxLoadTimeMs: 120000, errorRetry: {} } },
+    };
+    await session.start(12);
+    const hls = instances[0];
+    const policy = hls.config.fragLoadPolicy.default;
+    assert.equal(policy.maxTimeToFirstByteMs, 4000);
+    assert.equal(policy.maxLoadTimeMs, 120000);
+    for (const code of [401, 403, 429, 503, 500]) {
+        assert.equal(policy.errorRetry.shouldRetry({}, 0, false, { code }, true), code === 500);
+    }
+    const local = new URL('/api/v1/media/hls/segment', document.baseURI).href;
+    state.authToken = 'test-only';
+    const request = url => hls.config.fetchSetup({ url }, {});
+    assert.equal(request(local).headers.get('Authorization'), 'Bearer test-only');
+    assert.equal(request(local).redirect, 'error');
+    assert.equal(request('https://other.invalid/api/v1/media/hls/segment').headers.has('Authorization'), false);
+    let starts = 0;
+    hls.startLoad = () => starts++;
+    hls.error('error', { fatal: false, type: 'network', details: 'fragLoadError', response: { code: 503 },
+        networkDetails: new Response('', { status: 503, headers: { 'Retry-After': '5' } }) });
+    assert.match(statuses.at(-1).text, /5 秒/);
+    t.mock.timers.tick(4999);
+    assert.equal(starts, 0);
+    t.mock.timers.tick(1);
+    assert.equal(starts, 1);
+    session.dispose();
+    assert.equal(request(local).headers.has('Authorization'), false);
+});

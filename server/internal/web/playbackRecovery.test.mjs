@@ -121,3 +121,33 @@ test('HLS credentials errors stop, explicit retry resumes the same source, close
         assert.equal(elements.videoStatusOverlay.hidden, true);
     } finally { delete window.Hls; }
 });
+
+test('offline parks one transport retry without renewing a spent budget or overriding the server', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const recovery = createRecovery(() => {});
+    let retries = 0;
+    const count = () => retries++;
+    for (let i = 1; i <= 3; i++) {
+        recovery.failed(0, null, count);
+        recovery.setOnline(false);
+        t.mock.timers.tick(30000);
+        assert.equal(retries, i - 1);
+        recovery.setOnline(true);
+        recovery.setOnline(true);
+        assert.equal(retries, i);
+    }
+    recovery.failed(0, null, count);
+    recovery.setOnline(false);
+    recovery.setOnline(true);
+    assert.equal(retries, 3);
+    for (const status of [401, 403, 429, 503]) {
+        recovery.reset();
+        recovery.setOnline(false);
+        recovery.failed(status, '5', count);
+        recovery.setOnline(true);
+        t.mock.timers.tick(4999);
+        assert.equal(retries, 3);
+    }
+    t.mock.timers.tick(1);
+    assert.equal(retries, 4);
+});

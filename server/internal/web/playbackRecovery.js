@@ -16,11 +16,35 @@ export function createRecovery(onStatus, timers = globalThis) {
     let timer = null;
     let recovery = null;
     let healthySince = null;
+    let online = true;
+    let networkRetry = false;
 
-    function reset() {
+    function waitForConnection() {
+        if (timer !== null) timers.clearTimeout(timer);
+        timer = null;
+        onStatus('网络已断开，连接恢复后自动重试', true);
+    }
+
+    function executeRetry() {
+        timer = null;
+        const retry = recovery;
+        recovery = null;
+        networkRetry = false;
+        if (!retry) return;
+        attempt++;
+        onStatus('正在重新连接…', false);
+        retry();
+    }
+
+    function cancelRetry() {
         if (timer !== null) timers.clearTimeout(timer);
         timer = null;
         recovery = null;
+        networkRetry = false;
+    }
+
+    function reset() {
+        cancelRetry();
         healthySince = null;
         attempt = 0;
     }
@@ -36,19 +60,24 @@ export function createRecovery(onStatus, timers = globalThis) {
             onStatus(message, true);
             return;
         }
-        attempt++;
+        // Only park actual transport failures. Never turn an online event
+        // into a retry for permissions, an exhausted budget or Retry-After.
+        networkRetry = status === 0 && !retryAfter;
+        if (networkRetry && !online) return waitForConnection();
         const message = [429, 503].includes(status) ? '服务繁忙' : '网络中断';
-        onStatus(message + '，' + Math.ceil(delay / 1000) + ' 秒后重试（' + attempt + '/3）', false);
-        timer = timers.setTimeout(() => {
-            timer = null;
-            recovery = null;
-            onStatus('正在重新连接…', false);
-            retry();
-        }, delay);
+        onStatus(message + '，' + Math.ceil(delay / 1000) + ' 秒后重试（' + (attempt + 1) + '/3）', false);
+        timer = timers.setTimeout(executeRetry, delay);
     }
 
     return {
-        failed, reset,
+        failed, reset, cancelRetry,
+        setOnline(value) {
+            if (online === value) return;
+            online = value;
+            if (!networkRetry || !recovery) return;
+            if (online) executeRetry();
+            else waitForConnection();
+        },
         get pending() { return recovery !== null; },
         retryNow() {
             const retry = recovery;
@@ -58,9 +87,7 @@ export function createRecovery(onStatus, timers = globalThis) {
             retry();
         },
         playing(now) {
-            if (timer !== null) timers.clearTimeout(timer);
-            timer = null;
-            recovery = null;
+            cancelRetry();
             healthySince ??= now;
             if (now - healthySince >= 15000) attempt = 0;
         },
