@@ -15,6 +15,15 @@ type ConfigUpdateRequest struct {
 	Roots []string `json:"roots"`
 }
 
+func (h *Handler) GetDashboard(c echo.Context) error {
+	c.Response().Header().Set("Cache-Control", "no-store")
+	summary, err := h.scanner.GetDashboard(c.Request().Context(), h.cfg.Scan.GetRoots())
+	if err != nil {
+		return respondInternalError(c, err)
+	}
+	return c.JSON(http.StatusOK, summary)
+}
+
 func (h *Handler) GetConfig(c echo.Context) error {
 	return c.JSON(http.StatusOK, h.cfg.Public())
 }

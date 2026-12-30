@@ -21,8 +21,8 @@ import (
 )
 
 type Scanner struct {
-	mu             sync.RWMutex
-	cache          map[string][]models.MediaFile
+	mu sync.RWMutex
+	scanIndex
 	cacheTime      time.Time
 	cacheTTL       time.Duration
 	videoExts      map[string]bool
@@ -38,18 +38,6 @@ type Scanner struct {
 	bgCancel   context.CancelFunc
 	watcher    *fsnotify.Watcher
 	watchRoots []string
-
-	// cacheDirs 是扫描后收集的去重目录列表（字典序排序），cacheDirMap 记录每个目录的 mtime。
-	// 只包含"含媒体文件"的目录（递归向上收集祖先目录），空目录不在内。
-	// searchFoldersCached 用它做内存前缀扫，替代原 searchFoldersCtx 的 WalkDir。
-	cacheDirs   []string
-	cacheDirMap map[string]time.Time
-
-	// cacheByDir 把扫描结果按"直接父目录"分组。
-	// BrowseFolder /files 分支用 path 直接查这个 map，
-	// 替代遍历 cache["all"] + IsPathWithinRoots 全量过滤。
-	// key = filepath.Clean(dir)；value = 该目录直接子文件（不含子目录的文件）
-	cacheByDir map[string][]models.MediaFile
 
 	// bgRefreshing marks that a background refresh scan (stale-while-revalidate
 	// or explicit TriggerScan) is in flight. Guarded by mu. Prevents every
@@ -110,15 +98,12 @@ func newScanner(videoExts, imageExts, textExts []string, snapshotPath string) *S
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Scanner{
-		cache:        make(map[string][]models.MediaFile),
 		cacheTTL:     5 * time.Minute,
 		videoExts:    vExts,
 		imageExts:    iExts,
 		textExts:     tExts,
 		bgCtx:        ctx,
 		bgCancel:     cancel,
-		cacheDirs:    nil,
-		cacheDirMap:  nil,
 		snapshotPath: snapshotPath,
 	}
 }
@@ -343,62 +328,21 @@ func (s *Scanner) Scan(ctx context.Context, roots []string) ([]models.MediaFile,
 		return nil, err
 	}
 
-	// Merge slices, splitting by media type so list endpoints can read per-type
-	// slices directly instead of re-filtering the whole cache on every request.
-	allFiles := make([]models.MediaFile, 0)
-	videoFiles := make([]models.MediaFile, 0)
-	imageFiles := make([]models.MediaFile, 0)
-	textFiles := make([]models.MediaFile, 0)
-	for _, subList := range results {
-		for _, f := range subList {
-			allFiles = append(allFiles, f)
-			switch f.MediaType {
-			case "video":
-				videoFiles = append(videoFiles, f)
-			case "image":
-				imageFiles = append(imageFiles, f)
-			case "text":
-				textFiles = append(textFiles, f)
-			}
-		}
+	// Sort once. Both the paginated type lists and the dashboard are
+	// derived from this path-ordered list, just as on snapshot restore.
+	total := 0
+	for _, files := range results {
+		total += len(files)
 	}
-
-	// Deterministic ordering: walks complete in goroutine-scheduled order, so
-	// allFiles/videoFiles/imageFiles/textFiles are non-deterministic across
-	// runs. Sort by Path so downstream consumers (cache, callbacks, tests)
-	// see a stable sequence. Per-media-type slices are ordered identically.
+	allFiles := make([]models.MediaFile, 0, total)
+	for _, files := range results {
+		allFiles = append(allFiles, files...)
+	}
 	sort.Slice(allFiles, func(i, j int) bool { return allFiles[i].Path < allFiles[j].Path })
-	sort.Slice(videoFiles, func(i, j int) bool { return videoFiles[i].Path < videoFiles[j].Path })
-	sort.Slice(imageFiles, func(i, j int) bool { return imageFiles[i].Path < imageFiles[j].Path })
-	sort.Slice(textFiles, func(i, j int) bool { return textFiles[i].Path < textFiles[j].Path })
-
-	// 把 dirMap 转为排序切片 + 映射
-	cacheDirs := make([]string, 0, len(dirMap))
-	cacheDirMap := make(map[string]time.Time, len(dirMap))
-	for dir, mtime := range dirMap {
-		cacheDirs = append(cacheDirs, dir)
-		cacheDirMap[dir] = mtime
-	}
-	sort.Strings(cacheDirs)
-
-	// A2.1: 按"直接父目录"分组构建 cacheByDir。
-	// 同一次 results 遍历，零额外 IO。
-	byDir := make(map[string][]models.MediaFile)
-	for _, subList := range results {
-		for _, f := range subList {
-			dir := PathKey(filepath.Dir(f.Path))
-			byDir[dir] = append(byDir[dir], f)
-		}
-	}
+	index := buildScanIndex(allFiles, dirMap)
 
 	s.mu.Lock()
-	s.cache["all"] = allFiles
-	s.cache["video"] = videoFiles
-	s.cache["image"] = imageFiles
-	s.cache["text"] = textFiles
-	s.cacheDirs = cacheDirs
-	s.cacheDirMap = cacheDirMap
-	s.cacheByDir = byDir
+	s.scanIndex = index
 	s.cacheTime = time.Now()
 	s.bgRefreshing = false
 	callback := s.OnScanComplete
@@ -406,7 +350,7 @@ func (s *Scanner) Scan(ctx context.Context, roots []string) ([]models.MediaFile,
 
 	// Persist the scan result so the next process start hydrates instantly
 	// (spec 3.2). Throttled — see maybeWriteSnapshot.
-	s.maybeWriteSnapshot(roots, allFiles, cacheDirMap)
+	s.maybeWriteSnapshot(roots, allFiles, dirMap)
 
 	if callback != nil {
 		// Text files (books) have no thumbnails; filter them out of the
@@ -656,10 +600,7 @@ func (s *Scanner) filterDirsByScope(scope string) []string {
 // see its comment for why a hard wipe there is a latency bug.
 func (s *Scanner) InvalidateCache() {
 	s.mu.Lock()
-	s.cache = make(map[string][]models.MediaFile)
-	s.cacheDirs = nil
-	s.cacheDirMap = nil
-	s.cacheByDir = nil
+	s.scanIndex = scanIndex{}
 	s.cacheTime = time.Time{}
 	s.mu.Unlock()
 }
@@ -771,39 +712,9 @@ func (s *Scanner) hydrateFromSnapshotLocked(roots []string) {
 		return
 	}
 
-	videoFiles := make([]models.MediaFile, 0)
-	imageFiles := make([]models.MediaFile, 0)
-	textFiles := make([]models.MediaFile, 0)
-	byDir := make(map[string][]models.MediaFile)
-	for _, f := range snap.Files {
-		switch f.MediaType {
-		case "video":
-			videoFiles = append(videoFiles, f)
-		case "image":
-			imageFiles = append(imageFiles, f)
-		case "text":
-			textFiles = append(textFiles, f)
-		}
-		dir := PathKey(filepath.Dir(f.Path))
-		byDir[dir] = append(byDir[dir], f)
-	}
-	cacheDirs := make([]string, 0, len(snap.Dirs))
-	cacheDirMap := make(map[string]time.Time, len(snap.Dirs))
-	for d, mtime := range snap.Dirs {
-		cacheDirs = append(cacheDirs, d)
-		cacheDirMap[d] = mtime
-	}
-	sort.Strings(cacheDirs)
-
-	s.cache["all"] = snap.Files
-	s.cache["video"] = videoFiles
-	s.cache["image"] = imageFiles
-	s.cache["text"] = textFiles
-	s.cacheDirs = cacheDirs
-	s.cacheDirMap = cacheDirMap
-	s.cacheByDir = byDir
+	s.scanIndex = buildScanIndex(snap.Files, snap.Dirs)
 	s.cacheTime = snap.SavedAt
-	slog.Info("scan cache hydrated from snapshot", "files", len(snap.Files), "dirs", len(cacheDirs), "savedAt", snap.SavedAt.Format(time.RFC3339))
+	slog.Info("scan cache hydrated from snapshot", "files", len(snap.Files), "dirs", len(snap.Dirs), "savedAt", snap.SavedAt.Format(time.RFC3339))
 }
 
 // findOwnerRoot 返回 path 所属的 watch root；找不到时返回第一个 root（降级）。

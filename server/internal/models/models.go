@@ -12,6 +12,13 @@ type MediaFile struct {
 	Extension    string    `json:"extension"`
 }
 
+type Dashboard struct {
+	Texts        int         `json:"texts"`
+	Images       int         `json:"images"`
+	Videos       int         `json:"videos"`
+	RecentVideos []MediaFile `json:"recent_videos"`
+}
+
 type Folder struct {
 	Name         string    `json:"name"`
 	Path         string    `json:"path"`

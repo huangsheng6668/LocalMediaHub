@@ -405,6 +405,7 @@ func (s *Server) registerRoutes(h *handler.Handler) {
 
 	// Admin
 	admin := api.Group("/admin", authMw)
+	admin.GET("/dashboard", h.GetDashboard)
 	admin.GET("/config", h.GetConfig)
 	admin.PUT("/config", h.UpdateConfig)
 	admin.POST("/scan/trigger", h.TriggerScan, middleware.RateLimit(2, 30*time.Second))
