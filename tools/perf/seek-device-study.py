@@ -12,6 +12,13 @@ from pathlib import Path
 from statistics import median
 
 
+SIX_PAIR = {
+    "r6-reuse": ("1.6.6", "1.6.7"),
+    "r6-budget": ("1.6.7", "1.6.8"),
+    "r6-early": ("1.6.8", "1.6.9"),
+}
+
+
 def rank(values, q):
     return sorted(values)[math.ceil(len(values) * q) - 1]
 
@@ -116,7 +123,17 @@ def client_metrics(sample, ups, ui):
 
     prior = network_spans(previous)
     incoming = network_spans(closed)
-    completed = host[resume + 1:-1]
+    # A suffix open can be interrupted after reaching the host but before
+    # either side delivers a byte. Keep that request in transport() and
+    # require corroborating client telemetry before excluding it here.
+    completed = []
+    cancelled = [f"bytes={event[1]}-" for event in trace.get("RangeEvents", [])
+                 if 18_000 <= event[0] < 27_000 and event[3] == -1]
+    for request in host[resume + 1:-1]:
+        if request["EndMS"] and not request["Bytes"] and request["Range"] in cancelled:
+            cancelled.remove(request["Range"])
+        else:
+            completed.append(request)
     if len(completed) != len(incoming) or any(not h["EndMS"] or h["Range"] != row["Range"]
             or h["Bytes"] < row["Bytes"] for h, row in zip(completed, incoming)):
         raise ValueError("ambiguous client / host interval correspondence")
@@ -125,7 +142,8 @@ def client_metrics(sample, ups, ui):
     steps = []
     for (up, *_), (opened, start, net, cached) in zip(ups, closed):
         written = next(host_bytes) if net else 0
-        steps.append(dict(open_after_ms=opened - up, offset=start, network=net, reused=cached,
+        repeat = write_metrics(prior, network_spans([(opened, start, net, cached)]))["earlier"]
+        steps.append(dict(open_after_ms=opened - up, offset=start, network=net, reused=cached, earlier=repeat,
                           host_written=written, host_minus_read=written - net))
 
     draws = [d for d in trace["badgeDrawMS"] if 18_000 <= d < 27_000]
@@ -138,7 +156,7 @@ def client_metrics(sample, ups, ui):
     replay = sum(r[3] for r in closed)
     net = sum(r[2] for r in closed)
     extra = {}
-    if sample["Comparison"] == "r6-reuse":
+    if sample["Comparison"] in SIX_PAIR:
         events = [e for e in trace["RangeEvents"] if 18_000 <= e[0] < 27_000]
         lookups = [row for row in events if row[3] == 0]
         # A lookup is recorded shortly after open, in the same release.
@@ -179,6 +197,7 @@ def analyze(sample, windows):
         raise ValueError("incomplete trace")
     end = times("end")[0]
     recoveries, frames, targets, errors, commits = [], [], [], [], []
+    before_press = []
     early_play = early_frame = 0
     for i, (up, _, _, expected) in enumerate(ups):
         cutoff = ups[i + 1][0] if i < 9 else end
@@ -194,7 +213,8 @@ def analyze(sample, windows):
                          target - 100 <= pos <= target + (t - applied) + 100), None)
         recoveries.append(latency("playing"))
         frames.append(latency("frame"))
-        early_play += recoveries[-1] is not None and up + recoveries[-1] < down
+        before_press.append(recoveries[-1] is not None and up + recoveries[-1] < down)
+        early_play += before_press[-1]
         early_frame += frames[-1] is not None and up + frames[-1] < down
 
     buffers = times("state-2")
@@ -205,7 +225,7 @@ def analyze(sample, windows):
     if not durations or min(durations) < 0 or any(b > a for b, a in zip(ready, buffers[1:])):
         raise ValueError("unpaired buffer entry")
     wakeups, wake_times = [], []
-    followup = sample["Comparison"] in ("r6-followup", "r6-recovery", "r6-reuse")
+    followup = sample["Comparison"] in ("r6-followup", "r6-recovery", *SIX_PAIR)
     for a, duration in zip(buffers, durations):
         if duration <= 300:
             continue
@@ -231,12 +251,12 @@ def analyze(sample, windows):
     extra = {}
     if followup:
         extra = frame_details(trace, wakeups, wake_times)
-        if sample["Comparison"] == "r6-reuse":
+        if sample["Comparison"] in SIX_PAIR:
             for release in ups:
                 callbacks = [f for f in ui if release[0] <= f[0] < release[0] + 50]
                 for key, frame in zip(("up_first", "up_second"), callbacks):
                     windows.setdefault(key, []).append(frame)
-        if sample["Comparison"] in ("r6-recovery", "r6-reuse"):
+        if sample["Comparison"] in ("r6-recovery", *SIX_PAIR):
             extra["client"] = client_metrics(sample, ups, ui)
         first_play = next(up[0] + lag for up, lag in zip(ups, recoveries) if lag is not None)
         extra.update(first_up_to_first_play_ms=first_play - ups[0][0],
@@ -245,7 +265,7 @@ def analyze(sample, windows):
     return dict(pair=sample["Round"], end_hz=trace["RefreshHz"], rendered=trace["Rendered"],
                 dropped=trace["Dropped"], release_to_frame_ms=frames, release_to_play_ms=recoveries,
                 release_to_commit_ms=commits, targets_ms=targets, error_ms=errors,
-                before_next_down_play=early_play, before_next_down_frame=early_frame,
+                early_by_step=before_press, before_next_down_play=early_play, before_next_down_frame=early_frame,
                 buffer_to_ready_ms=durations, buffering_sum_ms=sum(durations),
                 ui=frame_stats(ui), spike=frame_stats(sum(spikes, [])),
                 pre_threshold_drags_with_frames=sum(bool(group) for group in pre_threshold),
@@ -257,14 +277,14 @@ def analyze(sample, windows):
 def summarize(samples, version):
     windows = {}
     runs = sorted([analyze(s, windows) for s in samples if s["Version"] == version], key=lambda r: r["pair"])
-    count = 6 if samples[0]["Comparison"] == "r6-reuse" else 3
+    count = 6 if samples[0]["Comparison"] in SIX_PAIR else 3
     if [r["pair"] for r in runs] != list(range(1, count + 1)):
         raise ValueError(f"expected {count} complete pairs")
     errors = [x for run in runs for x in run["error_ms"]]
     aggregate = {}
-    if samples[0]["Comparison"] == "r6-reuse":
+    if samples[0]["Comparison"] in SIX_PAIR:
         aggregate["buffering_p50_ms"] = rank([r["buffering_sum_ms"] for r in runs], .5)
-    if samples[0]["Comparison"] in ("r6-recovery", "r6-reuse"):
+    if samples[0]["Comparison"] in ("r6-recovery", *SIX_PAIR):
         network = sum(r["client"]["network"]["written"] for r in runs)
         replay = sum(r["client"]["reused"] for r in runs)
         gaps = {"above_16k": [], "other": []}
@@ -287,13 +307,14 @@ def summarize(samples, version):
                 overlap_bytes=sum(r["host"]["overlap_bytes"] for r in runs))
 
 
-def write_steps(study):
+def write_steps(study, comparison):
     """Leave unmatched telemetry blank. Zero is an actual measured value."""
     writer = csv.writer(sys.stdout, lineterminator="\n")
+    extra = comparison != "r6-reuse"
     writer.writerow(("version", "pair", "gesture", "target_ms", "error_ms", "commit_ms", "open_ms",
                      "frame_ms", "play_ms", "closing_ms", "offset", "network_B", "replay_B",
-                     "matched_host_B", "host_minus_read_B"))
-    for key, version in (("before", "1.6.6"), ("after", "1.6.7")):
+                     "matched_host_B", "host_minus_read_B") + (("before_next_press_or_end", "read_before_drag_B") if extra else ()))
+    for key, version in zip(("before", "after"), SIX_PAIR[comparison]):
         for run in study[key]["runs"]:
             client = run["client"]
             final = dict(open_after_ms=client["final_open_after_ms"], offset=client["final_offset"])
@@ -303,23 +324,24 @@ def write_steps(study):
                                  run["release_to_commit_ms"][i], step["open_after_ms"],
                                  run["release_to_frame_ms"][i], run["release_to_play_ms"][i],
                                  closing, step["offset"], step.get("network"), step.get("reused"),
-                                 step.get("host_written"), step.get("host_minus_read")))
+                                 step.get("host_written"), step.get("host_minus_read")) +
+                                ((int(run["early_by_step"][i]), step.get("earlier")) if extra else ()))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", type=Path)
-    parser.add_argument("--steps", action="store_true", help="write six-pair 1.6.6 vs 1.6.7 step CSV")
+    parser.add_argument("--steps", action="store_true", help="write six-pair step CSV")
     args = parser.parse_args()
     samples = json.loads(args.results.read_text(encoding="utf-8"))
     studies = {s.get("Comparison") for s in samples}
-    if not (len(samples) == 12 and studies == {"r6-reuse"} or
+    if not (len(samples) == 12 and len(studies) == 1 and studies.issubset(SIX_PAIR) or
             len(samples) == 6 and studies in ({"r5-r6"}, {"r6-followup"}, {"r6-recovery"})):
-        parser.error("expected an archived three-pair study through 1.6.6 or six pairs for 1.6.6 → 1.6.7")
-    if args.steps and studies != {"r6-reuse"}:
-        parser.error("--steps needs the archived 1.6.6 vs 1.6.7 comparison")
+        parser.error("expected an archived three-pair study through 1.6.6 or six pairs from 1.6.6 onward")
+    if args.steps and not studies.issubset(SIX_PAIR):
+        parser.error("--steps needs a six-pair study")
     study = {v: summarize(samples, v) for v in ("before", "after")}
     if args.steps:
-        write_steps(study)
+        write_steps(study, samples[0]["Comparison"])
     else:
         print(json.dumps(study, indent=2))
