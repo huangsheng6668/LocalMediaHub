@@ -1,7 +1,8 @@
 import { state } from './state.js';
 import { renderTextReader } from './textReader.js';
 import { render as renderBookshelf } from './bookshelf.js';
-import { loadSystemDrives } from './browserView.js';
+import { cancelBrowserNavigation, loadSystemDrives } from './browserView.js';
+import { cancelDashboard } from './dashboard.js';
 
 // hashParams: tiny helper to extract query params from a hash like
 // #/read?path=foo%20bar. Returns an empty Map when there is no query string.
@@ -32,7 +33,11 @@ export function handleRoute(elements, renderDashboard, loadRoots, browsePath, re
     else if (hash.startsWith('#/settings')) activeTab = 'settings';
     else if (hash.startsWith('#/read')) activeTab = 'read';
     else if (hash.startsWith('#/bookshelf')) activeTab = 'bookshelf';
-    document.body.dataset.activeTab = activeTab;
+    if (state.activeTab === 'browser' && activeTab !== 'browser') cancelBrowserNavigation();
+    if (state.activeTab === 'dashboard' && activeTab !== 'dashboard') cancelDashboard();
+    // Offline reader links need the normal header so the user can leave
+    // without relying on the reader toolbar, which has not mounted yet.
+    document.body.dataset.activeTab = activeTab === 'read' && !state.configLoaded ? '' : activeTab;
 
     // De-activate all tabs and menu selections
     [elements.viewDashboard, elements.viewBrowser, elements.viewBookmarks, elements.viewSettings, elements.viewReader].forEach(v => {
@@ -62,6 +67,11 @@ export function handleRoute(elements, renderDashboard, loadRoots, browsePath, re
             elements.menuBrowser.setAttribute('aria-current', 'page');
         }
         if (elements.viewBrowser) elements.viewBrowser.classList.add('active');
+
+        if (!state.configLoaded) {
+            elements.browserList.textContent = '连接服务后可浏览媒体库';
+            return;
+        }
 
         // Restore a deep-browsed location from the URL (written by
         // browserView.syncBrowserHash): #/browser?path=...&sys=1.
@@ -107,6 +117,10 @@ export function handleRoute(elements, renderDashboard, loadRoots, browsePath, re
         if (elements.pageTitle) elements.pageTitle.textContent = '阅读';
         if (elements.viewReader) {
             elements.viewReader.classList.add('active');
+            if (!state.configLoaded) {
+                elements.viewReader.textContent = '连接服务后可继续阅读';
+                return;
+            }
             const params = hashParams(hash);
             const path = params.get('path') || '';
             const chapter = params.get('chapter');
@@ -125,7 +139,7 @@ export function handleRoute(elements, renderDashboard, loadRoots, browsePath, re
         }
         if (elements.viewReader) {
             elements.viewReader.classList.add('active');
-            renderBookshelf(elements.viewReader);
+            renderBookshelf(elements.viewReader, state.configLoaded);
         }
     }
 }

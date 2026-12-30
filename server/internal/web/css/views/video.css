@@ -1,6 +1,13 @@
 /* from style.css L1163-1457 (video player frame/controls/sliders/transcode/checkboxes) */
 /* Custom HTML5 Video Player Frame */
+#modal-video-player .modal-wrapper {
+    display: flex;
+    flex-direction: column;
+    max-height: 100dvh;
+}
+#modal-video-player .modal-header { flex: none; }
 .video-container {
+    min-height: 0;
     padding: 0 16px 16px 16px !important;
     background-color: #000000;
     aspect-ratio: 16/9;
@@ -51,7 +58,7 @@
     padding: 8px 14px;
     border-radius: 999px;
     background: rgba(10, 10, 12, 0.72);
-    color: var(--text-primary);
+    color: #fff;
     font-size: 13px;
     letter-spacing: 0.02em;
 }
@@ -61,7 +68,7 @@
     width: 12px;
     height: 12px;
     border: 2px solid rgba(255, 255, 255, 0.28);
-    border-top-color: var(--text-primary);
+    border-top-color: #fff;
     border-radius: 50%;
     animation: video-status-spin 0.8s linear infinite;
 }
@@ -74,6 +81,12 @@
     .video-status-label::before {
         animation: none;
     }
+}
+
+/* Keep resume notifications above the transport controls. */
+#modal-video-player.active ~ .toast-container {
+    bottom: 132px;
+    right: 16px;
 }
 
 /* Custom Controls Overlay */
@@ -93,10 +106,10 @@
     opacity: 0;
     transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     z-index: 10;
-    pointer-events: auto;
 }
 
 .video-player-wrapper:hover .video-controls-overlay,
+.video-controls-overlay:focus-within,
 .video-controls-overlay.active {
     opacity: 1;
 }
@@ -109,6 +122,7 @@
 
 /* Custom Progress Bar Slider */
 .custom-progress-bar {
+    padding: 0;
     -webkit-appearance: none;
     appearance: none;
     width: 100%;
@@ -172,7 +186,7 @@
 .video-control-btn {
     background: none;
     border: none;
-    color: var(--text-primary);
+    color: #fff;
     font-size: 16px;
     cursor: pointer;
     width: 36px;
@@ -186,7 +200,7 @@
 
 .video-control-btn:hover {
     background: rgba(255, 255, 255, 0.12);
-    color: var(--text-on-accent);
+    color: #fff;
 }
 
 .video-control-btn:active {
@@ -252,7 +266,7 @@
 .video-time-display {
     font-family: system-ui, -apple-system, monospace, sans-serif;
     font-size: 13px;
-    color: var(--text-muted);
+    color: #eee;
 }
 
 .video-volume-container {
@@ -263,6 +277,7 @@
 
 /* Custom Volume Slider */
 .video-volume-bar {
+    padding: 0;
     -webkit-appearance: none;
     appearance: none;
     width: 60px;

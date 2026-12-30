@@ -150,11 +150,14 @@ textarea { resize: vertical; line-height: 1.6; }
     align-items: center;
     justify-content: center;
     opacity: 0;
+    visibility: hidden;
     pointer-events: none;
-    transition: opacity 0.3s ease;
+    transition: opacity 0.3s ease, visibility 0s linear .3s;
 }
 
 .overlay-modal.active {
+    visibility: visible;
+    transition-delay: 0s;
     opacity: 1;
     pointer-events: auto;
 }
@@ -199,11 +202,16 @@ textarea { resize: vertical; line-height: 1.6; }
 }
 
 .modal-title {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    margin-right: 12px;
     font-weight: 600;
     font-size: 15px;
 }
 
 .modal-actions {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -288,6 +296,9 @@ textarea { resize: vertical; line-height: 1.6; }
     position: fixed;
     bottom: 24px;
     right: 24px;
+    max-width: calc(100vw - 48px);
+    overflow-wrap: anywhere;
+    pointer-events: none;
     display: flex;
     flex-direction: column;
     gap: 8px;

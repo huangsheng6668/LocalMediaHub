@@ -2,8 +2,9 @@
 /* App Layout Grid */
 .app-container {
     display: grid;
-    grid-template-columns: 220px 1fr;
+    grid-template-columns: 224px minmax(0, 1fr);
     height: 100vh;
+    height: 100dvh;
     width: 100vw;
 }
 
@@ -15,30 +16,22 @@
     flex-direction: column;
     padding: var(--space-5) var(--space-4);
     justify-content: space-between;
+    overflow-y: auto;
 }
 
-/* Ink Editorial（spec 2026-09-27 §3.3）：品牌区 = serif 字标 + muted 副标，
-   去掉旧 monogram 徽章与版本 chip。 */
 .sidebar-brand {
     display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: var(--space-2) var(--space-3) var(--space-5);
+    align-items: center;
+    gap: 9px;
+    padding: 0 6px var(--space-4);
 }
 
+.brand-mark { color: var(--accent); flex: none; }
 .brand-wordmark {
     font-family: var(--font-display);
-    font-size: 21px;
-    font-weight: 400;
-    line-height: 1;
-    letter-spacing: -0.01em;
-    color: var(--text-primary);
-}
-
-.brand-subtitle {
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--text-muted);
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
 }
 
 .sidebar-menu {
@@ -63,26 +56,11 @@
     transition: color .15s ease;
 }
 
-.menu-item:hover {
-    color: var(--text-primary);
-}
-
-/* Ink Editorial：活动项 = ink 文字 + 2px 墨色左条，无底色填充。 */
+.menu-item:hover { background: var(--surface-hover); }
 .menu-item.active {
-    color: var(--text-primary);
+    color: var(--accent-text);
     font-weight: 600;
-    background-color: transparent;
-}
-
-.menu-item.active::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 8px;
-    bottom: 8px;
-    width: 2px;
-    border-radius: 0 1px 1px 0;
-    background: var(--action-ink);
+    background-color: var(--accent-soft);
 }
 
 .menu-icon {
@@ -95,31 +73,10 @@
 }
 
 .sidebar-footer {
-    padding-top: var(--space-4);
+    padding: var(--space-4) var(--space-3) 0;
     border-top: 1px solid var(--border-subtle);
-}
-
-.server-status {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 6px 12px;
-    font-size: 13px;
     color: var(--text-secondary);
-    background: transparent;
-    border: none;
-    border-radius: 999px;
-}
-
-.status-indicator {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-}
-
-.status-indicator.online {
-    background-color: var(--secondary);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+    font-size: 12px;
 }
 
 /* Main Content Area */
@@ -127,12 +84,14 @@
     display: flex;
     flex-direction: column;
     height: 100vh;
+    height: 100dvh;
     overflow: hidden;
     background: var(--surface-app);
 }
 
 .main-header {
-    height: 56px;
+    min-height: 64px;
+    flex: none;
     border-bottom: 1px solid var(--border-subtle);
     padding: 0 var(--space-6);
     display: flex;
@@ -144,11 +103,30 @@
 
 .main-header h1 {
     font-family: var(--font-display);
-    font-size: 20px;
-    font-weight: 400;
+    font-size: 21px;
+    font-weight: 600;
     color: var(--text-primary);
     letter-spacing: -0.01em;
 }
+
+.header-actions, .btn-rescan span, .theme-toggle-icon:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.btn:disabled { opacity: .6; cursor: default; }
+
+.connection-notice:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4);
+    background: var(--accent-soft);
+    font-size: 14px;
+}
+.connection-notice button { flex: none; }
 
 .view-container {
     flex-grow: 1;

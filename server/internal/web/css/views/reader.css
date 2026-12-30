@@ -15,10 +15,12 @@ body[data-active-tab="read"] .view-container {
     padding: 0;
     overflow: hidden;
     height: 100vh;
+    height: 100dvh;
 }
 
 body[data-active-tab="read"] .text-reader {
     height: 100vh;
+    height: 100dvh;
     max-width: 100%;
     width: 100%;
     border: none;
@@ -563,6 +565,7 @@ body[data-reader-immersive="on"] .text-reader {
     left: 0 !important;
     width: 100vw !important;
     height: 100vh !important;
+    height: 100dvh !important;
     max-width: 100vw !important;
     border-radius: 0 !important;
     border: none !important;
@@ -591,6 +594,7 @@ body[data-reader-immersive="on"] .text-reader__footer {
 }
 body[data-reader-immersive="on"] .text-reader__content {
     height: 100vh;
+    height: 100dvh;
     padding-top: 32px;
     padding-bottom: 32px;
     padding-left: max(32px, calc((100% - max(var(--reader-content-width, 720px), 1100px)) / 2));
@@ -605,6 +609,7 @@ body[data-reader-immersive="on"] .text-reader__content {
     width: 280px;
     max-width: 80vw;
     height: 100vh;
+    height: 100dvh;
     background-color: var(--reader-bg, var(--surface-card));
     color: var(--reader-fg, var(--text-primary));
     border-left: 1px solid var(--reader-border, var(--border-subtle));

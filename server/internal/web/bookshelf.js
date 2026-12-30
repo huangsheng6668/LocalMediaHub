@@ -169,7 +169,7 @@ function debounce(fn, wait) {
 
 // Full-page render for the #/bookshelf route. Always replaces container
 // contents so re-navigation does not stack cards.
-export function render(container) {
+export function render(container, online = true) {
     if (!container) return;
     if (typeof container._cleanupReader === 'function') {
         try {
@@ -265,6 +265,7 @@ export function render(container) {
 
     paint();
 
+    if (!online) return;
     fetchDecorationsFor(list.map(e => e.path))
         .then(d => {
             durations = d && d.states;
@@ -275,7 +276,7 @@ export function render(container) {
 
 // Dashboard embed. Renders nothing (and clears the host) when the shelf is
 // empty so the dashboard stays clean for users who never opened a book.
-export function renderSection(container) {
+export function renderSection(container, online = true) {
     container.innerHTML = ''; // XSS-SAFE: clearing, no dynamic content
     const list = loadAll();
     if (list.length === 0) return;
@@ -291,5 +292,5 @@ export function renderSection(container) {
     const shown = list.slice(0, 6);
     shown.forEach(entry => grid.appendChild(renderCard(entry)));
     container.appendChild(section);
-    patchDurations(grid, shown.map(e => e.path));
+    if (online) patchDurations(grid, shown.map(e => e.path));
 }

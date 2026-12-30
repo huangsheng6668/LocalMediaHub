@@ -1,142 +1,185 @@
-/* from style.css L542-584 (dashboard statistics grid) — Task 8 redesign:
-   stat cards now carry an icon chip + label/value body (.stat-card__*). */
-/* Ink Editorial（spec 2026-09-27 §3.3）：统计区去卡片化 —— 开放构图，
-   serif 展示数字 + hairline 列分隔，图标 ghost 圆。 */
+#view-dashboard {
+    max-width: 1280px;
+    margin: 0 auto;
+}
+
+/* Keep the drawing outside the reading order and the left-hand figures clear. */
+.library-overview {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: linear-gradient(105deg, var(--surface-card), transparent), var(--accent-soft);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 32px;
+    margin-bottom: 24px;
+}
+
+.library-landscape {
+    position: absolute;
+    inset: auto 0 0 auto;
+    width: min(54%, 580px);
+    height: 100%;
+    z-index: -1;
+    color: var(--accent);
+    mask-image: linear-gradient(to right, transparent, black 42%);
+}
+.library-sun { fill: #d59562; opacity: .65; }
+
+.overview-heading, .widget-heading {
+    display: flex;
+    gap: var(--space-4);
+    align-items: center;
+}
+.overview-heading h2 {
+    font: 600 26px/1.4 var(--font-display);
+    letter-spacing: .035em;
+}
+.dashboard-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 36px;
+    text-decoration: none;
+    color: var(--accent-text);
+    font-size: 14px;
+    font-weight: 500;
+}
+.dashboard-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+
 .stats-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: var(--space-4);
-    margin-bottom: 32px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 28px;
+    max-width: max(54%, 416px);
 }
-
 .stat-card {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-    background: transparent;
-    border: none;
-    border-radius: 0;
-    padding: var(--space-3) 0;
-    box-shadow: none;
-}
-.stat-card + .stat-card { border-left: 1px solid var(--border-soft); padding-left: var(--space-5); }
-
-/* 该分隔线只在「3 张卡同处一行」时成立。responsive.css 在 ≤1023px 把
-   .stats-grid 降为 2 列、≤767px 降为 1 列，换行后的行首卡片依然命中
-   `.stat-card + .stat-card`，于是容器最左侧出现一条悬空竖线（2 列布局下
-   是第 3 张，单列布局下是全部 3 张）。窄屏撤销分隔线与额外左内边距。 */
-@media (max-width: 1023px) {
-    .stat-card + .stat-card {
-        border-left: none;
-        padding-left: 0;
-    }
-}
-
-.stat-card__icon {
     display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: 9999px;
-    background: transparent;
-    border: 1px solid var(--border-subtle);
-    color: var(--text-muted);
+    grid-template-columns: auto 1fr;
+    align-content: start;
+    padding-right: 6px;
 }
-.stat-card__label { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.stat-card + .stat-card {
+    border-left: 1px solid var(--border-subtle);
+    padding-left: clamp(16px, 2.3vw, 36px);
+}
+.stat-card__icon {
+    margin-right: 6px;
+    color: var(--accent);
+}
+.stat-card__body { display: contents; }
+.stat-card__label {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 18px;
+}
 .stat-card__value {
-    margin: 2px 0 0;
-    font-family: var(--font-display, "Noto Serif SC", serif);
-    font-size: 40px;
-    font-weight: 400;
-    color: var(--text-primary);
-    line-height: 1;
+    grid-column: 1 / -1;
+    margin-top: 6px;
+    font: 400 clamp(26px, 2.5vw, 38px)/1.15 var(--font-display);
+    overflow-wrap: anywhere;
 }
 
-/* from style.css L586-591 (dashboard widgets grid) */
 .dashboard-widgets {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1.3fr) minmax(310px, 1fr);
     gap: 24px;
 }
-
-/* Grid items default to min-width:auto, so the recent list's nowrap
-   .recent-item__name titles inflate the first column's min-content width
-   and starve the service-info card to ~240px (label squeezed vertical).
-   min-width:0 lets both 1fr columns resolve equally; the title itself
-   keeps its own min-width:0 + ellipsis so it truncates instead. */
-.dashboard-widgets > .widget-card {
-    min-width: 0;
+.widget-heading {
+    justify-content: space-between;
+    margin-bottom: 12px;
+    min-height: 36px;
 }
-
-/* from style.css L608-622 (recent list) */
-.recent-list {
-    min-height: 180px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+.widget-heading h2 { margin: 0; font-size: 17px; }
+.btn-refresh, .dashboard-address .btn {
+    color: var(--text-secondary);
+    background: transparent;
+    border-color: transparent;
+    padding: 8px;
+    margin-right: -8px;
 }
 
 .recent-list.empty-state {
-    align-items: center;
-    justify-content: center;
-    color: var(--text-muted);
+    padding: 24px 0;
+    min-height: 210px;
+    color: var(--text-secondary);
     font-size: 14px;
-    text-align: center;
+    gap: 8px;
 }
-
-/* Recent media rows (Task 8): thumbnail + name + size, replacing the old
-   info-item based rows (.dashboard-recent-item/.dashboard-recent-size). */
+.recent-list.empty-state svg { color: var(--accent); }
 .recent-item {
+    width: 100%;
     display: flex;
     align-items: center;
-    gap: var(--space-3);
-    padding: 10px 12px;
-    border-radius: var(--radius-md);
-    cursor: pointer;
-    transition: background-color .15s ease;
-}
-.recent-item:hover { background: var(--surface-hover); }
-.recent-item__thumb {
-    width: 64px;
-    height: 36px;
-    border-radius: var(--radius-sm);
-    object-fit: cover;
-    background: var(--surface-hover);
-    flex: none;
-}
-.recent-item__thumb--fallback { display: grid; place-items: center; color: var(--text-muted); }
-.recent-item__name {
-    flex: 1;
-    min-width: 0;
-    font-size: 13px;
+    gap: var(--space-4);
+    padding: 12px 0;
+    background: transparent;
+    border: none;
     color: var(--text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.recent-item + .recent-item { border-top: 1px solid var(--border-soft); }
+.recent-item:last-child { padding-bottom: 0; }
+.recent-item__preview {
+    position: relative;
+    display: grid;
+    place-items: center;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    color: var(--accent);
+    width: 108px;
+    aspect-ratio: 16 / 9;
+    flex: none;
+    overflow: hidden;
+}
+.recent-item__thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.recent-item__body { flex: 1; min-width: 0; }
+.recent-item__name, .recent-item__detail {
+    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.recent-item__size { font-size: 12px; color: var(--text-muted); flex: none; }
+.recent-item__name { font-size: 14px; font-weight: 500; }
+.recent-item__detail { margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
+.recent-item__play { flex: none; color: var(--text-secondary); }
+.recent-item:hover .recent-item__name, .recent-item:hover .recent-item__play { color: var(--accent-text); }
 
-/* Path Chips for Service Information */
+.server-status { font-size: 13px; color: var(--text-secondary); }
+.server-status::before {
+    content: '';
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    margin-right: 8px;
+    vertical-align: 1px;
+    background: currentColor;
+}
+.server-status[data-state="ready"] { color: var(--accent-text); }
+.server-status[data-state="error"]::before { background: var(--error); }
+.server-info-list { gap: 0; }
+.server-info-list .info-item { align-items: center; min-height: 58px; }
+.server-info-list .info-label { flex: none; }
+.server-info-list .info-value { min-width: 0; overflow-wrap: anywhere; word-break: normal; }
+.dashboard-address { display: flex; align-items: center; gap: 4px; }
+#info-host { font: 12px var(--font-mono); user-select: all; }
 .path-chip-group {
     display: flex;
+    justify-content: flex-end;
     flex-wrap: wrap;
     gap: 6px;
-    margin-top: 2px;
 }
-
 .path-chip {
-    display: inline-flex;
-    align-items: center;
-    font-family: var(--font-mono, monospace);
-    font-size: 11px;
+    font: 12px/1.5 var(--font-mono);
     padding: 2px 8px;
     border-radius: var(--radius-sm);
     background: var(--surface-hover);
-    border: 1px solid var(--border-subtle);
     color: var(--text-secondary);
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-

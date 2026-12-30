@@ -185,7 +185,7 @@ export function loadSystemDrives() {
     state.isSystemBrowse = true;
     state.currentPath = '/system';
     syncBrowserHash();
-    elements.browserBreadcrumbs.innerHTML = '<span class="crumb" data-action="load-roots">根目录</span><span class="crumb active">系统目录</span>'; // XSS-SAFE: hardcoded literal
+    elements.browserBreadcrumbs.innerHTML = '<button type="button" class="crumb" data-action="load-roots">根目录</button><span class="crumb active">系统目录</span>'; // XSS-SAFE: hardcoded literal
     return requestListing(`${state.apiBase}/api/v1/system/drives`, {
         loading: '正在读取系统目录…', failure: '无法读取系统目录', retry: loadSystemDrives,
     }, renderDrives);
@@ -554,7 +554,7 @@ function renderBreadcrumbs(path) {
     // Slice the original path so an absolute POSIX path keeps its leading
     // slash, and Windows drive roots get exactly one trailing separator.
     const segments = [...path.matchAll(/[^/\\]+/g)];
-    let html = '<span class="crumb" data-action="load-roots">根目录</span>';
+    let html = '<button type="button" class="crumb" data-action="load-roots">根目录</button>';
 
     segments.forEach((match, index) => {
         const seg = match[0];
@@ -565,7 +565,7 @@ function renderBreadcrumbs(path) {
         if (isLast) {
             html += `<span class="crumb active">${escapeHtml(seg)}</span>`;
         } else {
-            html += `<span class="crumb" data-action="crumb" data-path="${escapeHtml(currentAccumulated)}">${escapeHtml(seg)}</span>`;
+            html += `<button type="button" class="crumb" data-action="crumb" data-path="${escapeHtml(currentAccumulated)}">${escapeHtml(seg)}</button>`;
         }
     });
 
@@ -582,7 +582,7 @@ function triggerBrowserSearch() {
     const url = `${state.apiBase}/api/v1/search?q=${encodeURIComponent(query)}&path=${encodeURIComponent(path)}`;
     // XSS-SAFE: dynamic fields (path, query) wrapped in escapeHtml()
     elements.browserBreadcrumbs.innerHTML = `
-        <span class="crumb" data-action="crumb" data-path="${escapeHtml(path)}">返回目录</span>
+        <button type="button" class="crumb" data-action="crumb" data-path="${escapeHtml(path)}">返回目录</button>
         <span class="crumb active">“${escapeHtml(query)}” 的搜索结果</span>
     `;
     return requestListing(url, {

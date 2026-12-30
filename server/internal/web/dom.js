@@ -13,6 +13,7 @@ export const elements = {
     sidebar: document.querySelector('.sidebar'),
 
 
+    mainContent: document.querySelector('.main-content'),
     pageTitle: document.getElementById('page-title'),
     btnTriggerScan: document.getElementById('btn-trigger-scan'),
     btnThemeToggle: document.getElementById('btn-theme-toggle'),
@@ -37,7 +38,12 @@ export const elements = {
     // Bookshelf dashboard embed host (Task 16). Stays empty when no
     // book_progress:* entries exist in localStorage.
     dashboardBookshelf: document.getElementById('dashboard-bookshelf'),
-    infoIp: document.getElementById('info-ip'),
+    dashboardStatus: document.getElementById('dashboard-status'),
+    btnRefreshDashboard: document.getElementById('btn-refresh-dashboard'),
+    btnCopyAddress: document.getElementById('btn-copy-address'),
+    connectionNotice: document.getElementById('connection-notice'),
+    connectionMessage: document.getElementById('connection-message'),
+    btnReconnect: document.getElementById('btn-reconnect'),
     infoHost: document.getElementById('info-host'),
     infoScanRoots: document.getElementById('info-scan-roots'),
     // P4 (2026-09-03): transcode status rows in the 服务信息 dashboard card.

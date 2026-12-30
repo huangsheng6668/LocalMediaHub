@@ -14,8 +14,8 @@ import * as readerPrefs from './readerPrefs.js';
 import { initScrollNav } from './scrollNav.js';
 import { rememberFocus, restoreFocus, freezeBackground, unfreezeBackground } from './modalFocus.js';
 
-// Auth modal — module-scoped so it persists across show/hide.
-let lastFailedUrl = null;
+let connecting = false;
+let authRequired = false;
 
 export function applyGlobalAppTheme() {
     const s = readerPrefs.getSettings();
@@ -38,8 +38,9 @@ export function applyGlobalAppTheme() {
     updateThemeToggleIcon(themeKey === 'NIGHT' || themeKey === 'NIGHT_BLACK' ? 'night' : 'day');
 }
 
-function showAuthModal(url) {
-    lastFailedUrl = url;
+function showAuthModal() {
+    authRequired = true;
+    if (!elements.authModal.classList.contains('hidden')) return;
     // 令牌弹窗用 .hidden 控制显示（overlay-modal 用的是 .active），所以这里
     // 手动组合焦点管理原语：记录来源焦点 + 冻结背景 + 把焦点移入输入框。
     rememberFocus();
@@ -60,54 +61,57 @@ async function saveAuthAndRetry() {
     if (!token) return;
     setAuthToken(token);
     hideAuthModal();
-    // Re-drive the current view with the new token instead of a full page
-    // reload: reloading lost the browse position / reader DOM and cost a
-    // second full app bootstrap. loadConfig now succeeds with the header
-    // (delete controls etc. recompute), and handleRoute re-fetches the
-    // current view's data with the token attached.
-    if (lastFailedUrl) {
-        await loadConfig();
-        handleRoute(elements, renderDashboard, loadRoots, browsePath, renderBookmarks, renderSettings);
-    }
+    await connect();
 }
 
-// Initial Setup
+function route() {
+    handleRoute(elements, renderDashboard, loadRoots, browsePath, renderBookmarks, renderSettings);
+}
+
+// The config request is the authentication gate. A failed attempt must not
+// fan out into more protected calls or mark unsent progress as migrated.
+async function connect() {
+    if (connecting) return;
+    connecting = true;
+    authRequired = false;
+    elements.btnReconnect.disabled = true;
+    elements.btnTriggerScan.disabled = true;
+    elements.btnRefreshDashboard.disabled = true;
+    const ready = await loadConfig();
+    connecting = false;
+    elements.btnReconnect.disabled = false;
+    elements.btnTriggerScan.disabled = !ready;
+    elements.connectionNotice.hidden = ready;
+    if (ready) {
+        migrateLocalProgress();
+    } else {
+        elements.connectionMessage.textContent = authRequired
+            ? '需要访问令牌才能连接媒体库' : '无法获取服务配置，请检查网络和服务状态';
+        elements.btnReconnect.textContent = authRequired ? '输入令牌' : '重新连接';
+    }
+    route();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
-    initApp();
+    applyGlobalAppTheme();
+    state.apiBase = window.location.origin;
+    elements.infoHost.textContent = state.apiBase;
     setupEventListeners();
+    connect();
 });
 
-// Initialize Application
-async function initApp() {
-    // Apply global app theme
-    applyGlobalAppTheme();
-
-    // Determine internal host IP from current window location
-    const protocol = window.location.protocol;
-    const host = window.location.host;
-    state.apiBase = `${protocol}//${host}`;
-
-    elements.infoHost.textContent = host;
-    elements.infoIp.textContent = window.location.hostname;
-
-    // Load config and initial data
-    await loadConfig();
-
-    migrateLocalProgress(); // fire-and-forget，失败不影响启动
-
-    // Parse Hash Routing on page load
-    handleRoute(elements, renderDashboard, loadRoots, browsePath, renderBookmarks, renderSettings);
+function setDrawerOpen(open) {
+    elements.sidebar.classList.toggle('open', open);
+    elements.hamburgerBtn.setAttribute('aria-expanded', String(open));
+    elements.sidebarBackdrop.hidden = !open;
+    elements.mainContent.inert = open;
+    if (open) elements.sidebar.querySelector('.menu-item.active')?.focus();
+    else elements.hamburgerBtn.focus();
 }
 
-// Router
 window.addEventListener('hashchange', () => {
-    handleRoute(elements, renderDashboard, loadRoots, browsePath, renderBookmarks, renderSettings);
-    // Round 16 C1: 移动端路由切换后关闭 sidebar（桌面端 sidebar 无 .open class，不受影响）
-    if (elements.sidebar && elements.sidebar.classList.contains('open')) {
-        elements.sidebar.classList.remove('open');
-        elements.hamburgerBtn?.setAttribute('aria-expanded', 'false');
-        if (elements.sidebarBackdrop) elements.sidebarBackdrop.hidden = true;
-    }
+    if (elements.sidebar.classList.contains('open')) setDrawerOpen(false);
+    route();
 });
 
 // Set up Event Listeners
@@ -142,25 +146,23 @@ function setupEventListeners() {
     // Lightbox module listeners (image modal close/nav, stitch mode, keyboard shortcuts)
     safeSetup('lightbox', () => setupLightboxListeners(elements));
 
-    // Round 16 C1: Hamburger toggle for tablet/mobile sidebar drawer
-    if (elements.hamburgerBtn && elements.sidebar) {
-        elements.hamburgerBtn.addEventListener('click', () => {
-            const expanded = elements.sidebar.classList.toggle('open');
-            elements.hamburgerBtn.setAttribute('aria-expanded', String(expanded));
-            if (elements.sidebarBackdrop) elements.sidebarBackdrop.hidden = !expanded;
-        });
-    }
-    if (elements.sidebarBackdrop) {
-        elements.sidebarBackdrop.addEventListener('click', () => {
-            elements.sidebar.classList.remove('open');
-            elements.hamburgerBtn?.setAttribute('aria-expanded', 'false');
-            elements.sidebarBackdrop.hidden = true;
-        });
-    }
+    elements.hamburgerBtn.addEventListener('click', () => setDrawerOpen(true));
+    elements.sidebarBackdrop.addEventListener('click', () => setDrawerOpen(false));
+    elements.sidebar.addEventListener('click', e => {
+        if (elements.sidebar.classList.contains('open') && e.target.closest('a')) setDrawerOpen(false);
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && elements.sidebar.classList.contains('open')) setDrawerOpen(false);
+    });
+    window.matchMedia('(max-width: 1023px)').addEventListener('change', e => {
+        if (!e.matches && elements.sidebar.classList.contains('open')) setDrawerOpen(false);
+    });
 
     // Auth modal — show on AUTH_REQUIRED_EVENT (401), save-and-retry or cancel.
-    window.addEventListener(AUTH_REQUIRED_EVENT, (e) => {
-        showAuthModal(e.detail?.url);
+    window.addEventListener(AUTH_REQUIRED_EVENT, showAuthModal);
+    elements.btnReconnect.addEventListener('click', () => {
+        if (authRequired) showAuthModal();
+        else connect();
     });
     if (elements.authSaveBtn) {
         elements.authSaveBtn.addEventListener('click', saveAuthAndRetry);
