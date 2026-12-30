@@ -6,6 +6,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -23,6 +24,19 @@ internal fun DataSpec.isOpenDirectRange(): Boolean =
 internal class DirectTransfer {
     class Response(val call: Call, val owner: Thread)
     private val current = AtomicReference<Response?>()
+
+    @Volatile var replayWindow: Any? = null
+    @Volatile var hitWindow: Any? = null
+    private val coldIntent = AtomicLong()
+
+    fun armColdSeek(eligible: Boolean) {
+        coldIntent.set(if (eligible) System.nanoTime() else 0L)
+    }
+
+    fun takeColdSeek(): Boolean {
+        val armedAt = coldIntent.getAndSet(0L)
+        return armedAt != 0L && System.nanoTime() - armedAt in 0L..500_000_000L
+    }
 
     fun opened(call: Call) = Response(call, Thread.currentThread()).also(current::set)
     fun closed(response: Response) {
@@ -73,11 +87,31 @@ internal fun playbackNetworkFactory(
         // Each source owns only its in-flight call. Other players and HLS
         // tracks can share the dispatcher and connection pool safely.
         var current: Call? = null
+        var candidate: ColdSeek? = null
         val calls = object : Call.Factory {
-            override fun newCall(request: Request) = okClient.newCall(request).also { current = it }
+            override fun newCall(request: Request): Call {
+                val plan = candidate
+                candidate = null
+                return (plan?.create(okClient, request) ?: okClient.newCall(request)).also { current = it }
+            }
         }
         val source = OkHttpDataSource.Factory(calls).setUserAgent("LocalMediaHub").createDataSource()
-        object : HttpDataSource by source {
+        object : SeekNetwork, HttpDataSource by source {
+            override val gestures = transfer
+            private var sampleStartNs = 0L
+            private var sampleBytes = 0L
+            private var canOverlap = false
+            private var attempted = false
+
+            override fun prepareColdSeek(range: ColdSeek) {
+                // Previous single-stream speed cannot prove there is spare
+                // aggregate bandwidth. Limit the extra request to once per source.
+                if (canOverlap && !attempted) {
+                    attempted = true
+                    candidate = range
+                }
+            }
+
             private var remaining = 0L
             private var tracked: DirectTransfer.Response? = null
 
@@ -86,8 +120,24 @@ internal fun playbackNetworkFactory(
 
             override fun open(dataSpec: DataSpec): Long {
                 link.awaitNetwork()
-                val length = source.open(dataSpec)
+                val started = System.nanoTime()
+                sampleStartNs = 0L
+                sampleBytes = 0L
+                canOverlap = false
+                val plan = candidate
+                val length = try {
+                    source.open(dataSpec)
+                } catch (failure: java.io.IOException) {
+                    if (plan != null) {
+                        current?.cancel()
+                        plan.finishOpen(success = false)
+                    }
+                    throw failure
+                }
+                plan?.finishOpen(success = true)
                 if (source.responseCode == 206 && source.uri == dataSpec.uri && dataSpec.isOpenDirectRange()) {
+                    val opened = System.nanoTime()
+                    if (gestures != null && !attempted && opened - started >= 100_000_000L) sampleStartNs = opened
                     remaining = length
                     if (length > 256 * 1024) tracked = current?.let { transfer?.opened(it) }
                 }
@@ -96,12 +146,22 @@ internal fun playbackNetworkFactory(
 
             override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                 val count = source.read(buffer, offset, length)
+                if (sampleStartNs != 0L && count > 0) {
+                    sampleBytes += count
+                    if (sampleBytes >= 256 * 1024) {
+                        // With a shared bottleneck even half the measured rate
+                        // should deliver the head in roughly 650 ms or less.
+                        canOverlap = canOverlapSeek(sampleBytes, System.nanoTime() - sampleStartNs)
+                        sampleStartNs = 0L
+                    }
+                }
                 if (count == C.RESULT_END_OF_INPUT) remaining = 0
                 else if (remaining > 0) remaining -= count
                 return count
             }
 
             override fun close() {
+                candidate = null
                 tracked?.let { transfer?.closed(it) }
                 tracked = null
                 // Closing a long HTTP/1.1 body can spend 100 ms draining

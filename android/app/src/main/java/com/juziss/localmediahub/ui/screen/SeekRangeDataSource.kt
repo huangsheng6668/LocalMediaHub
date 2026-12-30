@@ -26,6 +26,9 @@ internal class SeekRangeDataSource(
     private val mediaVersion: () -> Long,
     private val now: () -> Long = SystemClock::elapsedRealtime,
 ) : DataSource by upstream {
+    private val network = upstream as? SeekNetwork
+    private val gestures = network?.gestures
+    private var replayWindow: Any? = null
     private val recent = ArrayList<SeekRangePrefix>(2)
     private var generation = -1L
     private var active: SeekRangePrefix? = null
@@ -39,6 +42,9 @@ internal class SeekRangeDataSource(
     override fun getResponseHeaders() = headers ?: if (fetching) upstream.responseHeaders else emptyMap()
 
     override fun open(dataSpec: DataSpec): Long {
+        gestures?.hitWindow = null
+        replayWindow = null
+        val cold = gestures?.takeColdSeek() == true
         val version = mediaVersion()
         val eligible = dataSpec.canReplay()
         if (version != generation || !eligible) recent.clear()
@@ -56,6 +62,7 @@ internal class SeekRangeDataSource(
             val best = recent.first().takeIf { it.end > hit.end && it.covers(position) } ?: hit
             keepFrom = position
             activate(best)
+            replayWindow = gestures?.replayWindow
             headers = mapOf(
                 "Content-Range" to listOf("bytes $position-${best.length - 1}/${best.length}"),
                 "Content-Length" to listOf((best.length - position).toString()),
@@ -84,6 +91,14 @@ internal class SeekRangeDataSource(
             return length
         }
 
+        // A first reverse jump well outside both known intervals can overlap
+        // the first two reads. Do not split hits, continuations or retries.
+        if (cold && recent.isNotEmpty() && recent.all {
+                it.count > 0 && it.spec.position - position >= 512 * 1024L
+            }) {
+            val known = recent.last()
+            network?.prepareColdSeek(ColdSeek(position, known.length, known.modified) { mediaVersion() == version })
+        }
         val length = start(dataSpec)
         val total = if (length > 0 && position <= Long.MAX_VALUE - length) position + length else -1L
         val modified = if (total > 0) validatedModified(dataSpec, total) else null
@@ -188,6 +203,10 @@ internal class SeekRangeDataSource(
             if (index < prefix.count) {
                 val n = prefix.read(position, buffer, offset, length)
                 position += n
+                if (replayWindow != null) {
+                    gestures?.hitWindow = replayWindow
+                    replayWindow = null
+                }
                 return n
             }
             // Cross an overlap or an exact boundary, never a gap. covers()
@@ -224,6 +243,8 @@ internal class SeekRangeDataSource(
     }
 
     override fun close() {
+        gestures?.hitWindow = null
+        replayWindow = null
         active = null
         retryHead = null
         headers = null

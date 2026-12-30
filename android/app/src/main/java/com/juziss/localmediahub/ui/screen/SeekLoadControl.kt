@@ -35,7 +35,10 @@ internal class SeekLoadControl(
         val time = now()
         val gap = previousMs?.let { time - it }
         previousMs = if (direct) time else null
-        window = if (direct && gap != null && gap in 0L..1_500L) Window(time, gap) else null
+        val next = if (direct && gap != null && gap in 0L..1_500L) Window(time, gap) else null
+        transfer.replayWindow = next
+        window = next
+        transfer.armColdSeek(direct && window == null)
     }
 
     internal fun deferReadAhead(bufferedUs: Long, speed: Float): Boolean {
