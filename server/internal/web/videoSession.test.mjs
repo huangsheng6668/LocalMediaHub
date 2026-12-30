@@ -134,9 +134,12 @@ test('a later scrub supersedes a pending anchor even when inside the old range',
     });
     await session.start(0);
     const first = session.seek(75);
-    const skipped = session.seek(70);
+    assert.equal(session.position(), 75);
+    const skipped = session.seek(session.position() - 5);
+    assert.equal(session.position(), 70);
     t.mock.timers.tick(50);
     const second = session.seek(8);
+    assert.equal(session.position(), 8);
     await skipped;
     assert.equal(requests[0].signal.aborted, true);
     t.mock.timers.tick(79);

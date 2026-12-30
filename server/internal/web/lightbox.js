@@ -59,6 +59,7 @@ function releaseImages() {
     scrollFrame = 0;
     drag = null;
     elements.lightboxImg.removeAttribute('src');
+    for (const img of elements.lightboxStitchView.querySelectorAll('img')) releasePage(img.parentElement);
     elements.lightboxStitchView.replaceChildren();
 }
 
@@ -175,7 +176,7 @@ function renderStitch() {
             if (stitchObserver !== observer) return;
             for (const { target, isIntersecting } of entries) {
                 if (isIntersecting) loadPage(target);
-                else target.replaceChildren();
+                else releasePage(target);
             }
         }, { root: view, rootMargin: '100% 0px' });
     }
@@ -191,17 +192,29 @@ function renderStitch() {
     view.children[state.lightboxIndex].scrollIntoView({ block: 'start' });
 }
 
+function releasePage(page) {
+    const img = page.querySelector('img');
+    if (img) {
+        img.onload = img.onerror = null;
+        img.removeAttribute('src');
+    }
+    page.replaceChildren();
+}
+
 function loadPage(page) {
+    if (page.firstElementChild?.tagName === 'IMG') return;
     const file = state.lightboxFiles[Number(page.dataset.index)];
     const img = document.createElement('img');
     img.alt = file.name;
     if (!stitchObserver) img.loading = 'lazy';
     img.decoding = 'async';
     img.onload = () => {
+        if (page.firstElementChild !== img) return;
         // Preserve the layout after releasing an offscreen original.
         page.style.aspectRatio = img.naturalWidth + ' / ' + img.naturalHeight;
     };
     img.onerror = () => {
+        if (page.firstElementChild !== img) return;
         const button = document.createElement('button');
         button.textContent = '重新加载 · ' + file.name;
         button.onclick = () => loadPage(page);

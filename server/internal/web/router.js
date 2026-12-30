@@ -69,6 +69,7 @@ export function handleRoute(elements, renderDashboard, loadRoots, browsePath, re
         if (elements.viewBrowser) elements.viewBrowser.classList.add('active');
 
         if (!state.configLoaded) {
+            cancelBrowserNavigation();
             elements.browserList.textContent = '连接服务后可浏览媒体库';
             return;
         }

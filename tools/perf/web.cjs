@@ -193,6 +193,15 @@ async function checkWindow({ page, errors }) {
     await page.evaluate(async () => {
         const { state } = await import('/state.js');
         const { renderBrowserList } = await import('/browserView.js');
+        const { elements } = await import('/dom.js');
+        const { handleRoute } = await import('/router.js');
+        state.configLoaded = false;
+        handleRoute(elements);
+        document.querySelector('.view-container').dispatchEvent(new Event('scroll'));
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        if (elements.browserList.classList.contains('browser-window') ||
+            elements.browserList.textContent !== '连接服务后可浏览媒体库') throw Error('Stale window while disconnected');
+        state.configLoaded = true;
         state.currentFiles = state.currentFiles.slice(0, 3);
         renderBrowserList();
         const list = document.querySelector('#browser-list');

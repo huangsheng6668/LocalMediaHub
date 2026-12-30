@@ -74,7 +74,7 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
 
     function position() {
         // While loading, the media element may still show the previous clock.
-        return selecting?.start ?? pendingDirectSeek ?? (offset + (video.currentTime || 0));
+        return selecting?.start ?? warmup?.start ?? pendingDirectSeek ?? (offset + (video.currentTime || 0));
     }
 
     function clearStatus() {
@@ -84,7 +84,7 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
 
     function cancelPending() {
         generation++;
-        warmup?.abort();
+        warmup?.controller.abort();
         warmup = null;
         selecting = null;
         recovery.reset();
@@ -135,9 +135,9 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
     async function reanchor(target, coalesce = false) {
         const start = Math.max(0, Math.floor(target));
         const id = ++generation;
-        warmup?.abort();
+        warmup?.controller.abort();
         const controller = new AbortController();
-        warmup = controller;
+        warmup = { controller, start };
         clearTimeout(buffering);
         video.pause();
         onStatus('定位中…');
