@@ -338,11 +338,30 @@ class SeekRangeDataSourceTest {
     }
 
     @Test fun interruptedSixthSuffixThenReturnToBothTargets() {
-        // Isolate the original 1.6.6 pair 3 cancellation boundary.
-        // The preceding slot is absent, so the retry may not move the cut.
-        val tail = 11_224_717L
-        time = 9_500
-        fetch(spec(tail), (12_043_917 - tail).toInt())
+        exerciseInterruptedSuffix(contiguous = true)
+    }
+
+    @Test fun interruptedSuffixWithUnrelatedFirstSlotKeepsOriginalBoundary() {
+        exerciseInterruptedSuffix(contiguous = false)
+    }
+
+    private fun exerciseInterruptedSuffix(contiguous: Boolean) {
+        // A contiguous retry now covers the old interruption point. Force
+        // cancellation at the actual end in both layouts, before any new byte.
+        val initial = 9_651_853L
+        val tail = initial + 24 * BLOCK
+        time = 6_200
+        if (contiguous) {
+            source.open(spec(initial))
+            verifyBytes(initial, 24 * BLOCK)
+            time = 9_500
+            verifyBytes(tail, (12_043_917 - tail).toInt())
+            source.close()
+        } else {
+            fetch(spec(100L))
+            time = 9_500
+            fetch(spec(tail), (12_043_917 - tail).toInt())
+        }
         time = 13_700
         fetch(spec(12_043_917L), 2_336 * 1024)
         val left = 8_858_268L
@@ -359,13 +378,17 @@ class SeekRangeDataSourceTest {
         fetch(spec(left), 658_870)
         time = 22_999
         source.open(spec(right))
-        verifyBytes(right, 740_888)
+        val cached = if (contiguous) 740_888 + 4 * BLOCK else 740_888
+        val priorBytes = network.networkBytes
+        verifyBytes(right, cached)
+        assertEquals(priorBytes, network.networkBytes)
         val cancelled = HttpDataSource.HttpDataSourceException.createForIOException(
-            InterruptedIOException(), spec(12_797_581L), HttpDataSource.HttpDataSourceException.TYPE_OPEN,
+            InterruptedIOException(), spec(right + cached), HttpDataSource.HttpDataSourceException.TYPE_OPEN,
         )
         network.failure = cancelled
         try {
             assertSame(cancelled, assertThrows(IOException::class.java) { source.read(ByteArray(1), 0, 1) })
+            assertEquals(right + cached, network.requests.last().position)
         } finally {
             source.close()
             network.failure = null
@@ -379,7 +402,7 @@ class SeekRangeDataSourceTest {
             network.networkBytes - prior
         }
         println("After cancellation: $perStep total=${network.networkBytes - start} opens=${network.requests.size - requests}")
-        assertEquals(listOf(0L, 0L, 17_818L, 69_919L), perStep)
+        assertEquals(listOf(0L, 0L, 17_818L, if (contiguous) 0L else 69_919L), perStep)
         assertEquals(network.requests.size, network.closes)
     }
 
