@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.CircularProgressIndicator
@@ -96,13 +95,15 @@ internal fun ReaderChapterContent(
                     modifier = Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 24.dp),
                 )
             }
-            itemsIndexed(
-                items = chapter.blocks,
-                key = { blockIdx, _ -> "block_${idx}_$blockIdx" },
-                contentType = { _, block -> block.type },
-            ) { blockIdx, block ->
+            // Compose builds keys outside the viewport too. Key by index
+            // without reading a paragraph for each entry in that lookup table.
+            items(
+                count = chapter.blocks.size,
+                key = { blockIdx -> "block_${idx}_$blockIdx" },
+                contentType = { blockIdx -> chapter.blocks[blockIdx].type },
+            ) { blockIdx ->
                 BlockItem(
-                    block = block,
+                    block = chapter.blocks[blockIdx],
                     settings = settings,
                     snapshot = snapshot,
                     onBookmark = { onBookmark(blockIdx, idx) },
