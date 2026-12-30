@@ -28,8 +28,24 @@ export function resolveDragOutcome(dxRatio) {
     return { action: 'commit', direction: dxRatio < 0 ? 'next' : 'prev' };
 }
 
-export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCurrentIdx, getChapterCount, onCommit }) {
+export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCurrentIdx, getChapterCount, onCommit, onCancel }) {
     let busy = false;
+    let disposed = false;
+    const transitions = new Set();
+
+    // Whichever finishes first (CSS event, fallback, or teardown) releases
+    // both the timer and listener and resolves the caller exactly once.
+    function afterTransition(element, duration, complete) {
+        function finish() {
+            if (!transitions.delete(finish)) return;
+            clearTimeout(timer);
+            element.removeEventListener('transitionend', finish);
+            complete();
+        }
+        const timer = setTimeout(finish, duration + 60);
+        transitions.add(finish);
+        element.addEventListener('transitionend', finish);
+    }
 
     function resolveStyle() {
         const s = getStyle();
@@ -59,19 +75,14 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
             newSection.style.transform = 'translateX(0)';
             oldSection.style.transform = `translateX(${-sign * 100}%)`;
             oldSection.style.opacity = '0';
-            let done = false;
-            const finish = () => {
-                if (done) return;
-                done = true;
+            afterTransition(newSection, ANIM_MS.COVER, () => {
                 if (oldSection.parentNode === contentEl) contentEl.removeChild(oldSection);
                 newSection.classList.remove('text-reader__page--incoming');
                 newSection.style.transition = '';
                 newSection.style.transform = '';
-                contentEl.scrollTop = 0;
+                if (!disposed && newSection.parentNode === contentEl) contentEl.scrollTop = 0;
                 resolve();
-            };
-            newSection.addEventListener('transitionend', finish, { once: true });
-            setTimeout(finish, ANIM_MS.COVER + 60); // fallback
+            });
         });
     }
 
@@ -91,23 +102,18 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
             oldSection.dataset.curlSign = String(sign);
             newSection.style.transform = 'translateX(0)';
             // CSS @keyframes 驱动 clip-path（见 css/views/reader.css），这里仅触发 + 收尾
-            let done = false;
-            const finish = () => {
-                if (done) return;
-                done = true;
+            afterTransition(newSection, ANIM_MS.SIMULATION, () => {
                 if (oldSection.parentNode === contentEl) contentEl.removeChild(oldSection);
                 newSection.style.transition = '';
                 newSection.style.transform = '';
-                contentEl.scrollTop = 0;
+                if (!disposed && newSection.parentNode === contentEl) contentEl.scrollTop = 0;
                 resolve();
-            };
-            newSection.addEventListener('transitionend', finish, { once: true });
-            setTimeout(finish, ANIM_MS.SIMULATION + 60);
+            });
         });
     }
 
     async function turnTo(direction) {
-        if (busy || drag.tookOver) return false;
+        if (disposed || busy || drag.tookOver) return false;
         if (direction !== 'next' && direction !== 'prev') return false;
         const idx = getCurrentIdx();
         const count = getChapterCount();
@@ -117,8 +123,7 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
         try {
             const style = resolveStyle();
             const newSection = await loadChapterSection(target);
-            if (!newSection) return null;
-            onCommit?.(newSection);
+            if (disposed || !newSection || onCommit?.(newSection) === false) return null;
             const oldSection = contentEl.querySelector('.text-reader__chapter-section');
             if (style === 'NONE' || !oldSection) {
                 await swapInstant(newSection);
@@ -296,6 +301,7 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
         // pending work so it cannot attach itself after the page snaps back.
         if (e.type === 'pointercancel') {
             drag.loadToken++;
+            onCancel?.();
             await revertDrag({ oldSection, targetSection: preview, direction });
             return;
         }
@@ -306,13 +312,13 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
             try { targetSection = await loadPromise; } catch (_) { targetSection = null; }
         }
 
-        if (busy) return;
+        if (disposed || busy || oldSection?.parentNode !== contentEl) return;
         busy = true;
         try {
             const outcome = resolveDragOutcome(dx / width);
             const state = { direction, oldSection, targetSection, width };
-            if (targetSection && outcome.action === 'commit' && outcome.direction === direction) {
-                onCommit?.(targetSection);
+            if (targetSection && outcome.action === 'commit' && outcome.direction === direction &&
+                onCommit?.(targetSection) !== false) {
                 await commitDrag(state);
             } else {
                 await revertDrag(state);
@@ -347,21 +353,16 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
             targetSection.style.transform = 'translateX(0)';
             oldSection.style.transform = `translateX(${-sign * 100}%)`;
             oldSection.style.opacity = '0';
-            let done = false;
-            const finish = () => {
-                if (done) return;
-                done = true;
+            afterTransition(targetSection, ANIM_MS.DRAG, () => {
                 if (oldSection.parentNode === contentEl) contentEl.removeChild(oldSection);
                 targetSection.classList.remove('text-reader__page--incoming');
                 targetSection.style.position = '';
                 targetSection.style.inset = '';
                 targetSection.style.transition = '';
                 targetSection.style.transform = '';
-                contentEl.scrollTop = 0;
+                if (!disposed && targetSection.parentNode === contentEl) contentEl.scrollTop = 0;
                 resolve();
-            };
-            targetSection.addEventListener('transitionend', finish, { once: true });
-            setTimeout(finish, ANIM_MS.DRAG + 60);
+            });
         });
     }
 
@@ -385,10 +386,7 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
                 const sign = state.direction === 'next' ? 1 : -1;
                 targetSection.style.transform = `translateX(${sign * 100}%)`;
             }
-            let done = false;
-            const finish = () => {
-                if (done) return;
-                done = true;
+            afterTransition(oldSection, ANIM_MS.DRAG, () => {
                 if (targetSection && targetSection.parentNode === contentEl) {
                     contentEl.removeChild(targetSection);
                 }
@@ -396,9 +394,7 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
                 oldSection.style.transform = '';
                 oldSection.style.opacity = '';
                 resolve();
-            };
-            oldSection.addEventListener('transitionend', finish, { once: true });
-            setTimeout(finish, ANIM_MS.DRAG + 60);
+            });
         });
     }
 
@@ -410,6 +406,8 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
     contentEl.addEventListener('pointercancel', onPointerUp);
 
     function dispose() {
+        disposed = true;
+        for (const finish of transitions) finish();
         contentEl.removeEventListener('pointerdown', onPointerDown);
         contentEl.removeEventListener('pointermove', onPointerMove);
         contentEl.removeEventListener('pointerup', onPointerUp);

@@ -52,9 +52,11 @@ function stop() {
         running ? stop() : start();
     }
 
-    if (playBtn) playBtn.addEventListener('click', toggle);
-    if (minusBtn) minusBtn.addEventListener('click', () => adjustSpeed(-1));
-    if (plusBtn) plusBtn.addEventListener('click', () => adjustSpeed(1));
+    const slower = () => adjustSpeed(-1);
+    const faster = () => adjustSpeed(1);
+    playBtn?.addEventListener('click', toggle);
+    minusBtn?.addEventListener('click', slower);
+    plusBtn?.addEventListener('click', faster);
 
     function adjustSpeed(delta) {
         const s = state.settings;
@@ -67,5 +69,12 @@ function stop() {
         readerPrefs.saveSettings({ autoScrollSpeed: next });
     }
 
-    return { start, stop, toggle, applySpeed, dispose: stop };
+    function dispose() {
+        stop();
+        playBtn?.removeEventListener('click', toggle);
+        minusBtn?.removeEventListener('click', slower);
+        plusBtn?.removeEventListener('click', faster);
+    }
+
+    return { start, stop, toggle, applySpeed, dispose };
 }

@@ -56,14 +56,16 @@ export function renderScrubber({
     }
 
     function setThumb(progress) {
-        thumb.style.left = `${Math.round(progress * 100)}%`;
-        // aria-valuenow 与 thumb 同源:update() 与拖动路径共用此处计算。
-        root.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
+        const rounded = String(Math.round(progress * 100));
+        if (thumb.style.left !== rounded + '%') {
+            thumb.style.left = rounded + '%';
+            root.setAttribute('aria-valuenow', rounded);
+        }
     }
 
     function setLabel(progress, dragging) {
         const text = formatLabel ? formatLabel(progress, dragging) : '';
-        if (typeof text === 'string') label.textContent = text;
+        if (typeof text === 'string' && text !== label.textContent) label.textContent = text;
     }
 
     function onPointerDown(e) {
@@ -98,9 +100,9 @@ export function renderScrubber({
     root.addEventListener('pointerup', onPointerUp);
     root.addEventListener('pointercancel', onPointerUp);
 
-    function update() {
+    function update(measuredProgress) {
         if (isDragging) return;  // 拖动中不覆盖本地 thumb
-        const p = getProgress();
+        const p = measuredProgress ?? getProgress();
         setThumb(p);
         setLabel(p, false);
     }

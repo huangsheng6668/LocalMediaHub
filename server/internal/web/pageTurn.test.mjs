@@ -157,8 +157,10 @@ test('DRAG: horizontal drag past threshold commits to next chapter', async () =>
     pointer(contentEl, 'pointermove', 300, 10);   // |dx|=200 > |dy|=0，> 8px → 接管
     pointer(contentEl, 'pointermove', 200, 12);
     pointer(contentEl, 'pointerup', 200, 12);
-    // 等 COVER 动画 fallback 收尾。
-    await new Promise((r) => setTimeout(r, 360));
+    // Wait for the asynchronous preview and complete its transition. A
+    // wall-clock race with the fallback timer flakes under CPU contention.
+    await new Promise(resolve => setImmediate(resolve));
+    contentEl.querySelector('[data-chapter-index="1"]').dispatchEvent(new window.Event('transitionend'));
     assert.equal(contentEl.querySelector('.text-reader__chapter-section').dataset.chapterIndex, '1');
     api.dispose();
     teardownJsdom();
@@ -237,6 +239,7 @@ test('canceling a drag while its chapter is loading keeps the current chapter an
     const current = makeSection(0, 'current');
     contentEl.appendChild(current);
     const commits = [];
+    let cancelled = false;
     let release;
     const api = renderPageTurn({
         contentEl, getStyle: () => 'DRAG',
@@ -244,6 +247,7 @@ test('canceling a drag while its chapter is loading keeps the current chapter an
         getCurrentIdx: () => 0,
         getChapterCount: () => 3,
         onCommit: section => commits.push(section.dataset.chapterIndex),
+        onCancel: () => { cancelled = true; },
     });
     try {
         const pointer = (name, clientX) => contentEl.dispatchEvent(new window.MouseEvent(name, { clientX, clientY: 50 }));
@@ -252,9 +256,28 @@ test('canceling a drag while its chapter is loading keeps the current chapter an
         pointer('pointercancel', 60);
         release();
         await new Promise(resolve => setImmediate(resolve));
+        assert.equal(cancelled, true);
         assert.deepEqual(commits, []);
         assert.equal(contentEl.childElementCount, 1);
         assert.equal(contentEl.firstElementChild, current);
+    } finally {
+        api.dispose();
+        teardownJsdom();
+    }
+});
+
+test('an earlier transition cannot reset a bookmark opened by a newer navigation', async () => {
+    const { contentEl, api } = setup(0, 3, 'COVER');
+    try {
+        const turning = api.turnTo('next');
+        await new Promise(resolve => setImmediate(resolve));
+        const incoming = contentEl.querySelector('[data-chapter-index="1"]');
+        contentEl.replaceChildren(makeSection(2, 'bookmark'));
+        contentEl.scrollTop = 725;
+        incoming.dispatchEvent(new window.Event('transitionend'));
+        await turning;
+        assert.equal(contentEl.scrollTop, 725);
+        assert.equal(contentEl.firstChild.dataset.chapterIndex, '2');
     } finally {
         api.dispose();
         teardownJsdom();

@@ -244,9 +244,9 @@ export async function markStatus(path, status, onFilterableChange) {
     }
 }
 
-export async function fetchState(path) {
+export async function fetchState(path, signal) {
     try {
-        return await apiRequest(`${state.apiBase}/api/v1/library/states?path=${encodeURIComponent(path)}`);
+        return await apiRequest(`${state.apiBase}/api/v1/library/states?path=${encodeURIComponent(path)}`, { signal });
     } catch (e) {
         return null;
     }
