@@ -1,7 +1,8 @@
 // State Management
 export const state = {
     activeTab: 'dashboard',
-    folders: [], // Config roots
+    configLoaded: false,
+    folders: [], // Configured scan roots, including temporarily unmounted ones
     allowedRoots: [], // System allowed roots
     videoExts: [],
     imageExts: [],

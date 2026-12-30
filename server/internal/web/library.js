@@ -91,6 +91,15 @@ export function runWithConcurrency(taskFactories, limit) {
 
 let decorations = null; // { states, favorites }
 let decorationsKey = '';
+let listingVersion = 0;
+
+// Searches in the same directory can have identical counts but different paths.
+// Cached decorations only belong to the listing that requested them.
+export function resetDecorations() {
+    listingVersion++;
+    decorations = null;
+    decorationsKey = '';
+}
 
 export function setDecorationsForTest(d) {
     decorations = d;
@@ -109,15 +118,17 @@ function chunk(arr, n) {
     return out;
 }
 
-export async function fetchDecorationsFor(paths) {
+export async function fetchDecorationsFor(paths, signal) {
     const states = {};
     const favorites = [];
     for (const part of chunk(paths, 500)) {
         const res = await apiRequest(`${state.apiBase}/api/v1/library/decorations`, {
             method: 'POST',
+            signal,
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ paths: part }),
         });
+        if (signal?.aborted) return;
         Object.assign(states, (res && res.states) || {});
         favorites.push(...((res && res.favorites) || []));
     }
@@ -125,7 +136,8 @@ export async function fetchDecorationsFor(paths) {
 }
 
 // browserView 渲染后调用：缓存命中同步 patch；未命中异步拉取后 patch（若期间有筛选激活则触发回调重渲染）。
-export async function refreshDecorations(onFilterableChange) {
+export async function refreshDecorations(onFilterableChange, signal) {
+    const version = listingVersion;
     const paths = [
         ...(state.currentFolders || []).map(f => f.path),
         ...(state.currentFiles || []).map(f => f.path),
@@ -136,7 +148,8 @@ export async function refreshDecorations(onFilterableChange) {
         return;
     }
     try {
-        const d = await fetchDecorationsFor(paths);
+        const d = await fetchDecorationsFor(paths, signal);
+        if (signal?.aborted || version !== listingVersion) return;
         decorations = d;
         decorationsKey = key;
         decorateBrowserList(document.getElementById('browser-list'));
@@ -176,6 +189,7 @@ export function decorateBrowserList(container) {
 }
 
 export async function toggleFavorite(path, isDir, title, mediaType, onFilterableChange) {
+    const version = listingVersion;
     const shouldRerender = () => onFilterableChange && (state.favoritesOnly || state.statusFilter != null);
     const favSet = new Set(decorations ? decorations.favorites : []);
     const wasFav = favSet.has(path);
@@ -201,8 +215,9 @@ export async function toggleFavorite(path, isDir, title, mediaType, onFilterable
         }
         showToast(wasFav ? '已取消收藏' : '已收藏', 'success');
         // 筛选激活时列表成员集变化（如"只看收藏"下取消收藏），就地 patch 不够，需重排。
-        if (shouldRerender()) onFilterableChange();
+        if (version === listingVersion && shouldRerender()) onFilterableChange();
     } catch (e) {
+        if (version !== listingVersion) return;
         const rollback = new Set((decorations && decorations.favorites) || []);
         if (wasFav) rollback.add(path); else rollback.delete(path);
         decorations = { ...(decorations || {}), states: (decorations && decorations.states) || {}, favorites: [...rollback] };
@@ -213,12 +228,14 @@ export async function toggleFavorite(path, isDir, title, mediaType, onFilterable
 }
 
 export async function markStatus(path, status, onFilterableChange) {
+    const version = listingVersion;
     try {
         await apiRequest(`${state.apiBase}/api/v1/library/states/status`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path, status }),
         });
+        if (version !== listingVersion) return;
         decorationsKey = ''; // 强制下次 refresh 重新拉取
         await refreshDecorations(onFilterableChange);
     } catch (e) {

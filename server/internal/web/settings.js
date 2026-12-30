@@ -11,33 +11,70 @@ function getFolderPaths() {
     return (state.folders || []).map(f => typeof f === 'string' ? f : (f.path || f.name || '')).filter(Boolean);
 }
 
-// Fetch configs
+// GET and PUT both return ConfigPublic. Use the server's normalized roots,
+// including configured paths that /folders omits while a drive is offline.
+function applyConfig(data) {
+    state.folders = data.scan.roots || [];
+    state.videoExts = data.scan.video_extensions || [];
+    state.imageExts = data.scan.image_extensions || [];
+    state.textExts = data.scan.text_extensions || [];
+    state.allowedRoots = data.system?.allowed_roots || [];
+    state.enableDelete = !!data.system?.enable_delete;
+    state.thumbMax = data.thumbnail?.max_size || 300;
+    state.configLoaded = true;
+
+    const paths = getFolderPaths();
+    if (paths.length > 0) {
+        // XSS-SAFE: paths escaped via escapeHtml()
+        elements.infoScanRoots.innerHTML = `<div class="path-chip-group">${paths.map(p => `<span class="path-chip" title="${escapeHtml(p)}">${escapeHtml(p)}</span>`).join('')}</div>`;
+    } else {
+        elements.infoScanRoots.textContent = data.scan.auto_detect_roots ? '全盘自动检测' : '未指定扫描目录';
+    }
+}
+
+let configRequest = 0;
+let saving = false;
+
+function updateEditorAvailability() {
+    const disabled = !state.configLoaded || saving;
+    if (elements.settingsRoots) elements.settingsRoots.disabled = disabled;
+    if (elements.btnSaveSettings) elements.btnSaveSettings.disabled = disabled;
+}
+
 export async function loadConfig() {
+    const request = ++configRequest;
+    state.configLoaded = false;
+    state.enableDelete = false;
+    updateEditorAvailability();
     try {
         const data = await apiRequest(`${state.apiBase}/api/v1/admin/config`);
-        state.folders = data.scan.roots || [];
-        state.videoExts = data.scan.video_extensions || [];
-        state.imageExts = data.scan.image_extensions || [];
-        state.textExts = data.scan.text_extensions || [];
-        state.allowedRoots = (data.system && data.system.allowed_roots) || [];
-        state.enableDelete = !!(data.system && data.system.enable_delete);
-        state.thumbMax = (data.thumbnail && data.thumbnail.max_size) || 300;
-
-        const paths = getFolderPaths();
-        if (paths.length > 0) {
-            // XSS-SAFE: paths escaped via escapeHtml()
-            elements.infoScanRoots.innerHTML = `<div class="path-chip-group">${paths.map(p => `<span class="path-chip" title="${escapeHtml(p)}">${escapeHtml(p)}</span>`).join('')}</div>`;
-        } else {
-            elements.infoScanRoots.textContent = '全盘自动检测';
-        }
-    } catch (e) {
-        console.error('loadConfig error:', e);
-        showToast('无法从后端获取系统配置: ' + e.message, 'error');
+        if (request !== configRequest) return false;
+        applyConfig(data);
+        updateEditorAvailability();
+        return true;
+    } catch {
+        if (request !== configRequest) return false;
+        state.configLoaded = false;
+        state.enableDelete = false;
+        elements.infoScanRoots.textContent = '配置不可用';
+        return false;
     }
 }
 
 // Render Settings View (Tab 4)
 export function renderSettings() {
+    renderThemeGrid();
+    updateEditorAvailability();
+    if (!state.configLoaded) {
+        elements.settingsRoots.value = '';
+        for (const el of [elements.settingsVideoExts, elements.settingsImageExts, elements.settingsTextExts,
+            elements.settingsAllowedRoots, elements.settingsEnableDelete, elements.settingsThumbMax]) {
+            el.textContent = '配置不可用';
+        }
+        elements.settingsEnableDelete.style.color = '';
+        elements.settingsEnableDelete.style.fontWeight = '';
+        return;
+    }
     elements.settingsRoots.value = getFolderPaths().join('\n');
     elements.settingsVideoExts.textContent = state.videoExts.join(', ') || '未配置';
     elements.settingsImageExts.textContent = state.imageExts.join(', ') || '未配置';
@@ -53,7 +90,6 @@ export function renderSettings() {
         elements.settingsEnableDelete.style.fontWeight = '';
     }
     elements.settingsThumbMax.textContent = `${state.thumbMax} px`;
-    renderThemeGrid();
 }
 
 function renderThemeGrid() {
@@ -90,30 +126,42 @@ export function setupSettingsListeners(elements) {
 
     // Scan Trigger
     elements.btnTriggerScan.addEventListener('click', async () => {
+        if (!state.configLoaded || elements.btnTriggerScan.disabled) return;
+        elements.btnTriggerScan.disabled = true;
         try {
             await apiRequest(`${state.apiBase}/api/v1/admin/scan/trigger`, { method: 'POST' });
-            showToast('🚀 已成功在后台触发全量媒体重扫描！', 'success');
+            showToast('已启动后台媒体扫描', 'success');
         } catch (e) {
             showToast(`扫描启动失败: ${e.message}`, 'error');
+        } finally {
+            elements.btnTriggerScan.disabled = !state.configLoaded;
         }
     });
 
     // Save Settings
     elements.btnSaveSettings.addEventListener('click', async () => {
+        if (!state.configLoaded || saving) return;
+        saving = true;
+        const request = ++configRequest;
+        updateEditorAvailability();
         const rootsText = elements.settingsRoots.value.trim();
         const roots = rootsText ? rootsText.split('\n').map(r => r.trim()).filter(r => r !== '') : [];
 
         try {
-            await apiRequest(`${state.apiBase}/api/v1/admin/config`, {
+            const data = await apiRequest(`${state.apiBase}/api/v1/admin/config`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ roots })
             });
-            showToast('💾 系统路径配置更新保存成功！', 'success');
-            await loadConfig();
+            if (request !== configRequest) return;
+            applyConfig(data);
             renderSettings();
+            showToast('已保存媒体库共享目录', 'success');
         } catch (e) {
             showToast(`配置保存失败: ${e.message}`, 'error');
+        } finally {
+            saving = false;
+            updateEditorAvailability();
         }
     });
 }

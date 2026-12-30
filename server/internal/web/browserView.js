@@ -9,7 +9,7 @@ import { elements } from './dom.js';
 import { formatSize, encodeRoutePath, escapeHtml, computeInitialRenderCount } from './utils.js';
 import { openMedia } from './lightbox.js';
 import { deleteMediaFile, deleteFolder } from './delete.js';
-import { refreshDecorations, decorateBrowserList, toggleFavorite, markStatus, openStatusMenu, applyListFilters, getDecorations } from './library.js';
+import { resetDecorations, refreshDecorations, decorateBrowserList, toggleFavorite, markStatus, openStatusMenu, applyListFilters, getDecorations } from './library.js';
 import { initScrollMemory, restoreScrollMemory, clearScrollMemory, recallScroll } from './scrollMemory.js';
 
 // Module-level variables for currently rendered items in browser list
@@ -76,39 +76,81 @@ function syncBrowserHash() {
     }
 }
 
-// Load Root directories in file browser
-export async function loadRoots() {
+// A navigation owns the request as well as its follow-up decorations. Sorting
+// and filtering are local redraws, so they should only cancel the chunk timer.
+let navigation = null;
+let showingResults = false;
+let showingSearch = false;
+
+export function cancelBrowserNavigation() {
+    navigation?.abort();
+    navigation = null;
     cancelChunkRendering();
-    state.currentPath = '';
-    state.pathHistory = [];
-    state.isSystemBrowse = false;
+    resetDecorations();
+    showingResults = false;
+    showingSearch = false;
+}
+
+async function requestListing(url, { loading, failure, retry, search = false }, display) {
+    cancelBrowserNavigation();
+    navigation = new AbortController();
+    const { signal } = navigation;
     shownFiles = [];
     shownFolders = [];
     state.currentFiles = [];
     state.currentFolders = [];
-    syncBrowserHash();
+    if (!search && elements.browserSearchInput) elements.browserSearchInput.value = '';
 
-    // Breadcrumbs
-    elements.browserBreadcrumbs.innerHTML = '<span class="crumb active">根目录</span>'; // XSS-SAFE: hardcoded literal
-
+    const note = document.createElement('div');
+    note.className = 'browser-status-note';
+    note.setAttribute('role', 'status');
+    note.textContent = loading;
+    elements.browserList.replaceChildren(note);
     try {
-        const folders = await apiRequest(`${state.apiBase}/api/v1/folders`);
-        if (Array.isArray(folders)) {
-            state.folders = folders;
-        }
-    } catch (e) {
-        console.error('loadRoots error:', e);
-        state.folders = [];
+        const data = await apiRequest(url, { signal });
+        // A response may already be queued when abort() fires.
+        if (signal.aborted) return;
+        showingSearch = search;
+        display(data, signal);
+    } catch {
+        if (signal.aborted) return;
+        showingResults = false;
+        note.className = 'browser-empty-grid';
+        note.textContent = failure;
+        const actions = document.createElement('p');
+        const button = document.createElement('button');
+        button.className = 'btn btn-primary';
+        button.type = 'button';
+        button.textContent = '重试';
+        button.addEventListener('click', retry);
+        actions.append(button);
+        note.append(actions);
+        elements.browserList.replaceChildren(note);
     }
+}
 
-    // Grid list
-    if (!state.folders || state.folders.length === 0) {
+// Root listings omit unmounted drives. Never write them to state.folders,
+// which belongs to the settings editor and must retain those paths.
+export function loadRoots() {
+    state.currentPath = '';
+    state.pathHistory = [];
+    state.isSystemBrowse = false;
+    syncBrowserHash();
+    elements.browserBreadcrumbs.innerHTML = '<span class="crumb active">根目录</span>'; // XSS-SAFE: hardcoded literal
+    return requestListing(`${state.apiBase}/api/v1/folders`, {
+        loading: '正在读取共享目录…', failure: '无法读取共享目录', retry: loadRoots,
+    }, renderRoots);
+}
+
+function renderRoots(folders) {
+    if (!Array.isArray(folders)) throw new Error('Invalid folder list');
+    if (folders.length === 0) {
         // XSS-SAFE: pure-literal template, no interpolation
         elements.browserList.innerHTML = `
             <div class="browser-empty-grid">
-                <h3>未配置扫描共享目录</h3>
-                <p>将在下方列出自动发现的 Windows 磁盘分区</p>
-                <button class="btn btn-primary btn-browse-drives" id="btn-browse-drives">浏览磁盘驱动器</button>
+                <h3>暂无可用的共享目录</h3>
+                <p>请检查共享目录设置和磁盘连接。</p>
+                <button class="btn btn-primary btn-browse-drives" id="btn-browse-drives">浏览系统允许的目录</button>
             </div>
         `;
         document.getElementById('btn-browse-drives')?.addEventListener('click', loadSystemDrives);
@@ -116,7 +158,7 @@ export async function loadRoots() {
     }
 
     // XSS-SAFE: map returns template whose dynamic fields (path, name) are wrapped in escapeHtml()
-    elements.browserList.innerHTML = state.folders.map(folder => {
+    elements.browserList.innerHTML = folders.map(folder => {
         const pathStr = typeof folder === 'string' ? folder : (folder.path || '');
         const nameStr = typeof folder === 'object' && folder.name ? folder.name : (pathStr.replace(/\\/g, '/').split('/').filter(Boolean).pop() || pathStr);
         const safePath = escapeHtml(pathStr.replace(/\\/g, '/'));
@@ -138,46 +180,57 @@ export async function loadRoots() {
     }).join('');
 }
 
-// Browse arbitrary absolute paths (System folders)
-export async function loadSystemDrives() {
-    cancelChunkRendering();
+// System browsing uses the separate system.allowed_roots list.
+export function loadSystemDrives() {
     state.isSystemBrowse = true;
     state.currentPath = '/system';
-    shownFiles = [];
-    shownFolders = [];
-    state.currentFiles = [];
-    state.currentFolders = [];
     syncBrowserHash();
+    elements.browserBreadcrumbs.innerHTML = '<span class="crumb" data-action="load-roots">根目录</span><span class="crumb active">系统目录</span>'; // XSS-SAFE: hardcoded literal
+    return requestListing(`${state.apiBase}/api/v1/system/drives`, {
+        loading: '正在读取系统目录…', failure: '无法读取系统目录', retry: loadSystemDrives,
+    }, renderDrives);
+}
 
-    elements.browserBreadcrumbs.innerHTML = '<span class="crumb" data-action="load-roots">根目录</span><span class="crumb active">磁盘盘符</span>'; // XSS-SAFE: hardcoded literal
-
-    try {
-        const drives = await apiRequest(`${state.apiBase}/api/v1/system/drives`);
-        if (drives && drives.length > 0) {
-            // XSS-SAFE: map returns template whose dynamic field (drive) is wrapped in escapeHtml()
-            elements.browserList.innerHTML = drives.map(drive => {
-                const safePath = escapeHtml(drive.replace(/\\/g, '/'));
-                return `
-                    <div class="media-card" data-action="browse" data-path="${safePath}"
-                         role="button" tabindex="0" aria-label="打开磁盘 ${escapeHtml(drive)}">
-                        <div class="card-preview">
-                            <span class="card-preview-icon">${ICONS.drive()}</span>
-                        </div>
-                        <div class="card-details">
-                            <div class="card-title">${escapeHtml(drive)}</div>
-                            <div class="card-meta">
-                                <span>本地磁盘</span>
-                            </div>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        } else {
-            elements.browserList.innerHTML = '<div class="browser-status-note">无法获取本地磁盘，可能未在 config.yaml 启用 system.allowed_roots</div>'; // XSS-SAFE: hardcoded literal
-        }
-    } catch (e) {
-        showToast('获取系统磁盘盘符失败: ' + e.message, 'error');
+function renderDrives(drives) {
+    if (!Array.isArray(drives)) throw new Error('Invalid drive list');
+    if (!drives.length) {
+        elements.browserList.innerHTML = '<div class="browser-status-note">未配置允许浏览的系统目录</div>'; // XSS-SAFE: hardcoded literal
+        return;
     }
+    // XSS-SAFE: map returns template whose dynamic field (drive) is wrapped in escapeHtml()
+    elements.browserList.innerHTML = drives.map(drive => {
+        const safePath = escapeHtml(drive.replace(/\\/g, '/'));
+        return `
+            <div class="media-card" data-action="browse" data-path="${safePath}"
+                 role="button" tabindex="0" aria-label="打开系统目录 ${escapeHtml(drive)}">
+                <div class="card-preview">
+                    <span class="card-preview-icon">${ICONS.drive()}</span>
+                </div>
+                <div class="card-details">
+                    <div class="card-title">${escapeHtml(drive)}</div>
+                    <div class="card-meta">
+                        <span>系统目录</span>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function redrawResults() {
+    // The sort/filter controls are also visible over the roots, pending
+    // and error views. Keep those in place until there is data to filter.
+    if (showingResults) renderBrowserList();
+}
+
+function showResults(data, signal) {
+    if (!Array.isArray(data?.folders) || !Array.isArray(data?.files)) throw new Error('Invalid listing');
+    state.currentFolders = data.folders;
+    state.currentFiles = data.files;
+    showingResults = true;
+    renderBrowserList();
+    // Fetch once per navigation, even if a filter initially hides every card.
+    refreshDecorations(redrawResults, signal);
 }
 
 // Browse specific path
@@ -185,8 +238,9 @@ export async function loadSystemDrives() {
 // the list after mutations (delete/add) instead of serving a stale cached
 // response. Required because server-side JSON list endpoints are served with
 // Cache-Control: max-age=N for bandwidth savings.
-export async function browsePath(path, bypassCache = false) {
-    cancelChunkRendering();
+export function browsePath(path, bypassCache = false) {
+    if (!path) return loadRoots();
+    if (state.isSystemBrowse && path === '/system') return loadSystemDrives();
     state.currentPath = path;
     syncBrowserHash();
 
@@ -198,20 +252,10 @@ export async function browsePath(path, bypassCache = false) {
         url += `${url.includes('?') ? '&' : '?'}_t=${Date.now()}`;
     }
 
-    elements.browserList.innerHTML = '<div class="browser-status-note">正在读取目录结构...</div>'; // XSS-SAFE: hardcoded literal
-
-    try {
-        const data = await apiRequest(url);
-
-        state.currentFolders = data.folders || [];
-        state.currentFiles = data.files || [];
-
-        renderBrowserList();
-        renderBreadcrumbs(path);
-    } catch (e) {
-        showToast(`浏览失败: ${e.message}`, 'error');
-        loadRoots();
-    }
+    renderBreadcrumbs(path);
+    return requestListing(url, {
+        loading: '正在读取目录…', failure: '无法读取当前目录', retry: () => browsePath(path, true),
+    }, showResults);
 }
 
 // Delegated click dispatcher for the browser grid
@@ -229,9 +273,9 @@ function onBrowserListClick(e) {
     } else if (action === 'fav-toggle') {
         toggleFavorite(actionEl.dataset.path, actionEl.dataset.isDir === '1',
             actionEl.dataset.title || '', actionEl.dataset.mediaType || '',
-            () => renderBrowserList());
+            redrawResults);
     } else if (action === 'status-menu') {
-        openStatusMenu(actionEl, actionEl.dataset.path, () => renderBrowserList());
+        openStatusMenu(actionEl, actionEl.dataset.path, redrawResults);
     } else if (action === 'open') {
         if (targetFile) {
             const rawExt = (targetFile.extension || (targetFile.path ? targetFile.path.slice(targetFile.path.lastIndexOf('.')) : '')).toLowerCase();
@@ -458,7 +502,7 @@ export function renderBrowserList() {
     if (shownFolders.length === 0 && shownFiles.length === 0) {
         const msg = (state.favoritesOnly || state.statusFilter != null)
             ? '当前筛选下无匹配内容'
-            : '当前目录为空（无媒体文件）';
+            : showingSearch ? '没有匹配的搜索结果' : '当前目录为空（无媒体文件）';
         elements.browserList.innerHTML = `<div class="browser-empty-grid">${msg}</div>`; // XSS-SAFE: hardcoded literal
         return;
     }
@@ -487,7 +531,6 @@ export function renderBrowserList() {
     elements.browserList.innerHTML = cards.slice(0, initialCount).map(c => c.html).join('');
     decorateBrowserList(elements.browserList);
     restoreScrollMemory(document.querySelector('.view-container'), state.currentPath);
-    refreshDecorations(() => renderBrowserList());
 
     if (initialCount < cards.length) {
         scheduleChunkAppend(cards, initialCount, generation);
@@ -508,18 +551,15 @@ function onBreadcrumbsClick(e) {
 
 // Render Breadcrumbs
 function renderBreadcrumbs(path) {
-    const isWin = path.includes(':');
-    const segments = path.split(/[/\\]+/).filter(Boolean);
+    // Slice the original path so an absolute POSIX path keeps its leading
+    // slash, and Windows drive roots get exactly one trailing separator.
+    const segments = [...path.matchAll(/[^/\\]+/g)];
+    let html = '<span class="crumb" data-action="load-roots">根目录</span>';
 
-    let html = `<span class="crumb" data-action="load-roots">根目录</span>`;
-
-    let currentAccumulated = '';
-    segments.forEach((seg, index) => {
-        if (index === 0 && isWin) {
-            currentAccumulated = seg + '/';
-        } else {
-            currentAccumulated += (index === 0 ? '' : '/') + seg;
-        }
+    segments.forEach((match, index) => {
+        const seg = match[0];
+        let currentAccumulated = path.slice(0, match.index + seg.length);
+        if (/^[a-z]:$/i.test(currentAccumulated)) currentAccumulated += '/';
 
         const isLast = index === segments.length - 1;
         if (isLast) {
@@ -533,36 +573,23 @@ function renderBreadcrumbs(path) {
 }
 
 // Filter current files recursively in Browser
-async function triggerBrowserSearch() {
+function triggerBrowserSearch() {
+    if (!state.configLoaded) return;
     const query = elements.browserSearchInput.value.trim();
-    if (!query) {
-        if (state.currentPath) browsePath(state.currentPath);
-        else loadRoots();
-        return;
-    }
+    if (!query) return browsePath(state.currentPath);
 
-    cancelChunkRendering();
-    elements.browserList.innerHTML = '<div class="browser-status-note">全局模糊匹配检索中...</div>'; // XSS-SAFE: hardcoded literal
-
-    try {
-        const url = `${state.apiBase}/api/v1/search?q=${encodeURIComponent(query)}&path=${encodeURIComponent(state.currentPath)}`;
-        const data = await apiRequest(url);
-
-        state.currentFolders = data.folders || [];
-        state.currentFiles = data.files || [];
-        renderBrowserList();
-
-        // XSS-SAFE: dynamic fields (state.currentPath, query) wrapped in escapeHtml()
-        elements.browserBreadcrumbs.innerHTML = `
-            <span class="crumb" data-action="crumb" data-path="${escapeHtml(state.currentPath)}">返回上级目录</span>
-            <span class="crumb active">关于 "${escapeHtml(query)}" 的结果</span>
-        `;
-    } catch (e) {
-        showToast(`搜索失败: ${e.message}`, 'error');
-    }
+    const path = state.currentPath;
+    const url = `${state.apiBase}/api/v1/search?q=${encodeURIComponent(query)}&path=${encodeURIComponent(path)}`;
+    // XSS-SAFE: dynamic fields (path, query) wrapped in escapeHtml()
+    elements.browserBreadcrumbs.innerHTML = `
+        <span class="crumb" data-action="crumb" data-path="${escapeHtml(path)}">返回目录</span>
+        <span class="crumb active">“${escapeHtml(query)}” 的搜索结果</span>
+    `;
+    return requestListing(url, {
+        loading: '正在搜索…', failure: '搜索失败', retry: triggerBrowserSearch, search: true,
+    }, showResults);
 }
 
-// Set up browser-view event listeners
 export function setupBrowserListeners(elements) {
     initScrollMemory(document.querySelector('.view-container'));
 
@@ -581,7 +608,7 @@ export function setupBrowserListeners(elements) {
                     c.dataset.active = String(state.statusFilter === (c.dataset.status || null)));
             }
             clearScrollMemory(state.currentPath);
-            renderBrowserList();
+            redrawResults();
         });
     }
 
@@ -592,7 +619,7 @@ export function setupBrowserListeners(elements) {
             state.sortField = e.target.value;
             localStorage.setItem('lmh_browser_sort_field', state.sortField);
             clearScrollMemory(state.currentPath);
-            renderBrowserList();
+            redrawResults();
         });
     }
 
@@ -605,7 +632,7 @@ export function setupBrowserListeners(elements) {
             elements.sortOrderIcon.textContent = state.sortOrder === 'desc' ? '↓' : '↑';
             elements.btnBrowserSortOrder.setAttribute('title', state.sortOrder === 'desc' ? '降序' : '升序');
             clearScrollMemory(state.currentPath);
-            renderBrowserList();
+            redrawResults();
         });
     }
 
