@@ -9,6 +9,7 @@ package netutil
 
 import (
 	"net"
+	"strconv"
 	"strings"
 )
 
@@ -16,15 +17,15 @@ import (
 // virtual machine / container / tunnel adapter. Matches are skipped by
 // GetAllLocalIPs so discovery targets the physical LAN only.
 var virtualAdapterPrefixes = []string{
-	"vmnet",     // VMware
-	"vboxnet",   // VirtualBox host-only
-	"vethernet", // Hyper-V / WSL
-	"docker",    // Docker bridge
+	"vmnet",      // VMware
+	"vboxnet",    // VirtualBox host-only
+	"vethernet",  // Hyper-V / WSL
+	"docker",     // Docker bridge
 	"virtualbox", // alt VirtualBox naming
-	"tap-",      // OpenVPN / TAP
-	"tun-",      // tunnel adapters
-	"isatap",    // ISATAP tunneling
-	"teredo",    // Teredo tunneling
+	"tap-",       // OpenVPN / TAP
+	"tun-",       // tunnel adapters
+	"isatap",     // ISATAP tunneling
+	"teredo",     // Teredo tunneling
 }
 
 // IsVirtualAdapter reports whether the interface name marks a VM / container
@@ -55,7 +56,7 @@ func GetAllLocalIPs() []string {
 		return []string{"127.0.0.1"}
 	}
 	for _, ifc := range ifaces {
-		if IsVirtualAdapter(ifc.Name) {
+		if ifc.Flags&net.FlagUp == 0 || IsVirtualAdapter(ifc.Name) {
 			continue
 		}
 		addrs, err := ifc.Addrs()
@@ -101,4 +102,28 @@ func GetLocalIP() string {
 		return "127.0.0.1"
 	}
 	return ips[0]
+}
+
+// AdvertisedHost respects an explicit bind address. Only wildcard listeners
+// can be reached through an automatically selected LAN interface.
+func AdvertisedHost(host string) string {
+	host = unbracketHost(host)
+	if host == "" || net.ParseIP(host).IsUnspecified() {
+		return GetLocalIP()
+	}
+	return host
+}
+
+// ServerAddr accepts either bare or already bracketed IPv6 addresses.
+func ServerAddr(host string, port int) string {
+	return net.JoinHostPort(unbracketHost(host), strconv.Itoa(port))
+}
+
+func unbracketHost(host string) string {
+	// Keep malformed hosts invalid instead of turning e.g. "[]" into a
+	// wildcard listener.
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") && strings.Contains(host, ":") {
+		return host[1 : len(host)-1]
+	}
+	return host
 }

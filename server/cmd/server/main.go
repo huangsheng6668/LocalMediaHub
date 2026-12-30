@@ -3,13 +3,12 @@ package main
 import (
 	"flag"
 	"log/slog"
-	"os"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/localmediahub/server/internal/config"
-	"github.com/localmediahub/server/internal/gui"
 	localmdns "github.com/localmediahub/server/internal/mdns"
 	"github.com/localmediahub/server/internal/server"
 )
@@ -31,7 +30,8 @@ func main() {
 
 	cfg, err := config.Load("config.yaml")
 	if err != nil {
-		slog.Error("Failed to load config", "error", err); os.Exit(1)
+		slog.Error("Failed to load config", "error", err)
+		os.Exit(1)
 	}
 
 	// Round 32 S3: --debug-pprof flag overrides config.debug.pprof. The flag
@@ -44,7 +44,8 @@ func main() {
 
 	// Phase 3: validate config after Load, incorporating CLI override flags.
 	if err := cfg.Validate(autoDetectRoots); err != nil {
-		slog.Error("Invalid config", "error", err); os.Exit(1)
+		slog.Error("Invalid config", "error", err)
+		os.Exit(1)
 	}
 
 	// Phase 3: log security warnings BEFORE any side effects (mDNS, server).
@@ -71,22 +72,15 @@ func main() {
 	if headless {
 		runHeadless(cfg)
 	} else {
-		if !isSystraySupported() {
-			slog.Warn("System tray is not supported in this build (requires Windows with CGO enabled). Automatically falling back to headless mode.")
-			runHeadless(cfg)
-		} else if !isInteractiveSession() {
-			slog.Warn("Non-interactive window station or headless environment detected. Automatically falling back to headless mode.")
-			runHeadless(cfg)
-		} else {
-			gui.Run(cfg)
-		}
+		runDesktop(cfg)
 	}
 }
 
 func runHeadless(cfg *config.Config) {
 	s, err := server.New(cfg)
 	if err != nil {
-		slog.Error("Failed to create server", "error", err); os.Exit(1)
+		slog.Error("Failed to create server", "error", err)
+		os.Exit(1)
 	}
 
 	// Graceful shutdown on Ctrl+C / SIGTERM: Server.Stop drains in-flight
@@ -109,6 +103,7 @@ func runHeadless(cfg *config.Config) {
 	slog.Info("LocalMediaHub Server Initialized", "ip", s.IP)
 	slog.Info("Starting LocalMediaHub (headless)", "host", cfg.Server.Host, "port", cfg.Server.Port)
 	if err := s.Start(); err != nil && err != http.ErrServerClosed {
-		slog.Error("Server error", "error", err); os.Exit(1)
+		slog.Error("Server error", "error", err)
+		os.Exit(1)
 	}
 }

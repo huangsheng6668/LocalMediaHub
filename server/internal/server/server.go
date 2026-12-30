@@ -64,10 +64,7 @@ func New(cfg *config.Config) (*Server, error) {
 	// an attacker reuse BookSigner HMAC signatures bound to a victim's IP.
 	e.IPExtractor = echo.ExtractIPDirect()
 
-	ip, err := getLocalIP()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get local IP: %w", err)
-	}
+	ip := netutil.AdvertisedHost(cfg.Server.Host)
 
 	// P1 cold-start fix (spec 2026-09-03-scan-snapshot-persistence): scan
 	// results persist to .data/scan_snapshot.json and hydrate back at boot,
@@ -184,7 +181,7 @@ func New(cfg *config.Config) (*Server, error) {
 	s.registerRoutes(h)
 
 	s.httpServer = &http.Server{
-		Addr:              fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port),
+		Addr:              netutil.ServerAddr(cfg.Server.Host, cfg.Server.Port),
 		Handler:           s.Echo,
 		ReadHeaderTimeout: 10 * time.Second, // mitigate Slowloris slow-header attacks
 		ReadTimeout:       30 * time.Second, // covers small request bodies (e.g. config JSON)
@@ -564,10 +561,6 @@ func (s *Server) Stop() error {
 	// completed sessions stay on disk as cache for the next process.
 	s.Streaming.CloseHLS()
 	return nil
-}
-
-func getLocalIP() (string, error) {
-	return netutil.GetLocalIP(), nil
 }
 
 // getAllLocalIPs delegates to the shared netutil implementation so the CORS

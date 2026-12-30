@@ -1,7 +1,8 @@
+//go:build windows
+
 package gui
 
 import (
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -18,16 +19,17 @@ import (
 func Run(cfg *config.Config) {
 	s, err := server.New(cfg)
 	if err != nil {
-		slog.Error("Failed to create server", "error", err); os.Exit(1)
+		slog.Error("Failed to create server", "error", err)
+		os.Exit(1)
 	}
 
-	ip := netutil.GetLocalIP()
-	srvURL := fmt.Sprintf("http://%s:%d", ip, cfg.Server.Port)
+	srvURL := "http://" + netutil.ServerAddr(s.IP, cfg.Server.Port)
 
 	go func() {
 		slog.Info("LocalMediaHub running", "url", srvURL)
 		if err := s.Start(); err != nil && err != http.ErrServerClosed {
-			slog.Error("Server error", "error", err); os.Exit(1)
+			slog.Error("Server error", "error", err)
+			os.Exit(1)
 		}
 	}()
 

@@ -19,11 +19,15 @@ func NewService() (*Service, error) {
 }
 
 func (s *Service) Start(host string, port int) error {
-	ip := netutil.GetLocalIP()
-
-	parsedIP := net.ParseIP(ip)
-	if parsedIP == nil {
-		return fmt.Errorf("mDNS: invalid IP: %s", ip)
+	host = netutil.AdvertisedHost(host)
+	addr, err := net.ResolveTCPAddr("tcp", netutil.ServerAddr(host, port))
+	if err != nil {
+		return fmt.Errorf("mDNS: resolving server address: %w", err)
+	}
+	if addr.IP.IsLoopback() {
+		// A loopback record would direct Android back to the phone itself.
+		slog.Info("mDNS disabled for local-only address", "host", host)
+		return nil
 	}
 
 	service, err := mdns.NewMDNSService(
@@ -32,7 +36,7 @@ func (s *Service) Start(host string, port int) error {
 		"",                    // domain
 		"",                    // host (auto-detected)
 		port,                  // port
-		[]net.IP{parsedIP},    // IPs to advertise
+		[]net.IP{addr.IP},     // IPs to advertise
 		[]string{"path=/"},    // TXT records
 	)
 	if err != nil {
@@ -45,6 +49,6 @@ func (s *Service) Start(host string, port int) error {
 	}
 
 	s.server = server
-	slog.Info("mDNS advertising", "service", "_localmediahub._tcp.local.", "ip", ip, "port", port)
+	slog.Info("mDNS advertising", "service", "_localmediahub._tcp.local.", "ip", addr.IP, "port", port)
 	return nil
 }

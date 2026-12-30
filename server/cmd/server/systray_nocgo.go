@@ -2,6 +2,13 @@
 
 package main
 
-func isSystraySupported() bool {
-	return false
+import (
+	"log/slog"
+
+	"github.com/localmediahub/server/internal/config"
+)
+
+func runDesktop(cfg *config.Config) {
+	slog.Warn("System tray requires Windows with CGO enabled, falling back to headless mode")
+	runHeadless(cfg)
 }

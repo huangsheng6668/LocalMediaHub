@@ -1,11 +1,20 @@
+//go:build windows
+
 package systray
 
 import (
-	"fmt"
+	"context"
+	"log/slog"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/getlantern/systray"
+	"golang.org/x/sys/windows"
+
+	"github.com/localmediahub/server/internal/web"
 )
 
 type Tray struct {
@@ -14,49 +23,73 @@ type Tray struct {
 }
 
 func New(srvURL string, onQuit func()) *Tray {
-	return &Tray{
-		srvURL: srvURL,
-		onQuit: onQuit,
-	}
+	return &Tray{srvURL: srvURL, onQuit: onQuit}
 }
 
-// Run starts the system tray icon. This blocks until systray.Quit() is called.
+// Run blocks until the user quits the tray.
 func (t *Tray) Run() {
-	systray.Run(t.onReady, t.onExit)
+	systray.Run(t.onReady, t.onQuit)
 }
 
 func (t *Tray) onReady() {
-	systray.SetIcon(trayIconBytes)
-	systray.SetTitle("LMH")
-	systray.SetTooltip("LocalMediaHub - Running")
-
-	mStatus := systray.AddMenuItem("Status: Running", "Server status")
-	mStatus.Disable()
-
+	systray.SetIcon(windowsIcon(web.FaviconPNG))
+	status := systray.AddMenuItem("LocalMediaHub · 运行中", "")
+	status.Disable()
+	address := systray.AddMenuItem(t.srvURL, "服务地址")
+	address.Disable()
 	systray.AddSeparator()
-
-	mCopy := systray.AddMenuItem(fmt.Sprintf("Copy URL: %s", t.srvURL), "Copy server URL to clipboard")
-
+	open := systray.AddMenuItem("打开管理页", "使用默认浏览器打开 LocalMediaHub")
+	copyURL := systray.AddMenuItem("复制服务地址", "复制地址到剪贴板")
 	systray.AddSeparator()
+	quit := systray.AddMenuItem("退出服务", "停止 LocalMediaHub")
 
-	mQuit := systray.AddMenuItem("Quit", "Quit LocalMediaHub")
-
+	update := func(message string) {
+		status.SetTitle("LocalMediaHub · " + message)
+		systray.SetTooltip("LocalMediaHub · " + message + "\n" + t.srvURL)
+	}
+	update("运行中")
 	go func() {
 		for {
 			select {
-			case <-mCopy.ClickedCh:
-				// 通过 stdin 喂给 clip.exe，避免把 URL 拼进 cmd /c 字符串（CWE-78）
-				clipCmd := exec.Command("clip")
-				clipCmd.Stdin = strings.NewReader(t.srvURL)
-				clipCmd.Start()
-			case <-mQuit.ClickedCh:
-				if t.onQuit != nil {
-					t.onQuit()
+			case <-open.ClickedCh:
+				if err := openManagementPage(t.srvURL); err != nil {
+					slog.Warn("Failed to open management page", "error", err)
+					update("打开失败，请复制地址")
+				} else {
+					update("运行中")
 				}
+			case <-copyURL.ClickedCh:
+				if err := copyAddress(t.srvURL); err != nil {
+					slog.Warn("Failed to copy server address", "error", err)
+					update("复制失败，请重试")
+				} else {
+					update("地址已复制")
+				}
+			case <-quit.ClickedCh:
 				systray.Quit()
+				return
 			}
 		}
 	}()
 }
 
-func (t *Tray) onExit() {}
+func openManagementPage(address string) error {
+	url, err := windows.UTF16PtrFromString(address)
+	if err != nil {
+		return err
+	}
+	return windows.ShellExecute(0, nil, url, nil, nil, windows.SW_SHOWNORMAL)
+}
+
+func copyAddress(address string) error {
+	systemDir, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(systemDir, "clip.exe"))
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd.Stdin = strings.NewReader(address)
+	return cmd.Run()
+}
