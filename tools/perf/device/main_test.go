@@ -197,19 +197,30 @@ func TestFailedInstallCleansOnlySuccessfulInstalls(t *testing.T) {
 	adb := filepath.Join(dir, "adb")
 	log := filepath.Join(dir, "calls")
 	t.Setenv("CALL_LOG", log)
-	script := "#!/bin/sh\necho \"$*\" >> \"$CALL_LOG\"\ncase $1 in\n install) case $* in *after.apk*) exit 2;; esac; echo Success;;\n uninstall) echo Success;;\nesac\n"
+	script := `#!/bin/sh
+echo "$*" >> "$CALL_LOG"
+case "$*" in
+ "shell am get-current-user") echo 10;;
+ "shell getprop ro.build.version.sdk") echo 36;;
+ "shell pm list packages -u --user 10 com.juziss.localmediahub.measure.") exit 0;;
+ "install -t -R --user 10 before.apk") printf 'Performing Streamed Install\r\nSuccess\r\n';;
+ "install -t -R --user 10 after.apk") echo 'Failure [INSTALL_FAILED_ALREADY_EXISTS]' >&2; exit 2;;
+ uninstall*|reverse*) echo Success;;
+ *) exit 3;;
+esac
+`
 	if err := os.WriteFile(adb, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if run(context.Background(), device{adb: adb}, 1) == nil {
-		t.Fatal("second install failure ignored")
+	if err := run(context.Background(), device{adb: adb}, 1, false); err == nil || !strings.Contains(err.Error(), "INSTALL_FAILED_ALREADY_EXISTS") {
+		t.Fatalf("second install failure lost: %v", err)
 	}
 	b, err := os.ReadFile(log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	calls := string(b)
-	if !strings.Contains(calls, "uninstall "+prefix+"before") || strings.Contains(calls, "uninstall "+prefix+"after") || !strings.Contains(calls, "reverse --remove "+port) {
+	if !strings.Contains(calls, "uninstall --user 10 "+prefix+"before") || strings.Count(calls, "uninstall ") != 1 || strings.Count(calls, "\ninstall ") != 2 || !strings.Contains(calls, "reverse --remove "+port) {
 		t.Fatal(calls)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -230,8 +241,8 @@ func TestFirstRunAndCancellation(t *testing.T) {
 	script := `#!/bin/sh
 cd "$MOCK_DATA" || exit 1
 case "$2" in
- run-as) shift 3; exec sh -c "$*";;
- am) echo "$3" >> lifecycle;;
+ run-as) [ "$4 $5" = "--user 10" ] || exit 3; shift 5; exec sh -c "$*";;
+ am) [ "$4 $5" = "--user 10" ] || exit 3; echo "$3" >> lifecycle;;
 esac
 `
 	if err := os.WriteFile(adb, []byte(script), 0700); err != nil {
@@ -249,7 +260,7 @@ esac
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()
-	s, err := measure(ctx, device{adb: adb}, &link{}, "before", 1)
+	s, err := measure(ctx, testDevice{device: device{adb: adb}, user: "10", sdk: 36}, &link{}, "before", 1)
 	if !errors.Is(err, context.Canceled) || s.Error == "" {
 		t.Fatalf("interruption missing: %+v, %v", s, err)
 	}

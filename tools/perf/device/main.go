@@ -34,14 +34,43 @@ type device struct{ adb, serial string }
 func (d device) call(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+	shell := args[0] == "shell"
 	if d.serial != "" {
 		args = append([]string{"-s", d.serial}, args...)
 	}
-	out, err := exec.CommandContext(ctx, d.adb, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, d.adb, args...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("adb %s failed (%w): %s", args[len(args)-1], err, out)
+		return "", fmt.Errorf("adb %s failed (%w): %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)+"\n"+stderr.String()))
+	}
+	if !shell {
+		return strings.TrimSpace(string(out) + "\n" + stderr.String()), nil
+	}
+	// Keep adb warnings out of shell data (package names, JSON, etc.).
+	// Some Android commands print errors to stderr and still return zero.
+	for _, line := range strings.Split(stderr.String(), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "adb: warning:") || strings.HasPrefix(line, "Warning:") || strings.HasPrefix(line, "* daemon ") {
+			fmt.Fprintln(os.Stderr, line)
+			continue
+		}
+		return "", fmt.Errorf("adb %s: %s", strings.Join(args, " "), line)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+func confirmedSuccess(out string) bool {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) == "Success" {
+			return true
+		}
+	}
+	return false
 }
 
 func connect(serial string) (device, error) {
@@ -820,7 +849,7 @@ func wait(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func measure(ctx context.Context, d device, l *link, version string, round int) (s sample, err error) {
+func measure(ctx context.Context, d testDevice, l *link, version string, round int) (s sample, err error) {
 	pkg := prefix + version
 	s = sample{Comparison: comparisonID, Version: version, Round: round}
 	l.reset()
@@ -839,7 +868,7 @@ func measure(ctx context.Context, d device, l *link, version string, round int) 
 	read := func() (string, error) {
 		// adb shell joins arguments into one command. Quote this fixed
 		// script for the device shell; the first run has no files directory yet.
-		return d.call("shell", "run-as", pkg, "sh", "-c", "'if [ -f files/frames.json ]; then cat files/frames.json; fi'")
+		return d.call("shell", "run-as", pkg, "--user", d.user, "sh", "-c", "'if [ -f files/frames.json ]; then cat files/frames.json; fi'")
 	}
 	previous, readErr := read()
 	if readErr != nil {
@@ -850,14 +879,14 @@ func measure(ctx context.Context, d device, l *link, version string, round int) 
 	}
 	fmt.Printf("Round %d, %s. Leave the phone unlocked for 30 seconds.\n", round, version)
 	started := time.Now()
-	msg, err := d.call("shell", "am", "start", "-W", "-n", pkg+component)
+	msg, err := d.call("shell", "am", "start", "--user", d.user, "-W", "-n", pkg+component)
 	if err != nil {
 		return s, err
 	}
 	if strings.Contains(msg, "Error") {
 		return s, errors.New(msg)
 	}
-	defer d.call("shell", "am", "force-stop", pkg)
+	defer d.call("shell", "am", "force-stop", "--user", d.user, pkg)
 	if err = wait(ctx, time.Until(started.Add(29*time.Second))); err != nil {
 		return s, err
 	}
@@ -877,11 +906,14 @@ func measure(ctx context.Context, d device, l *link, version string, round int) 
 	return s, errors.New("no new frame data (check screen lock, player start and run-as permission)")
 }
 
-func run(ctx context.Context, d device, rounds int) error {
-	for _, ver := range []string{"before", "after"} {
-		if packages, err := d.call("shell", "pm", "list", "packages", prefix+ver); err != nil || packages != "" {
-			return fmt.Errorf("cannot confirm %s is unused - refusing to overwrite", prefix+ver)
-		}
+func run(ctx context.Context, connected device, rounds int, checkOnly bool) error {
+	d, err := connected.preflight()
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Package check OK (Android user %s, API %d). Both test package names are available.\n", d.user, d.sdk)
+	if checkOnly || ctx.Err() != nil {
+		return ctx.Err()
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -905,15 +937,15 @@ func run(ctx context.Context, d device, rounds int) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		msg, err := d.call("install", "-t", ver+".apk")
+		msg, err := d.call(d.installArgs(ver + ".apk")...)
 		if err != nil {
 			return err
 		}
-		if !strings.Contains(msg, "Success") {
-			return errors.New(msg)
+		if !confirmedSuccess(msg) {
+			return fmt.Errorf("installation of %s.apk not confirmed: %q", ver, msg)
 		}
 		defer func(pkg string) {
-			if output, err := d.call("uninstall", pkg); err != nil || !strings.Contains(output, "Success") {
+			if output, err := d.call("uninstall", "--user", d.user, pkg); err != nil || !confirmedSuccess(output) {
 				fmt.Println("Could not remove temporary test app", pkg)
 			}
 		}(prefix + ver)
@@ -967,8 +999,9 @@ func main() {
 	serial := flag.String("serial", os.Getenv("ANDROID_SERIAL"), "authorized ADB device")
 	rounds := flag.Int("rounds", 3, "alternating pairs")
 	input := flag.String("analyze", "", "recalculate an existing results JSON without ADB")
+	checkOnly := flag.Bool("check", false, "only check the device and test package names, without installing or forwarding")
 	flag.Parse()
-	if flag.NArg() != 0 {
+	if flag.NArg() != 0 || (*checkOnly && *input != "") {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -983,17 +1016,19 @@ func main() {
 		fmt.Fprintln(os.Stderr, "rounds must be between 1 and 20")
 		os.Exit(1)
 	}
-	for _, name := range []string{"movie.mp4", "before.apk", "after.apk"} {
-		if fi, err := os.Lstat(name); err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
-			fmt.Fprintln(os.Stderr, "Expected a non-empty regular file:", name)
-			os.Exit(1)
+	if !*checkOnly {
+		for _, name := range []string{"movie.mp4", "before.apk", "after.apk"} {
+			if fi, err := os.Lstat(name); err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
+				fmt.Fprintln(os.Stderr, "Expected a non-empty regular file:", name)
+				os.Exit(1)
+			}
 		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	d, err := connect(*serial)
 	if err == nil {
-		err = run(ctx, d, *rounds)
+		err = run(ctx, d, *rounds, *checkOnly)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

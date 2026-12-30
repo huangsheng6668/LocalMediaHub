@@ -49,7 +49,11 @@
 
 仅绑定电脑回环地址，手机 tcp:19765 转发到电脑随机端口。不上传数据，不要求 root、开放公网端口或修改系统设置。只在测试窗口内分发手势。测试包名是 `com.juziss.localmediahub.measure.before` 和 `com.juziss.localmediahub.measure.after`。预检遇到同名包或已被占用的转发会停止。工具通过 run-as 读取测试包私有记录，正常退出或 Ctrl+C 时尝试卸载本次安装的测试包，移除本次转发。正式应用及其数据保持不变。
 
-若手机不允许 USB 安装、adb reverse 或 run-as，工具会报错。断线或强行关闭终端可能留下临时包。确认属于本次测试后，可在手机设置里只移除 LMH Test before / after，并用 `adb reverse --list` 确认转发。SHA256SUMS 可核对整包内容。
+旧版提示 `cannot confirm ... is unused` 时，先用新版执行 `.\run.cmd -serial 设备序列号 -check`（macOS 或 Linux 使用 `bash run.sh -serial 设备序列号 -check`）。只读检查会查询当前 Android 用户、系统 API 级别和测试包名，不安装、不卸载、不开转发。正常运行也会自动执行相同检查。测试过程中请保持当前 Android 用户不变。
+
+- `Package check OK` 表示两个测试包名均未查到，可以将 `-check` 换成 `-rounds 6` 运行六对测试。安装时仍会防止覆盖。只读检查不能验证 USB 安装、adb reverse 或 run-as 权限。
+- `already present or retained` 会列出同名包。断线或关闭终端可能留下测试包。仅在确认属于之前的测试时，才在手机设置里移除对应的 LMH Test before 或 LMH Test after。请保留正式版 LocalMediaHub。找不到对应应用时请保留现场，不要强制覆盖。
+- 如果看到 `SecurityException`、`permission` 或其他查询错误，请保留完整错误信息。此时无法确认是否有残留，工具会停止。转发冲突可用 `adb -s 设备序列号 reverse --list` 查看。SHA256SUMS 可核对整包内容。
 
 ## 从仓库重建
 
