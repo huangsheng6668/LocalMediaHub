@@ -80,3 +80,40 @@ test('dispose unsubscribes from bus (no highlight update after dispose)', () => 
         teardownJsdom();
     }
 });
+
+test('TOC search keeps original indexes, handles IME, empty results and locating the current chapter', () => {
+    setupJsdom();
+    resetState();
+    state.currentIdx = 1;
+    state.book = { chapters: [{ title: 'Alpha' }, { title: 'Beta' }, { title: '山水' }] };
+    const drawer = setupDrawer();
+    const visits = [];
+    const toc = renderToc({ drawerEl: drawer, onNavigate: index => visits.push(index) });
+    const input = drawer.querySelector('input');
+    const search = q => { input.value = q; input.dispatchEvent(new window.Event('input')); };
+    const enter = () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    try {
+        toc.openDrawer();
+        search('BETA');
+        assert.equal(drawer.querySelector('.toc-list').childElementCount, 1);
+        search('999');
+        enter();
+        assert.match(drawer.textContent, /没有匹配/);
+        drawer.querySelector('.toc-search button').click();
+        assert.equal(document.activeElement.dataset.chapterIndex, '1');
+        assert.equal(input.value, '');
+        input.dispatchEvent(new window.Event('compositionstart'));
+        search('水');
+        enter();
+        assert.deepEqual(visits, []);
+        input.dispatchEvent(new window.Event('compositionend'));
+        enter();
+        toc.openDrawer();
+        search('1');
+        enter();
+        assert.deepEqual(visits, [2, 0]);
+    } finally {
+        toc.dispose();
+        teardownJsdom();
+    }
+});

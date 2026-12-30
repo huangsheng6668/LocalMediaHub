@@ -925,3 +925,54 @@ body[data-reader-immersive="on"] .scroll-fab-group {
     transition: opacity 0.25s ease;
 }
 
+
+/* Chapter search stays available while the reader scrolls long directories. */
+.text-reader__drawer {
+    display: flex;
+    flex-direction: column;
+    width: min(360px, 90vw);
+    max-width: 90vw;
+    padding: 12px;
+}
+.text-reader__drawer--hidden { visibility: hidden; }
+.text-reader__drawer .text-reader__tabs { flex-shrink: 0; }
+.text-reader__tab-panel { max-height: none; min-height: 0; overscroll-behavior: contain; }
+.text-reader__tab-panel--hidden { display: none; }
+.text-reader__drawer-close, .toc-search button {
+    font: inherit;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    min-height: 40px;
+    min-width: 40px;
+}
+.toc-search {
+    position: sticky;
+    top: 0;
+    background: var(--reader-bg, var(--surface-card));
+    z-index: 1;
+    border-bottom: 1px solid var(--reader-border, var(--border-subtle));
+    margin-bottom: 6px;
+}
+.toc-search input {
+    background: transparent;
+    border: 1px solid var(--reader-border, var(--border-subtle));
+    border-radius: var(--radius-md);
+    width: 100%;
+    padding: 10px;
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+}
+.toc-search > div { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
+.toc-search button { color: var(--accent-text); }
+.toc-list button { min-height: 44px; font-size: 14px; overflow-wrap: anywhere; scroll-margin-top: 88px; }
+.toc-list button::before {
+    content: attr(data-ordinal);
+    flex: 0 0 3ch;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    opacity: .65;
+}
+.toc-list .text-reader__drawer-item--active { background: var(--accent-soft); }
