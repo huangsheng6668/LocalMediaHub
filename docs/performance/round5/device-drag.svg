@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc" viewBox="0 0 1024 706" width="1024" height="706" font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif">
+<title id="title">真机连续拖动的超预算帧和恢复播放时间</title>
+<desc id="desc">51 个超预算帧中有 45 个出现在拖动开始后 240 到 400 毫秒。最后一次定位到恢复播放的时间在三组测试中均变长。</desc>
+<rect x="0" y="0" width="1024" height="706" rx="14" fill="#fff"/>
+<text x="42" y="45" font-size="26" fill="#142f3e" font-weight="700" text-anchor="start">连续拖动时，超预算帧集中在手势识别初期</text>
+<text x="42" y="78" font-size="16" fill="#475f6c" font-weight="400" text-anchor="start">每个点代表一帧，横轴按每次拖动的起点对齐。两版各 30 次拖动。</text>
+<rect x="371.0" y="121" width="144" height="194" rx="5" fill="#fff0df"/>
+<text x="443.0" y="111" font-size="15" fill="#ac4618" font-weight="700" text-anchor="middle">240–400 ms</text>
+<rect x="155.0" y="121" width="1" height="194" rx="0" fill="#d6e0e4"/>
+<text x="155.0" y="339" font-size="14" fill="#475f6c" font-weight="400" text-anchor="middle">0</text>
+<rect x="371.0" y="121" width="1" height="194" rx="0" fill="#d6e0e4"/>
+<text x="371.0" y="339" font-size="14" fill="#475f6c" font-weight="400" text-anchor="middle">240</text>
+<rect x="515.0" y="121" width="1" height="194" rx="0" fill="#d6e0e4"/>
+<text x="515.0" y="339" font-size="14" fill="#475f6c" font-weight="400" text-anchor="middle">400</text>
+<rect x="695.0" y="121" width="1" height="194" rx="0" fill="#d6e0e4"/>
+<text x="695.0" y="339" font-size="14" fill="#475f6c" font-weight="400" text-anchor="middle">600</text>
+<rect x="965.0" y="121" width="1" height="194" rx="0" fill="#d6e0e4"/>
+<text x="965.0" y="339" font-size="14" fill="#475f6c" font-weight="400" text-anchor="middle">900</text>
+<text x="42" y="168" font-size="19" fill="#466890" font-weight="700" text-anchor="start">1.6.2</text>
+<text x="42" y="193" font-size="14" fill="#475f6c" font-weight="400" text-anchor="start">23 / 25 帧</text>
+<rect x="155.0" y="208" width="810" height="1" rx="0" fill="#d6e0e4"/>
+<circle cx="400.7" cy="200.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 273 ms · 帧耗时 19.86 ms</title></circle>
+<circle cx="400.7" cy="192.5" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 273 ms · 帧耗时 22.90 ms</title></circle>
+<circle cx="400.7" cy="185.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 273 ms · 帧耗时 23.74 ms</title></circle>
+<circle cx="400.7" cy="177.5" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 273 ms · 帧耗时 26.35 ms</title></circle>
+<circle cx="401.6" cy="170.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 274 ms · 帧耗时 18.59 ms</title></circle>
+<circle cx="407.9" cy="162.5" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 281 ms · 帧耗时 23.08 ms</title></circle>
+<circle cx="407.9" cy="155.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 281 ms · 帧耗时 25.58 ms</title></circle>
+<circle cx="407.9" cy="147.5" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 281 ms · 帧耗时 35.69 ms</title></circle>
+<circle cx="408.8" cy="200.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 282 ms · 帧耗时 22.43 ms</title></circle>
+<circle cx="408.8" cy="192.5" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 282 ms · 帧耗时 28.89 ms</title></circle>
+<circle cx="409.7" cy="185.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 283 ms · 帧耗时 27.99 ms</title></circle>
+<circle cx="409.7" cy="177.5" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 283 ms · 帧耗时 28.19 ms</title></circle>
+<circle cx="411.5" cy="170.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 285 ms · 帧耗时 30.03 ms</title></circle>
+<circle cx="411.5" cy="140.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 285 ms · 帧耗时 33.99 ms</title></circle>
+<circle cx="412.4" cy="132.5" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 286 ms · 帧耗时 30.01 ms</title></circle>
+<circle cx="417.8" cy="200.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 292 ms · 帧耗时 27.99 ms</title></circle>
+<circle cx="417.8" cy="192.5" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 292 ms · 帧耗时 30.53 ms</title></circle>
+<circle cx="418.7" cy="185.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 293 ms · 帧耗时 31.08 ms</title></circle>
+<circle cx="418.7" cy="177.5" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 293 ms · 帧耗时 33.53 ms</title></circle>
+<circle cx="443.0" cy="200.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 320 ms · 帧耗时 49.36 ms</title></circle>
+<circle cx="448.4" cy="192.5" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 326 ms · 帧耗时 38.08 ms</title></circle>
+<circle cx="476.3" cy="200.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 357 ms · 帧耗时 79.94 ms</title></circle>
+<circle cx="490.7" cy="200.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 373 ms · 帧耗时 89.23 ms</title></circle>
+<circle cx="625.7" cy="200.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 523 ms · 帧耗时 22.92 ms</title></circle>
+<circle cx="920.0" cy="200.0" r="3.8" fill="#466890" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 850 ms · 帧耗时 18.02 ms</title></circle>
+<text x="42" y="272" font-size="19" fill="#007365" font-weight="700" text-anchor="start">1.6.3</text>
+<text x="42" y="297" font-size="14" fill="#475f6c" font-weight="400" text-anchor="start">22 / 26 帧</text>
+<rect x="155.0" y="312" width="810" height="1" rx="0" fill="#d6e0e4"/>
+<circle cx="398.9" cy="304.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 271 ms · 帧耗时 27.82 ms</title></circle>
+<circle cx="399.8" cy="296.5" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 272 ms · 帧耗时 27.55 ms</title></circle>
+<circle cx="399.8" cy="289.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 272 ms · 帧耗时 28.06 ms</title></circle>
+<circle cx="400.7" cy="281.5" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 273 ms · 帧耗时 23.09 ms</title></circle>
+<circle cx="407.0" cy="304.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 280 ms · 帧耗时 19.20 ms</title></circle>
+<circle cx="408.8" cy="296.5" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 282 ms · 帧耗时 19.62 ms</title></circle>
+<circle cx="408.8" cy="289.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 282 ms · 帧耗时 20.73 ms</title></circle>
+<circle cx="408.8" cy="281.5" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 282 ms · 帧耗时 28.96 ms</title></circle>
+<circle cx="409.7" cy="274.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 283 ms · 帧耗时 23.86 ms</title></circle>
+<circle cx="409.7" cy="266.5" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 283 ms · 帧耗时 25.91 ms</title></circle>
+<circle cx="409.7" cy="259.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 283 ms · 帧耗时 30.61 ms</title></circle>
+<circle cx="409.7" cy="251.5" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 283 ms · 帧耗时 35.85 ms</title></circle>
+<circle cx="410.6" cy="244.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 284 ms · 帧耗时 30.31 ms</title></circle>
+<circle cx="410.6" cy="236.5" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 284 ms · 帧耗时 35.62 ms</title></circle>
+<circle cx="417.8" cy="304.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 292 ms · 帧耗时 30.34 ms</title></circle>
+<circle cx="419.6" cy="296.5" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 294 ms · 帧耗时 28.65 ms</title></circle>
+<circle cx="419.6" cy="289.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 294 ms · 帧耗时 30.10 ms</title></circle>
+<circle cx="421.4" cy="281.5" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 296 ms · 帧耗时 34.75 ms</title></circle>
+<circle cx="460.1" cy="304.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 339 ms · 帧耗时 37.58 ms</title></circle>
+<circle cx="482.6" cy="304.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 1 组 · 拖动后 364 ms · 帧耗时 75.39 ms</title></circle>
+<circle cx="498.8" cy="304.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 382 ms · 帧耗时 84.05 ms</title></circle>
+<circle cx="512.3" cy="304.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 397 ms · 帧耗时 94.16 ms</title></circle>
+<circle cx="616.7" cy="304.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 513 ms · 帧耗时 18.26 ms</title></circle>
+<circle cx="624.8" cy="304.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 3 组 · 拖动后 522 ms · 帧耗时 25.86 ms</title></circle>
+<circle cx="637.4" cy="304.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 536 ms · 帧耗时 32.01 ms</title></circle>
+<circle cx="927.2" cy="304.0" r="3.8" fill="#007365" stroke="white" stroke-width="1"><title>第 2 组 · 拖动后 858 ms · 帧耗时 22.22 ms</title></circle>
+<text x="42" y="374" font-size="15" fill="#475f6c" font-weight="400" text-anchor="start">阴影内共 45 / 51 帧。纵向错开用于区分重叠的点，时间取自窗口帧回调。</text>
+<rect x="42" y="397" width="940" height="1" rx="0" fill="#d6e0e4"/>
+<text x="42" y="439" font-size="25" fill="#142f3e" font-weight="700" text-anchor="start">最后一次定位后，三组都更晚恢复播放</text>
+<text x="42" y="473" font-size="16" fill="#475f6c" font-weight="400" text-anchor="start">从最后一次 seek-applied 到 playing，单位为毫秒。</text>
+<circle cx="764" cy="466" r="7" fill="#466890" stroke="white" stroke-width="1"><title>1.6.2</title></circle>
+<text x="778" y="472" font-size="16" fill="#466890" font-weight="600" text-anchor="start">1.6.2</text>
+<circle cx="870" cy="466" r="7" fill="#007365" stroke="white" stroke-width="1"><title>1.6.3</title></circle>
+<text x="884" y="472" font-size="16" fill="#007365" font-weight="600" text-anchor="start">1.6.3</text>
+<rect x="194.5" y="496" width="1" height="148" rx="0" fill="#d6e0e4"/>
+<text x="194.5" y="667" font-size="14" fill="#475f6c" font-weight="400" text-anchor="middle">980</text>
+<rect x="356.5" y="496" width="1" height="148" rx="0" fill="#d6e0e4"/>
+<text x="356.5" y="667" font-size="14" fill="#475f6c" font-weight="400" text-anchor="middle">1020</text>
+<rect x="518.5" y="496" width="1" height="148" rx="0" fill="#d6e0e4"/>
+<text x="518.5" y="667" font-size="14" fill="#475f6c" font-weight="400" text-anchor="middle">1060</text>
+<rect x="680.5" y="496" width="1" height="148" rx="0" fill="#d6e0e4"/>
+<text x="680.5" y="667" font-size="14" fill="#475f6c" font-weight="400" text-anchor="middle">1100</text>
+<rect x="842.5" y="496" width="1" height="148" rx="0" fill="#d6e0e4"/>
+<text x="842.5" y="667" font-size="14" fill="#475f6c" font-weight="400" text-anchor="middle">1140</text>
+<text x="42" y="523" font-size="17" fill="#142f3e" font-weight="600" text-anchor="start">第 1 组</text>
+<rect x="279.55" y="515" width="485.99999999999994" height="4" rx="2" fill="#b2c2cc"/>
+<circle cx="279.55" cy="517" r="7" fill="#466890" stroke="white" stroke-width="1"><title>1001 ms</title></circle>
+<text x="264.55" y="523" font-size="17" fill="#466890" font-weight="600" text-anchor="end">1001</text>
+<circle cx="765.55" cy="517" r="7" fill="#007365" stroke="white" stroke-width="1"><title>1121 ms</title></circle>
+<text x="780.55" y="523" font-size="17" fill="#007365" font-weight="600" text-anchor="start">1121</text>
+<text x="975" y="523" font-size="18" fill="#ac4618" font-weight="600" text-anchor="end">+120 ms</text>
+<text x="42" y="573" font-size="17" fill="#142f3e" font-weight="600" text-anchor="start">第 2 组</text>
+<rect x="332.2" y="565" width="299.7" height="4" rx="2" fill="#b2c2cc"/>
+<circle cx="332.2" cy="567" r="7" fill="#466890" stroke="white" stroke-width="1"><title>1014 ms</title></circle>
+<text x="317.2" y="573" font-size="17" fill="#466890" font-weight="600" text-anchor="end">1014</text>
+<circle cx="631.9" cy="567" r="7" fill="#007365" stroke="white" stroke-width="1"><title>1088 ms</title></circle>
+<text x="646.9" y="573" font-size="17" fill="#007365" font-weight="600" text-anchor="start">1088</text>
+<text x="975" y="573" font-size="18" fill="#ac4618" font-weight="600" text-anchor="end">+74 ms</text>
+<text x="42" y="623" font-size="17" fill="#142f3e" font-weight="600" text-anchor="start">第 3 组</text>
+<rect x="405.1" y="615" width="396.9" height="4" rx="2" fill="#b2c2cc"/>
+<circle cx="405.1" cy="617" r="7" fill="#466890" stroke="white" stroke-width="1"><title>1032 ms</title></circle>
+<text x="390.1" y="623" font-size="17" fill="#466890" font-weight="600" text-anchor="end">1032</text>
+<circle cx="802.0" cy="617" r="7" fill="#007365" stroke="white" stroke-width="1"><title>1130 ms</title></circle>
+<text x="817.0" y="623" font-size="17" fill="#007365" font-weight="600" text-anchor="start">1130</text>
+<text x="975" y="623" font-size="18" fill="#ac4618" font-weight="600" text-anchor="end">+98 ms</text>
+</svg>
