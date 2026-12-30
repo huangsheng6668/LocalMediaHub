@@ -93,3 +93,27 @@ test('stitch view attaches sources only near viewport and ignores callbacks afte
         assert.equal(page.childElementCount, 0);
     } finally { delete global.IntersectionObserver; }
 });
+
+test('held arrows defer intermediate originals, flush on release and cancel on close', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    state.lightboxStitchMode = false;
+    const img = elements.lightboxImg;
+    const key = (type, repeat) => document.dispatchEvent(new window.KeyboardEvent(type, { key: 'ArrowRight', repeat }));
+    openMedia(files[0], files);
+    key('keydown', false);
+    assert.equal(img.alt, files[1].name);
+    key('keydown', true);
+    assert.equal(elements.lightboxCaption.textContent, files[2].name);
+    assert.equal(img.hasAttribute('src'), false);
+    key('keyup', false);
+    assert.equal(img.alt, files[2].name);
+    assert.ok(img.src.includes('b.jpg'));
+    key('keydown', true);
+    t.mock.timers.tick(120);
+    assert.equal(img.alt, files[0].name);
+    key('keydown', true);
+    elements.btnCloseImageModal.click();
+    t.mock.timers.tick(200);
+    key('keyup', false);
+    assert.equal(img.hasAttribute('src'), false);
+});

@@ -34,6 +34,16 @@ let panY = 0;
 let drag = null;
 let stitchObserver = null;
 let scrollFrame = 0;
+let keyTimer = null;
+
+function cancelRepeat() {
+    clearTimeout(keyTimer);
+    keyTimer = null;
+}
+
+function flushRepeat() {
+    if (keyTimer !== null) showSingle();
+}
 
 function originalURL(file) {
     return withMediaAuthToken(state.isSystemBrowse
@@ -42,6 +52,7 @@ function originalURL(file) {
 }
 
 function releaseImages() {
+    cancelRepeat();
     stitchObserver?.disconnect();
     stitchObserver = null;
     if (scrollFrame) cancelAnimationFrame(scrollFrame);
@@ -80,6 +91,7 @@ function updateCaption() {
 }
 
 function showSingle() {
+    cancelRepeat();
     const file = state.lightboxFiles[state.lightboxIndex];
     const img = elements.lightboxImg;
     drag = null;
@@ -101,8 +113,12 @@ function setZoom(value) {
         const limit = Math.max(0, overflow / 2);
         return Math.min(limit, Math.max(-limit, v));
     };
-    panX = clamp(panX, img.offsetWidth * scale - frame.clientWidth);
-    panY = clamp(panY, img.offsetHeight * scale - frame.clientHeight);
+    if (scale === 1) {
+        panX = panY = 0;
+    } else {
+        panX = clamp(panX, img.offsetWidth * scale - frame.clientWidth);
+        panY = clamp(panY, img.offsetHeight * scale - frame.clientHeight);
+    }
     img.style.transform = 'translate(' + panX + 'px,' + panY + 'px) scale(' + scale + ')';
     frame.classList.toggle('zoomed', scale > 1);
     const controls = elements.lightboxZoom;
@@ -124,7 +140,7 @@ function renderMode() {
     } else showSingle();
 }
 
-function navigate(dir) {
+function navigate(dir, repeating = false) {
     const count = state.lightboxFiles.length;
     if (count < 2) return;
     if (state.lightboxStitchMode) {
@@ -132,7 +148,20 @@ function navigate(dir) {
         elements.lightboxStitchView.children[index].scrollIntoView({ block: 'start' });
     } else {
         state.lightboxIndex = (state.lightboxIndex + dir + count) % count;
-        showSingle();
+        if (!repeating) return showSingle();
+        // The first key press is immediate. During OS repeat keep the counter
+        // responsive without downloading every intermediate full-resolution file.
+        if (keyTimer === null) {
+            drag = null;
+            elements.lightboxImg.hidden = true;
+            elements.lightboxImg.removeAttribute('src');
+            elements.lightboxZoom.hidden = true;
+            elements.btnImageRetry.hidden = true;
+            elements.lightboxState.textContent = '正在切换图片…';
+        }
+        updateCaption();
+        clearTimeout(keyTimer);
+        keyTimer = setTimeout(showSingle, 120); // lost keyup / focus change
     }
 }
 
@@ -258,10 +287,13 @@ export function setupLightboxListeners(elements) {
     window.addEventListener('resize', () => {
         if (state.lightboxFiles.length && !frame.hidden) setZoom(scale);
     });
+    document.addEventListener('keyup', e => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') flushRepeat();
+    });
     document.addEventListener('keydown', e => {
         if (!elements.modalImagePreview.classList.contains('active') || e.ctrlKey || e.metaKey || e.altKey) return;
-        if (e.key === 'ArrowLeft') navigate(-1);
-        else if (e.key === 'ArrowRight') navigate(1);
+        if (e.key === 'ArrowLeft') navigate(-1, e.repeat);
+        else if (e.key === 'ArrowRight') navigate(1, e.repeat);
         else if (e.key === 'Escape') closeLightbox();
         else if (!elements.lightboxZoom.hidden && ['+', '=', '-', '0'].includes(e.key)) {
             setZoom(e.key === '0' ? 1 : scale + (e.key === '-' ? -0.5 : 0.5));
