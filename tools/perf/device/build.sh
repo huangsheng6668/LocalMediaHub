@@ -5,12 +5,12 @@ cd "$(dirname "$0")/../../.."
 root=$PWD
 variant=${1:-}
 case "$variant" in
-    before) rev=4ada4d8 ;;
+    before) rev=ceae000 ;;
     after) rev=${2:-HEAD} ;;
     *) echo 'usage: bash tools/perf/device/build.sh before|after [revision]' >&2; exit 2 ;;
 esac
-mkdir -p "$root/.cache/r5"
-dest=$(mktemp -d "$root/.cache/r5/device-$variant.XXXXXXXX")
+mkdir -p "$root/.cache/r6"
+dest=$(mktemp -d "$root/.cache/r6/device-$variant.XXXXXXXX")
 echo "Building $variant from $(git rev-parse "$rev") in $dest"
 git archive "$rev" android docs/sbom | tar -x -C "$dest"
 cd "$dest/android"
@@ -38,4 +38,4 @@ if [[ -x "$root/android/build/verify/run-media-checks.sh" || -f "$root/android/b
 else
     bash gradlew assembleDebug
 fi
-cp app/build/outputs/apk/debug/app-debug.apk "$root/.cache/r5/$variant.apk"
+cp app/build/outputs/apk/debug/app-debug.apk "$root/.cache/r6/$variant.apk"

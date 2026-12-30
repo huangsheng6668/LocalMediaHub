@@ -50,8 +50,10 @@ object BenchProbe {
             if (total > 0L) frames.put(JSONArray().put(elapsed()).put(total).put(deadline))
         }
         window.addOnFrameMetricsAvailableListener(handler, background)
-        fun record(kind: String) {
-            events.put(JSONArray().put(elapsed()).put(kind).put(player.currentPosition))
+        fun record(kind: String, expected: Long? = null) {
+            val entry = JSONArray().put(elapsed()).put(kind).put(player.currentPosition)
+            if (expected != null) entry.put(expected)
+            events.put(entry)
         }
         val listener = object : Player.Listener {
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo,
@@ -67,11 +69,11 @@ object BenchProbe {
         // Exercise only our own window. No device-wide input or system settings.
         fun drag(index: Int) {
             if (!view.hasWindowFocus()) return
-            record("drag")
             // Fixed distance across screen sizes, alternate to stay away
             // from the end of the clip even on tablets.
             val delta = view.resources.displayMetrics.density * (if (index % 2 == 0) -42f else 42f)
             val down = SystemClock.uptimeMillis()
+            var base: Long? = null
             for (i in 0..30) main.postDelayed({
                 if (activity.isFinishing || activity.isDestroyed || !view.hasWindowFocus()) return@postDelayed
                 val action = when (i) {
@@ -81,6 +83,17 @@ object BenchProbe {
                 }
                 val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
                     view.width * 0.5f + delta * i / 30f, view.height * 0.5f, 0)
+                if (i == 0) {
+                    record("drag")
+                    base = player.currentPosition
+                }
+                // Last MOVE travels 42 * 29/30 dp. The gesture contract is
+                // one second per 2.5 dp, truncated towards zero. Time from
+                // dispatch, so coalescing waits are included on both builds.
+                if (i == 30) base?.let {
+                    val target = it + if (delta < 0) -16_000L else 16_000L
+                    record("drag-up", target.coerceIn(0L, 84_000L))
+                }
                 try { view.dispatchTouchEvent(event) } finally { event.recycle() }
             }, i * 16L)
         }
