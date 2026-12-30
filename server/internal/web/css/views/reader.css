@@ -977,3 +977,11 @@ body[data-reader-immersive="on"] .scroll-fab-group {
 }
 .toc-list .text-reader__drawer-item--active { background: var(--accent-soft); }
 .reader-load-error { display: grid; justify-items: center; gap: 16px; padding: 48px 12px; }
+.toc-list .toc-expand {
+    width: 100%;
+    background: transparent;
+    color: var(--accent-text);
+    border: none;
+    cursor: pointer;
+}
+.toc-list .toc-expand::before { content: none; }

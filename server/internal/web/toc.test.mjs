@@ -117,3 +117,41 @@ test('TOC search keeps original indexes, handles IME, empty results and locating
         teardownJsdom();
     }
 });
+
+test('large book builds rows on demand and navigation always uses the original chapter', () => {
+    setupJsdom();
+    resetState();
+    state.book = { chapters: Array.from({ length: 10000 }, (_, i) => ({ title: i % 2 ? '夏' : '冬' })) };
+    state.currentIdx = 7500;
+    const drawer = setupDrawer();
+    const visits = [];
+    const toc = renderToc({ drawerEl: drawer, onNavigate: idx => visits.push(idx) });
+    const input = drawer.querySelector('input');
+    const list = drawer.querySelector('.toc-list');
+    const active = () => list.querySelector('[aria-current]')?.dataset.chapterIndex;
+    try {
+        assert.equal(list.childElementCount, 0);
+        setCurrentIdx(7300);
+        toc.openDrawer();
+        assert.equal(active(), '7300');
+        assert.equal(list.querySelectorAll('[data-chapter-index]').length, 120);
+        list.firstElementChild.click();
+        assert.equal(document.activeElement.dataset.chapterIndex, '7239');
+        setCurrentIdx(9999);
+        assert.equal(active(), '9999');
+        input.value = '夏';
+        input.dispatchEvent(new window.Event('input'));
+        assert.equal(list.querySelectorAll('[data-chapter-index]').length, 120);
+        list.lastElementChild.click();
+        assert.equal(document.activeElement.dataset.chapterIndex, '241');
+        document.activeElement.click();
+        toc.openDrawer();
+        input.value = '9357';
+        input.dispatchEvent(new window.Event('input'));
+        input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        assert.deepEqual(visits, [241, 9356]);
+    } finally {
+        toc.dispose();
+        teardownJsdom();
+    }
+});
