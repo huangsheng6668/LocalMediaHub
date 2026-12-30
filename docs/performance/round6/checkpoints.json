@@ -1,0 +1,377 @@
+{
+  "assumptions": "按顺序配对定位和上游请求。从目标前关键帧读到上游起点，按完整包的最大 PTS 估算 1 倍速缓冲，不扣除播放推进。假设连续拖动提示仍有效。",
+  "limits": "仅估算首次可能暂缓预读的检查点。字节数从关键帧起算，非真实剩余下载量。暂缓后仍可能回源，尤其是最后一次拖动。",
+  "fixture_sha256": "4b50c79b4c1821250b205aa62bfbcc4e57e050d6d08229934551ca8f0b26f1c1",
+  "threshold_ms": 2500,
+  "seek_count": 30,
+  "possible_deferral_counts_by_interval_kib": {
+    "1024": 0,
+    "128": 4
+  },
+  "runs": [
+    {
+      "round": 1,
+      "possible_deferrals": {
+        "1024": [],
+        "128": [
+          10
+        ]
+      },
+      "seeks": [
+        {
+          "seek": 1,
+          "target_ms": 43636,
+          "keyframe_to_target_ms": 1636.0,
+          "estimated_prefix_bytes": 0,
+          "max_pts_minus_target_ms": null,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 2,
+          "target_ms": 59636,
+          "keyframe_to_target_ms": 1636.0,
+          "estimated_prefix_bytes": 0,
+          "max_pts_minus_target_ms": null,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 3,
+          "target_ms": 43636,
+          "keyframe_to_target_ms": 1636.0,
+          "estimated_prefix_bytes": 348256,
+          "max_pts_minus_target_ms": 64.0,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 4,
+          "target_ms": 59636,
+          "keyframe_to_target_ms": 1636.0,
+          "estimated_prefix_bytes": 335872,
+          "max_pts_minus_target_ms": -36.0,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 5,
+          "target_ms": 43701,
+          "keyframe_to_target_ms": 1701.0,
+          "estimated_prefix_bytes": 613723,
+          "max_pts_minus_target_ms": 1365.667,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 6,
+          "target_ms": 60023,
+          "keyframe_to_target_ms": 23.0,
+          "estimated_prefix_bytes": 282920,
+          "max_pts_minus_target_ms": 1377.0,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 7,
+          "target_ms": 44408,
+          "keyframe_to_target_ms": 408.0,
+          "estimated_prefix_bytes": 525998,
+          "max_pts_minus_target_ms": 2258.667,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 8,
+          "target_ms": 60585,
+          "keyframe_to_target_ms": 585.0,
+          "estimated_prefix_bytes": 635176,
+          "max_pts_minus_target_ms": 2481.667,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 9,
+          "target_ms": 44954,
+          "keyframe_to_target_ms": 954.0,
+          "estimated_prefix_bytes": 788847,
+          "max_pts_minus_target_ms": 3012.667,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 10,
+          "target_ms": 61301,
+          "keyframe_to_target_ms": 1301.0,
+          "estimated_prefix_bytes": 965488,
+          "max_pts_minus_target_ms": 3499.0,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": 810807
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "possible_deferrals": {
+        "1024": [],
+        "128": [
+          9
+        ]
+      },
+      "seeks": [
+        {
+          "seek": 1,
+          "target_ms": 43644,
+          "keyframe_to_target_ms": 1644.0,
+          "estimated_prefix_bytes": 0,
+          "max_pts_minus_target_ms": null,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 2,
+          "target_ms": 59644,
+          "keyframe_to_target_ms": 1644.0,
+          "estimated_prefix_bytes": 0,
+          "max_pts_minus_target_ms": null,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 3,
+          "target_ms": 43644,
+          "keyframe_to_target_ms": 1644.0,
+          "estimated_prefix_bytes": 348256,
+          "max_pts_minus_target_ms": 56.0,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 4,
+          "target_ms": 59721,
+          "keyframe_to_target_ms": 1721.0,
+          "estimated_prefix_bytes": 314417,
+          "max_pts_minus_target_ms": -187.667,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 5,
+          "target_ms": 43721,
+          "keyframe_to_target_ms": 1721.0,
+          "estimated_prefix_bytes": 684128,
+          "max_pts_minus_target_ms": 1612.333,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 6,
+          "target_ms": 60068,
+          "keyframe_to_target_ms": 68.0,
+          "estimated_prefix_bytes": 176735,
+          "max_pts_minus_target_ms": 865.333,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 7,
+          "target_ms": 44448,
+          "keyframe_to_target_ms": 448.0,
+          "estimated_prefix_bytes": 608515,
+          "max_pts_minus_target_ms": 2618.667,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 8,
+          "target_ms": 60803,
+          "keyframe_to_target_ms": 803.0,
+          "estimated_prefix_bytes": 509825,
+          "max_pts_minus_target_ms": 1730.333,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 9,
+          "target_ms": 45155,
+          "keyframe_to_target_ms": 1155.0,
+          "estimated_prefix_bytes": 939986,
+          "max_pts_minus_target_ms": 3545.0,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": 810990
+          }
+        },
+        {
+          "seek": 10,
+          "target_ms": 61486,
+          "keyframe_to_target_ms": 1486.0,
+          "estimated_prefix_bytes": 838248,
+          "max_pts_minus_target_ms": 2647.333,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "possible_deferrals": {
+        "1024": [],
+        "128": [
+          9,
+          10
+        ]
+      },
+      "seeks": [
+        {
+          "seek": 1,
+          "target_ms": 43644,
+          "keyframe_to_target_ms": 1644.0,
+          "estimated_prefix_bytes": 0,
+          "max_pts_minus_target_ms": null,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 2,
+          "target_ms": 59644,
+          "keyframe_to_target_ms": 1644.0,
+          "estimated_prefix_bytes": 0,
+          "max_pts_minus_target_ms": null,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 3,
+          "target_ms": 43644,
+          "keyframe_to_target_ms": 1644.0,
+          "estimated_prefix_bytes": 328688,
+          "max_pts_minus_target_ms": -44.0,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 4,
+          "target_ms": 59644,
+          "keyframe_to_target_ms": 1644.0,
+          "estimated_prefix_bytes": 335872,
+          "max_pts_minus_target_ms": -44.0,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 5,
+          "target_ms": 43697,
+          "keyframe_to_target_ms": 1697.0,
+          "estimated_prefix_bytes": 607708,
+          "max_pts_minus_target_ms": 1369.667,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 6,
+          "target_ms": 60038,
+          "keyframe_to_target_ms": 38.0,
+          "estimated_prefix_bytes": 264477,
+          "max_pts_minus_target_ms": 1295.333,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 7,
+          "target_ms": 44293,
+          "keyframe_to_target_ms": 293.0,
+          "estimated_prefix_bytes": 544559,
+          "max_pts_minus_target_ms": 2373.667,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 8,
+          "target_ms": 60645,
+          "keyframe_to_target_ms": 645.0,
+          "estimated_prefix_bytes": 546291,
+          "max_pts_minus_target_ms": 2021.667,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": null
+          }
+        },
+        {
+          "seek": 9,
+          "target_ms": 45008,
+          "keyframe_to_target_ms": 1008.0,
+          "estimated_prefix_bytes": 858040,
+          "max_pts_minus_target_ms": 3292.0,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": 810990
+          }
+        },
+        {
+          "seek": 10,
+          "target_ms": 61354,
+          "keyframe_to_target_ms": 1354.0,
+          "estimated_prefix_bytes": 875159,
+          "max_pts_minus_target_ms": 2912.667,
+          "first_deferral_at_bytes": {
+            "1024": null,
+            "128": 810807
+          }
+        }
+      ]
+    }
+  ]
+}

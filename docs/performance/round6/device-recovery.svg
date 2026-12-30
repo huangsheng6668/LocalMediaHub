@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="624" viewBox="0 0 1040 624" role="img" aria-labelledby="t desc">
+<title id="t">连续拖动后恢复播放所需时间及两类 UI 帧的 P95</title>
+<desc id="desc">第五轮三组只在末次松手后恢复。第六轮三组都从第三次松手开始恢复。手势窗口帧耗时下降，缓冲提示附近的帧耗时上升。</desc>
+<rect x="0" y="0" width="1040" height="624" rx="16" fill="#f8fafc"/>
+<g font-family="Inter, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-variant-numeric="tabular-nums">
+<text x="36" y="44" font-size="26" fill="#152537" font-weight="600" text-anchor="start">每次松手到恢复播放</text>
+<text x="834" y="42" font-size="16" fill="#445b71" font-weight="400" text-anchor="start">三组配对  ·  单位 ms</text>
+<text x="36" y="83" font-size="16" fill="#445b71" font-weight="400" text-anchor="start">拖动序号</text>
+<text x="200" y="83" font-size="16" fill="#445b71" font-weight="600" text-anchor="middle">1</text>
+<text x="284" y="83" font-size="16" fill="#445b71" font-weight="600" text-anchor="middle">2</text>
+<text x="368" y="83" font-size="16" fill="#445b71" font-weight="600" text-anchor="middle">3</text>
+<text x="452" y="83" font-size="16" fill="#445b71" font-weight="600" text-anchor="middle">4</text>
+<text x="536" y="83" font-size="16" fill="#445b71" font-weight="600" text-anchor="middle">5</text>
+<text x="620" y="83" font-size="16" fill="#445b71" font-weight="600" text-anchor="middle">6</text>
+<text x="704" y="83" font-size="16" fill="#445b71" font-weight="600" text-anchor="middle">7</text>
+<text x="788" y="83" font-size="16" fill="#445b71" font-weight="600" text-anchor="middle">8</text>
+<text x="872" y="83" font-size="16" fill="#445b71" font-weight="600" text-anchor="middle">9</text>
+<text x="956" y="83" font-size="16" fill="#445b71" font-weight="600" text-anchor="middle">10</text>
+<text x="36" y="120" font-size="16" fill="#314759" font-weight="600" text-anchor="start">第五轮  ·  1</text>
+<rect x="162" y="96" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="200" y="120" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="246" y="96" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="284" y="120" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="330" y="96" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="368" y="120" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="414" y="96" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="452" y="120" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="498" y="96" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="536" y="120" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="582" y="96" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="620" y="120" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="666" y="96" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="704" y="120" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="750" y="96" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="788" y="120" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="834" y="96" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="872" y="120" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="918" y="96" width="76" height="36" rx="6" fill="#fee0c6"/>
+<text x="956" y="120" font-size="18" fill="#863916" font-weight="600" text-anchor="middle">1037</text>
+<text x="36" y="163" font-size="16" fill="#314759" font-weight="600" text-anchor="start">第五轮  ·  2</text>
+<rect x="162" y="139" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="200" y="163" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="246" y="139" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="284" y="163" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="330" y="139" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="368" y="163" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="414" y="139" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="452" y="163" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="498" y="139" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="536" y="163" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="582" y="139" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="620" y="163" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="666" y="139" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="704" y="163" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="750" y="139" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="788" y="163" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="834" y="139" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="872" y="163" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="918" y="139" width="76" height="36" rx="6" fill="#fee0c6"/>
+<text x="956" y="163" font-size="18" fill="#863916" font-weight="600" text-anchor="middle">1024</text>
+<text x="36" y="206" font-size="16" fill="#314759" font-weight="600" text-anchor="start">第五轮  ·  3</text>
+<rect x="162" y="182" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="200" y="206" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="246" y="182" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="284" y="206" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="330" y="182" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="368" y="206" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="414" y="182" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="452" y="206" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="498" y="182" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="536" y="206" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="582" y="182" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="620" y="206" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="666" y="182" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="704" y="206" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="750" y="182" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="788" y="206" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="834" y="182" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="872" y="206" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="918" y="182" width="76" height="36" rx="6" fill="#fee0c6"/>
+<text x="956" y="206" font-size="18" fill="#863916" font-weight="600" text-anchor="middle">1032</text>
+<text x="36" y="263" font-size="16" fill="#314759" font-weight="600" text-anchor="start">第六轮  ·  1</text>
+<rect x="162" y="239" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="200" y="263" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="246" y="239" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="284" y="263" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="330" y="239" width="76" height="36" rx="6" fill="#dbe9fd"/>
+<text x="368" y="263" font-size="18" fill="#23477e" font-weight="600" text-anchor="middle">457</text>
+<rect x="414" y="239" width="76" height="36" rx="6" fill="#dbe9fd"/>
+<text x="452" y="263" font-size="18" fill="#23477e" font-weight="600" text-anchor="middle">370</text>
+<rect x="498" y="239" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="536" y="263" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">100</text>
+<rect x="582" y="239" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="620" y="263" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">36</text>
+<rect x="666" y="239" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="704" y="263" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">242</text>
+<rect x="750" y="239" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="788" y="263" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">55</text>
+<rect x="834" y="239" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="872" y="263" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">77</text>
+<rect x="918" y="239" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="956" y="263" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">237</text>
+<text x="36" y="306" font-size="16" fill="#314759" font-weight="600" text-anchor="start">第六轮  ·  2</text>
+<rect x="162" y="282" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="200" y="306" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="246" y="282" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="284" y="306" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="330" y="282" width="76" height="36" rx="6" fill="#dbe9fd"/>
+<text x="368" y="306" font-size="18" fill="#23477e" font-weight="600" text-anchor="middle">343</text>
+<rect x="414" y="282" width="76" height="36" rx="6" fill="#dbe9fd"/>
+<text x="452" y="306" font-size="18" fill="#23477e" font-weight="600" text-anchor="middle">586</text>
+<rect x="498" y="282" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="536" y="306" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">76</text>
+<rect x="582" y="282" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="620" y="306" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">45</text>
+<rect x="666" y="282" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="704" y="306" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">61</text>
+<rect x="750" y="282" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="788" y="306" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">76</text>
+<rect x="834" y="282" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="872" y="306" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">93</text>
+<rect x="918" y="282" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="956" y="306" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">223</text>
+<text x="36" y="349" font-size="16" fill="#314759" font-weight="600" text-anchor="start">第六轮  ·  3</text>
+<rect x="162" y="325" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="200" y="349" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="246" y="325" width="76" height="36" rx="6" fill="#e6ecf1"/>
+<text x="284" y="349" font-size="18" fill="#657b8c" font-weight="600" text-anchor="middle">—</text>
+<rect x="330" y="325" width="76" height="36" rx="6" fill="#dbe9fd"/>
+<text x="368" y="349" font-size="18" fill="#23477e" font-weight="600" text-anchor="middle">457</text>
+<rect x="414" y="325" width="76" height="36" rx="6" fill="#dbe9fd"/>
+<text x="452" y="349" font-size="18" fill="#23477e" font-weight="600" text-anchor="middle">374</text>
+<rect x="498" y="325" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="536" y="349" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">76</text>
+<rect x="582" y="325" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="620" y="349" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">170</text>
+<rect x="666" y="325" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="704" y="349" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">64</text>
+<rect x="750" y="325" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="788" y="349" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">55</text>
+<rect x="834" y="325" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="872" y="349" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">80</text>
+<rect x="918" y="325" width="76" height="36" rx="6" fill="#bde9df"/>
+<text x="956" y="349" font-size="18" fill="#07574e" font-weight="600" text-anchor="middle">218</text>
+<text x="36" y="393" font-size="16" fill="#445b71" font-weight="400" text-anchor="start">— 表示下次松手前未观察到恢复播放。第 10 次观察到采集结束。</text>
+<rect x="36" y="418" width="968" height="1" rx="0" fill="#cedae4"/>
+<text x="36" y="457" font-size="20" fill="#152537" font-weight="600" text-anchor="start">按下后 240–400 ms  ·  UI 帧 P95</text>
+<text x="36" y="496" font-size="16" fill="#314759" font-weight="400" text-anchor="start">第五轮</text>
+<rect x="103" y="478" width="300" height="23" rx="4" fill="#e6ecf1"/>
+<rect x="103" y="478" width="172.2" height="23" rx="4" fill="#607d94"/>
+<text x="414" y="496" font-size="17" fill="#152537" font-weight="600" text-anchor="start">28.700</text>
+<text x="36" y="536" font-size="16" fill="#314759" font-weight="400" text-anchor="start">第六轮</text>
+<rect x="103" y="518" width="300" height="23" rx="4" fill="#e6ecf1"/>
+<rect x="103" y="518" width="94.4" height="23" rx="4" fill="#108573"/>
+<text x="414" y="536" font-size="17" fill="#152537" font-weight="600" text-anchor="start">15.734</text>
+<text x="532" y="457" font-size="20" fill="#152537" font-weight="600" text-anchor="start">开始缓冲后 300–450 ms  ·  UI 帧 P95</text>
+<text x="532" y="496" font-size="16" fill="#314759" font-weight="400" text-anchor="start">第五轮</text>
+<rect x="599" y="478" width="300" height="23" rx="4" fill="#e6ecf1"/>
+<rect x="599" y="478" width="159.11" height="23" rx="4" fill="#607d94"/>
+<text x="910" y="496" font-size="17" fill="#152537" font-weight="600" text-anchor="start">26.519</text>
+<text x="532" y="536" font-size="16" fill="#314759" font-weight="400" text-anchor="start">第六轮</text>
+<rect x="599" y="518" width="300" height="23" rx="4" fill="#e6ecf1"/>
+<rect x="599" y="518" width="247.36" height="23" rx="4" fill="#b05724"/>
+<text x="910" y="536" font-size="17" fill="#152537" font-weight="600" text-anchor="start">41.227</text>
+<text x="36" y="592" font-size="16" fill="#445b71" font-weight="400" text-anchor="start">按窗口帧回调归类。两版导出时的刷新率快照不同，不能据此推断全程刷新率。</text>
+</g>
+</svg>
