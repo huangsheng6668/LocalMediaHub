@@ -25,7 +25,12 @@ data class KnownServer(
 )
 
 // Intentionally no generated toString containing the token.
-internal class SavedConnection(val url: String, val token: String, val bleToken: String)
+internal class SavedConnection(
+    val url: String,
+    val token: String,
+    val bleToken: String,
+    val bleEnabled: Boolean,
+)
 
 open class ServerConfigStore @Inject constructor(@ApplicationContext private val context: Context) {
 
@@ -70,6 +75,7 @@ open class ServerConfigStore @Inject constructor(@ApplicationContext private val
             prefs[KEY_SERVER_URL].orEmpty(),
             decodeToken(prefs[KEY_AUTH_TOKEN]),
             decodeToken(prefs[KEY_BLE_TOKEN]),
+            prefs[KEY_BLE_ENABLED] ?: false,
         )
     }
 

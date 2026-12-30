@@ -7,6 +7,7 @@ import com.juziss.localmediahub.ble.AndroidBlePeripheralManager
 import com.juziss.localmediahub.ble.BleController
 import com.juziss.localmediahub.ble.BlePeripheralManager
 import com.juziss.localmediahub.ble.BleTransportFallback
+import com.juziss.localmediahub.data.SavedConnection
 import com.juziss.localmediahub.data.ServerConfigStore
 import dagger.Module
 import dagger.Provides
@@ -46,45 +47,18 @@ object BleModule {
             val mgr = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
             mgr?.adapter?.isEnabled == true
         }
-        // Phase 9 (Task 9): cache the latest decrypted auth token for the
-        // controller's synchronous bleKeyProvider (DataStore is async-only;
-        // the handshake needs the key the instant a challenge arrives). Both
-        // caches start EMPTY — fail closed: no key observed yet means the
-        // BLE handshake is refused rather than run with a wrong/empty key —
-        // and update on every save/clear emission. The effective key is
-        // resolveBleKey(bleToken, authToken): dedicated ble.token first,
-        // server token fallback (mirror of server BLEConfig.EffectiveToken).
-        val latestAuthToken = kotlinx.coroutines.flow.MutableStateFlow("")
-        val latestBleToken = kotlinx.coroutines.flow.MutableStateFlow("")
-        appScope.launch {
-            store.authToken.collect { latestAuthToken.value = it }
-        }
-        appScope.launch {
-            store.bleToken.collect { latestBleToken.value = it }
-        }
+        val binding = BleSessionBinding()
         val controller = BleController(
             peripheralManager = peripheralManager,
             bleTransportFallback = bleTransportFallback,
             bleEnabledFlow = store.bleEnabled,
             bleHardwareAvailable = hardwareAvailable,
             saveBleEnabled = { enabled -> store.saveBleEnabled(enabled) },
-            bleKeyProvider = { BleController.resolveBleKey(latestBleToken.value, latestAuthToken.value) },
+            bleKeyProvider = { binding.key },
         )
-        // Drive the controller from the persisted setting. Each emission
-        // re-evaluates whether BLE should be advertising/disabled. Without
-        // this the controller stays in IDLE forever at runtime — the
-        // BleController itself does not observe the flow.
-        //
-        // MVP scope note: BluetoothAdapter.isEnabled (the hardwareAvailable
-        // lambda) can also change at runtime (user toggles Bluetooth in system
-        // settings). We do NOT register a BluetoothAdapter state listener
-        // here — re-evaluation happens on the next setting emission, app
-        // restart, or when the user re-toggles the experimental switch. This
-        // is intentional YAGNI for the MVP and matches the task instructions.
+        // Never start advertising before the first complete settings snapshot.
         appScope.launch {
-            store.bleEnabled.collect { enabled ->
-                controller.evaluateAvailability(enabled = enabled)
-            }
+            store.connection.collect { binding.apply(controller, it) }
         }
         return controller
     }
@@ -112,4 +86,30 @@ object BleModule {
     @Provides
     @Named("bleEnabled")
     fun provideBleEnabledFlow(store: ServerConfigStore): Flow<Boolean> = store.bleEnabled
+}
+
+/** One DataStore collector owns updates. A synchronous GATT callback reads the effective key. */
+internal class BleSessionBinding {
+    @Volatile
+    var key = ""
+        private set
+
+    private var origin: String? = null
+    private var enabled = false
+
+    fun apply(controller: BleController, saved: SavedConnection) {
+        val nextKey = BleController.resolveBleKey(saved.bleToken, saved.token)
+        val changed = origin != saved.url || key != nextKey
+        if (!changed && enabled == saved.bleEnabled) return
+        val initial = origin == null
+        if (enabled) {
+            // Close the old GATT server and invalidate its pending transfers
+            // before making the new credentials available to any peer.
+            controller.evaluateAvailability(false)
+        }
+        key = nextKey
+        origin = saved.url
+        enabled = saved.bleEnabled
+        if (initial || enabled) controller.evaluateAvailability(enabled)
+    }
 }
