@@ -11,6 +11,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -94,6 +95,8 @@ internal fun SeekIndicator(state: State<SeekState>, modifier: Modifier = Modifie
                     liveRegion = LiveRegionMode.Polite
                 }
             }
+            // Keep changes to this small overlay out of the parent display list.
+            .graphicsLayer()
             .drawBehind {
                 val current = label.value ?: return@drawBehind
                 val icon = if (state.value.offsetMs < 0) art.rewind else art.forward

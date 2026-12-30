@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -71,6 +72,8 @@ internal fun BufferingBadge(buffering: State<Boolean>, reconnecting: State<Boole
                     contentDescription = if (reconnecting.value) retry else normal
                 }
             }
+            // Keep changes to this small overlay out of the parent display list.
+            .graphicsLayer()
             .drawBehind {
                 if (!visible) return@drawBehind
                 val offline = reconnecting.value

@@ -3,6 +3,7 @@ package com.juziss.localmediahub.ui.screen
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -275,6 +276,12 @@ fun VideoPlayerScreen(
         // instead of failing playback outright.
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
+        // Decode the reference chain but avoid dequeuing output buffers
+        // before the exact target. Media3 protects the final sample. The
+        // renderer belongs to this player, including later source switches.
+        if (Build.VERSION.SDK_INT >= 34 && !local && !transcodeEnabledState.value) {
+            renderersFactory.experimentalSetEnableMediaCodecBufferDecodeOnlyFlag(true)
+        }
 
         ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
@@ -619,7 +626,7 @@ fun VideoPlayerScreen(
             if (!gesture.isSeeking && gesture.offsetMs != 0L) {
                 val target = gesture.seekTarget(exoPlayer.duration)
                 if (exoPlayer.currentPosition != target) {
-                    loadControl.onGestureSeek(!local && !transcodeEnabledState.value)
+                    loadControl.onGestureSeek(!local && !transcodeEnabledState.value, target)
                     exoPlayer.seekTo(target)
                 }
             }
