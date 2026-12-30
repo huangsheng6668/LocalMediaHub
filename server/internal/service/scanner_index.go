@@ -1,8 +1,7 @@
 package service
 
 import (
-	"context"
-	"fmt"
+	"cmp"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -37,8 +36,12 @@ func buildScanIndex(files []models.MediaFile, dirs map[string]time.Time) scanInd
 	videos := make([]models.MediaFile, 0)
 	images := make([]models.MediaFile, 0)
 	texts := make([]models.MediaFile, 0)
+	var lastDir, dir string
 	for _, file := range files {
-		dir := PathKey(filepath.Dir(file.Path))
+		raw, _ := filepath.Split(file.Path)
+		if raw != lastDir || dir == "" {
+			lastDir, dir = raw, PathKey(raw)
+		}
 		idx.cacheByDir[dir] = append(idx.cacheByDir[dir], file)
 		switch file.MediaType {
 		case "video":
@@ -48,6 +51,14 @@ func buildScanIndex(files []models.MediaFile, dirs map[string]time.Time) scanInd
 			images = append(images, file)
 		case "text":
 			texts = append(texts, file)
+		}
+	}
+	// Path order already gives name order for one directory. Case-folded
+	// directory aliases on Windows can merge separate runs, so verify once.
+	compare := func(a, b models.MediaFile) int { return cmp.Compare(a.Name, b.Name) }
+	for _, children := range idx.cacheByDir {
+		if !slices.IsSortedFunc(children, compare) {
+			slices.SortFunc(children, compare)
 		}
 	}
 	idx.cache = map[string][]models.MediaFile{
@@ -73,23 +84,4 @@ func (idx *scanIndex) addRecentVideo(file models.MediaFile) {
 	copy(recent[i+1:], recent[i:])
 	recent[i] = file
 	idx.recentVideos = recent
-}
-
-// GetDashboard reuses the existing cold-scan singleflight and stale refresh.
-// Take the counts and recent rows from one generation even during a rescan.
-func (s *Scanner) GetDashboard(ctx context.Context, roots []string) (models.Dashboard, error) {
-	if _, err := s.GetCached(ctx, roots); err != nil {
-		return models.Dashboard{}, err
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if s.cache == nil {
-		return models.Dashboard{}, fmt.Errorf("scan index invalidated during dashboard request")
-	}
-	return models.Dashboard{
-		Texts:        len(s.cache["text"]),
-		Images:       len(s.cache["image"]),
-		Videos:       len(s.cache["video"]),
-		RecentVideos: slices.Clone(s.recentVideos),
-	}, nil
 }

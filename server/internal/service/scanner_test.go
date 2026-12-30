@@ -875,7 +875,8 @@ func TestSoftInvalidateKeepsCacheReadable(t *testing.T) {
 
 	sc.softInvalidate()
 
-	files, ok, fresh := sc.cachedSnapshot("all")
+	index, fresh := sc.cachedIndex()
+	files, ok := index.cache["all"]
 	assert.True(t, ok, "soft invalidate must keep the cache readable")
 	assert.False(t, fresh, "soft invalidate must mark the cache stale")
 	assert.Len(t, files, 1)
@@ -883,16 +884,17 @@ func TestSoftInvalidateKeepsCacheReadable(t *testing.T) {
 	// The per-directory index must survive too: GetCachedByDir treats a missing
 	// entry as "directory is empty" only while cacheByDir is populated. Losing
 	// it would turn every /files request into a cache-miss scan.
-	assert.True(t, sc.hasDirIndex(), "soft invalidate must keep cacheByDir populated")
+	assert.True(t, index.cacheByDir != nil, "soft invalidate must keep cacheByDir populated")
 	dirFiles, err := sc.GetCachedByDir(context.Background(), []string{media}, media)
 	require.NoError(t, err)
 	assert.Len(t, dirFiles, 1)
 
 	// The hard wipe is still available, and still clears everything.
 	sc.InvalidateCache()
-	_, ok, _ = sc.cachedSnapshot("all")
+	index, _ = sc.cachedIndex()
+	_, ok = index.cache["all"]
 	assert.False(t, ok, "InvalidateCache must still clear the cache")
-	assert.False(t, sc.hasDirIndex(), "InvalidateCache must still clear cacheByDir")
+	assert.False(t, index.cacheByDir != nil, "InvalidateCache must still clear cacheByDir")
 }
 
 func TestScannerStartWatchingReentrant(t *testing.T) {
@@ -953,5 +955,3 @@ func TestPathKey(t *testing.T) {
 		}
 	}
 }
-
-

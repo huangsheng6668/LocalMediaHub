@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -156,4 +157,98 @@ func loadScanSnapshot(path string, want scanIdentity) (snap *scanSnapshotFile, o
 		return nil, false, nil
 	}
 	return snap, true, nil
+}
+
+// snapshotWriteMinInterval throttles snapshot rewrites. fsnotify debounce can
+// trigger rescans every ~2s while media files are being copied; a full
+// snapshot rewrite per rescan would translate into continuous multi-MB disk
+// writes. Changes within the skipped window are picked up by the next
+// unthrottled scan.
+const snapshotWriteMinInterval = 30 * time.Second
+
+// maybeWriteSnapshot persists the scan result after a successful Scan.
+// Write failures only WARN — persistence must never fail a scan. The
+// throttle timestamp is set before the write so a failing write does not
+// retry every 2s during copy storms either.
+func (s *Scanner) maybeWriteSnapshot(roots []string, allFiles []models.MediaFile, cacheDirMap map[string]time.Time) {
+	if s.snapshotPath == "" {
+		return
+	}
+	s.mu.Lock()
+	if time.Since(s.lastSnapWrite) < snapshotWriteMinInterval {
+		s.mu.Unlock()
+		return
+	}
+	s.lastSnapWrite = time.Now()
+	s.mu.Unlock()
+
+	dirs := make(map[string]time.Time, len(cacheDirMap))
+	for d, mtime := range cacheDirMap {
+		dirs[d] = mtime
+	}
+	snap := &scanSnapshotFile{
+		Version:   scanSnapshotVersion,
+		Roots:     roots,
+		VideoExts: sortedExts(s.videoExts),
+		ImageExts: sortedExts(s.imageExts),
+		TextExts:  sortedExts(s.textExts),
+		SavedAt:   time.Now(),
+		Files:     allFiles,
+		Dirs:      dirs,
+	}
+
+	// 落盘包含 json.Marshal（大库可达数 MB）+ tmp.Sync()（fsync），是整个 Scan
+	// 里最慢的一段。而 Scan 在缓存 miss 时由 GetCached 在**请求线程**同步调用，
+	// 所以这里必须异步 —— 否则首个请求要多等一次 fsync。
+	//
+	// 节流判定已在上面同步完成：放进 goroutine 会让并发调用同时通过检查，
+	// 节流彻底失效。
+	//
+	// 退出时不会丢：Shutdown 通过 snapshotWG 等待在途写入落盘。
+	path := s.snapshotPath
+	s.snapshotWG.Add(1)
+	go func() {
+		defer s.snapshotWG.Done()
+		if err := saveScanSnapshot(path, snap); err != nil {
+			slog.Warn("scan snapshot write failed", "path", path, "error", err)
+		} else {
+			slog.Info("scan snapshot saved", "path", path, "files", len(snap.Files))
+		}
+	}()
+}
+
+func sortedExts(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for e := range m {
+		out = append(out, e)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// hydrateFromSnapshotLocked rebuilds every in-memory cache structure from a
+// persisted snapshot. Caller must hold s.mu (StartWatching locks via defer).
+// cacheTime is set to SavedAt — a fresh snapshot needs no rescan at all, a
+// stale one is served immediately and the first request triggers the
+// existing stale-while-revalidate background refresh. OnScanComplete is
+// intentionally NOT fired: thumbnail disk cache persists across restarts,
+// and the stale path fires the callback naturally once a rescan runs.
+func (s *Scanner) hydrateFromSnapshotLocked(roots []string) {
+	if s.snapshotPath == "" {
+		return
+	}
+	identity := buildScanIdentity(roots, sortedExts(s.videoExts), sortedExts(s.imageExts), sortedExts(s.textExts))
+	snap, ok, err := loadScanSnapshot(s.snapshotPath, identity)
+	if err != nil {
+		slog.Warn("scan snapshot unreadable, falling back to full scan", "path", s.snapshotPath, "error", err)
+		return
+	}
+	if !ok {
+		slog.Info("scan snapshot not usable (absent or identity mismatch), starting cold", "path", s.snapshotPath)
+		return
+	}
+
+	s.scanIndex = buildScanIndex(snap.Files, snap.Dirs)
+	s.cacheTime = snap.SavedAt
+	slog.Info("scan cache hydrated from snapshot", "files", len(snap.Files), "dirs", len(snap.Dirs), "savedAt", snap.SavedAt.Format(time.RFC3339))
 }
