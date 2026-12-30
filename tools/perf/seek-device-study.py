@@ -91,6 +91,57 @@ def frame_details(trace, wakeups, wake_times):
     return dict(drag_hz=trace["DragHz"], over_budget=[f for f in rows if f["over"]])
 
 
+def client_metrics(sample, ups, ui):
+    """The archived recovery study has nine complete intervals per run.
+
+    Pair each positive network read with the host request for that suffix in
+    file order of issuance. Do not subtract timestamps on different clocks.
+    Fail if a missing or extra request would shift subsequent attribution.
+    """
+    trace = sample["Trace"]
+    reads = trace["SourceReads"]
+    closed = [r for r in reads if 18_000 <= r[0] < 27_000]
+    if len(closed) != 9 or any(not (ups[i][0] <= row[0] < ups[i + 1][0])
+                               for i, row in enumerate(closed)):
+        raise ValueError("expected one closed interval for each of the first nine releases")
+    host = sample["Requests"]
+    resume = next(i for i, r in enumerate(host) if r["TimeMS"] >= 13_000 and not r["Offline"])
+    previous = [r for r in reads if r[0] < 18_000]
+
+    def network_spans(rows):
+        return [dict(Range=f"bytes={at + cached}-", Bytes=net, Offline=False)
+                for _, at, net, cached in rows if net]
+
+    prior = network_spans(previous)
+    incoming = network_spans(closed)
+    completed = host[resume + 1:-1]
+    if len(completed) != len(incoming) or any(not h["EndMS"] or h["Range"] != row["Range"]
+            or h["Bytes"] < row["Bytes"] for h, row in zip(completed, incoming)):
+        raise ValueError("ambiguous client / host interval correspondence")
+
+    host_bytes = iter(r["Bytes"] for r in completed)
+    steps = []
+    for (up, *_), (opened, start, net, cached) in zip(ups, closed):
+        written = next(host_bytes) if net else 0
+        steps.append(dict(open_after_ms=opened - up, offset=start, network=net, reused=cached,
+                          host_written=written, host_minus_read=written - net))
+
+    draws = [d for d in trace["badgeDrawMS"] if 18_000 <= d < 27_000]
+    first = []
+    for at, until in zip(draws, draws[1:] + [27_000]):
+        callback = next((f for f in ui if at <= f[0] < until), None)
+        if callback is None:
+            raise ValueError("expected a callback following each badge draw")
+        first.append(callback)
+    replay = sum(r[3] for r in closed)
+    net = sum(r[2] for r in closed)
+    return dict(closed_steps=steps, network=write_metrics(prior, incoming), reused=replay,
+                reuse_pct=round(100 * replay / (net + replay), 3),
+                host_matched=write_metrics(host[:resume + 1], completed),
+                badge_draws_ms=draws, badge_frame_ms=[round(f[1] / 1e6, 3) for f in first],
+                badge_over=frame_stats(first).get("over", 0))
+
+
 def analyze(sample, windows):
     trace = sample["Trace"]
     events = trace["Events"]
@@ -132,7 +183,7 @@ def analyze(sample, windows):
     if not durations or min(durations) < 0 or any(b > a for b, a in zip(ready, buffers[1:])):
         raise ValueError("unpaired buffer entry")
     wakeups, wake_times = [], []
-    followup = sample["Comparison"] == "r6-followup"
+    followup = sample["Comparison"] in ("r6-followup", "r6-recovery")
     for a, duration in zip(buffers, durations):
         if duration <= 300:
             continue
@@ -158,6 +209,8 @@ def analyze(sample, windows):
     extra = {}
     if followup:
         extra = frame_details(trace, wakeups, wake_times)
+        if sample["Comparison"] == "r6-recovery":
+            extra["client"] = client_metrics(sample, ups, ui)
         first_play = next(up[0] + lag for up, lag in zip(ups, recoveries) if lag is not None)
         extra.update(first_up_to_first_play_ms=first_play - ups[0][0],
                      first_gap_ms=ups[1][0] - ups[0][0],
@@ -180,7 +233,19 @@ def summarize(samples, version):
     if [r["pair"] for r in runs] != [1, 2, 3]:
         raise ValueError("expected three complete pairs")
     errors = [x for run in runs for x in run["error_ms"]]
-    return dict(runs=runs, windows={k: frame_stats(v) for k, v in windows.items()},
+    aggregate = {}
+    if samples[0]["Comparison"] == "r6-recovery":
+        network = sum(r["client"]["network"]["written"] for r in runs)
+        replay = sum(r["client"]["reused"] for r in runs)
+        gaps = {"above_16k": [], "other": []}
+        for r in runs:
+            steps = r["client"]["closed_steps"]
+            for prev, new in zip(steps, steps[1:]):
+                gaps["above_16k" if prev["host_minus_read"] > 16384 else "other"].append(new["open_after_ms"])
+        aggregate.update(network=network, reused=replay, reuse_pct=round(100 * replay / (network + replay), 3),
+                         buffering_total_ms=sum(r["buffering_sum_ms"] for r in runs),
+                         next_open_ms_by_previous_host_minus_read=gaps)
+    return dict(**aggregate, runs=runs, windows={k: frame_stats(v) for k, v in windows.items()},
                 target_error_p95_ms=rank(errors, .95), target_error_max_ms=max(errors),
                 rendered=sum(r["rendered"] for r in runs), dropped=sum(r["dropped"] for r in runs),
                 frame_before_next_down=sum(r["before_next_down_frame"] for r in runs),
@@ -197,6 +262,6 @@ if __name__ == "__main__":
     parser.add_argument("results", type=Path)
     args = parser.parse_args()
     samples = json.loads(args.results.read_text(encoding="utf-8"))
-    if len(samples) != 6 or {s.get("Comparison") for s in samples} not in ({"r5-r6"}, {"r6-followup"}):
-        parser.error("expected one R5/R6 or 1.6.4/1.6.5 three-pair study")
+    if len(samples) != 6 or {s.get("Comparison") for s in samples} not in ({"r5-r6"}, {"r6-followup"}, {"r6-recovery"}):
+        parser.error("expected an archived three-pair study through 1.6.6")
     print(json.dumps({v: summarize(samples, v) for v in ("before", "after")}, indent=2))

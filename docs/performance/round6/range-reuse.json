@@ -1,0 +1,2100 @@
+{
+  "before": {
+    "network": 5843243,
+    "reused": 13438741,
+    "reuse_pct": 69.696,
+    "buffering_total_ms": 8439,
+    "next_open_ms_by_previous_host_minus_read": {
+      "above_16k": [
+        114,
+        115,
+        112
+      ],
+      "other": [
+        14,
+        16,
+        18,
+        11,
+        13,
+        33,
+        12,
+        20,
+        19,
+        20,
+        16,
+        35,
+        36,
+        14,
+        17,
+        15,
+        33,
+        13,
+        28,
+        16,
+        14
+      ]
+    },
+    "runs": [
+      {
+        "pair": 1,
+        "end_hz": 30,
+        "rendered": 781,
+        "dropped": 0,
+        "release_to_frame_ms": [
+          null,
+          84,
+          487,
+          100,
+          39,
+          560,
+          84,
+          207,
+          69,
+          246
+        ],
+        "release_to_play_ms": [
+          null,
+          91,
+          546,
+          108,
+          46,
+          589,
+          90,
+          216,
+          75,
+          257
+        ],
+        "release_to_commit_ms": [
+          2,
+          4,
+          4,
+          4,
+          2,
+          3,
+          3,
+          2,
+          3,
+          3
+        ],
+        "targets_ms": [
+          43658,
+          59658,
+          43991,
+          59991,
+          44292,
+          60668,
+          44668,
+          61000,
+          45211,
+          61550
+        ],
+        "error_ms": [
+          21,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          11,
+          0
+        ],
+        "before_next_down_play": 7,
+        "before_next_down_frame": 7,
+        "buffer_to_ready_ms": [
+          980,
+          538,
+          101,
+          40,
+          582,
+          83,
+          208,
+          68,
+          247
+        ],
+        "buffering_sum_ms": 2847,
+        "ui": {
+          "frames": 112,
+          "over": 0,
+          "above_33ms": 0,
+          "p95_ms": 9.158,
+          "p99_ms": 11.289,
+          "max_ms": 12.164,
+          "deadline_p50_ms": 16.6
+        },
+        "spike": {
+          "frames": 50,
+          "over": 0,
+          "above_33ms": 0,
+          "p95_ms": 7.611,
+          "p99_ms": 11.289,
+          "max_ms": 11.289,
+          "deadline_p50_ms": 16.6
+        },
+        "pre_threshold_drags_with_frames": 3,
+        "affected_drags": 0,
+        "over_after_buffer_ms": [],
+        "long_buffer_callbacks": [
+          {
+            "drag": 1,
+            "wait_ms": 980,
+            "callback_ms": 328,
+            "over": false,
+            "first": {
+              "at_ms": 18816,
+              "duration_ms": 8.404,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.242,
+              "draw_ms": 2.302,
+              "sync_ms": 0.089,
+              "gpu_ms": 0.307,
+              "over": false
+            }
+          },
+          {
+            "drag": 3,
+            "wait_ms": 538,
+            "callback_ms": 331,
+            "over": false,
+            "first": {
+              "at_ms": 20617,
+              "duration_ms": 6.749,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.099,
+              "draw_ms": 1.16,
+              "sync_ms": 0.089,
+              "gpu_ms": 0.329,
+              "over": false
+            }
+          },
+          {
+            "drag": 6,
+            "wait_ms": 582,
+            "callback_ms": 334,
+            "over": false,
+            "first": {
+              "at_ms": 23320,
+              "duration_ms": 8.321,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.107,
+              "draw_ms": 1.203,
+              "sync_ms": 0.075,
+              "gpu_ms": 0.44,
+              "over": false
+            }
+          }
+        ],
+        "host": {
+          "ranges": 8,
+          "repeated": 0,
+          "settled_bytes": 2228224,
+          "overlap_bytes": 189906,
+          "covered_bytes": 2038318,
+          "resume_after_outage_ms": 541,
+          "in_flight": 1,
+          "closed": {
+            "written": 2228224,
+            "within": 189906,
+            "earlier": 837520,
+            "new": 1200798
+          },
+          "snapshot": {
+            "written": 3457024,
+            "within": 202730,
+            "earlier": 2053496,
+            "new": 1200798
+          },
+          "total_written": 11124736
+        },
+        "drag_hz": [
+          30,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "over_budget": [],
+        "client": {
+          "closed_steps": [
+            {
+              "open_after_ms": 20,
+              "offset": 8451055,
+              "network": 328688,
+              "reused": 0,
+              "host_written": 344064,
+              "host_minus_read": 15376
+            },
+            {
+              "open_after_ms": 14,
+              "offset": 11656797,
+              "network": 0,
+              "reused": 1079394,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 16,
+              "offset": 8451055,
+              "network": 330137,
+              "reused": 328688,
+              "host_written": 344064,
+              "host_minus_read": 13927
+            },
+            {
+              "open_after_ms": 18,
+              "offset": 11656797,
+              "network": 0,
+              "reused": 1079394,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 11,
+              "offset": 8858268,
+              "network": 331249,
+              "reused": 251612,
+              "host_written": 344064,
+              "host_minus_read": 12815
+            },
+            {
+              "open_after_ms": 13,
+              "offset": 12056693,
+              "network": 344979,
+              "reused": 0,
+              "host_written": 360448,
+              "host_minus_read": 15469
+            },
+            {
+              "open_after_ms": 33,
+              "offset": 8858268,
+              "network": 228129,
+              "reused": 582861,
+              "host_written": 360448,
+              "host_minus_read": 132319
+            },
+            {
+              "open_after_ms": 114,
+              "offset": 12056693,
+              "network": 249320,
+              "reused": 344979,
+              "host_written": 262144,
+              "host_minus_read": 12824
+            },
+            {
+              "open_after_ms": 12,
+              "offset": 8858268,
+              "network": 134176,
+              "reused": 810990,
+              "host_written": 212992,
+              "host_minus_read": 78816
+            }
+          ],
+          "network": {
+            "written": 1946678,
+            "within": 0,
+            "earlier": 745880,
+            "new": 1200798
+          },
+          "reused": 4477918,
+          "reuse_pct": 69.7,
+          "host_matched": {
+            "written": 2228224,
+            "within": 189906,
+            "earlier": 837520,
+            "new": 1200798
+          },
+          "badge_draws_ms": [
+            18803,
+            20602,
+            23303
+          ],
+          "badge_frame_ms": [
+            8.404,
+            6.749,
+            8.321
+          ],
+          "badge_over": 0
+        },
+        "first_up_to_first_play_ms": 988,
+        "first_gap_ms": 897,
+        "first_pair_play_count": 1
+      },
+      {
+        "pair": 2,
+        "end_hz": 30,
+        "rendered": 784,
+        "dropped": 0,
+        "release_to_frame_ms": [
+          null,
+          94,
+          473,
+          90,
+          60,
+          566,
+          91,
+          196,
+          75,
+          106
+        ],
+        "release_to_play_ms": [
+          null,
+          103,
+          544,
+          97,
+          64,
+          613,
+          101,
+          202,
+          84,
+          115
+        ],
+        "release_to_commit_ms": [
+          5,
+          5,
+          4,
+          3,
+          3,
+          2,
+          5,
+          4,
+          4,
+          3
+        ],
+        "targets_ms": [
+          43628,
+          59628,
+          43952,
+          59952,
+          44280,
+          60637,
+          44637,
+          60943,
+          45166,
+          61509
+        ],
+        "error_ms": [
+          21,
+          0,
+          11,
+          0,
+          11,
+          0,
+          0,
+          0,
+          0,
+          10
+        ],
+        "before_next_down_play": 7,
+        "before_next_down_frame": 7,
+        "buffer_to_ready_ms": [
+          990,
+          535,
+          89,
+          57,
+          606,
+          90,
+          192,
+          75,
+          106
+        ],
+        "buffering_sum_ms": 2740,
+        "ui": {
+          "frames": 112,
+          "over": 1,
+          "above_33ms": 0,
+          "p95_ms": 11.276,
+          "p99_ms": 15.855,
+          "max_ms": 17.782,
+          "deadline_p50_ms": 16.6
+        },
+        "spike": {
+          "frames": 50,
+          "over": 0,
+          "above_33ms": 0,
+          "p95_ms": 9.956,
+          "p99_ms": 12.932,
+          "max_ms": 12.932,
+          "deadline_p50_ms": 16.6
+        },
+        "pre_threshold_drags_with_frames": 3,
+        "affected_drags": 0,
+        "over_after_buffer_ms": [
+          [
+            28,
+            17.782
+          ]
+        ],
+        "long_buffer_callbacks": [
+          {
+            "drag": 1,
+            "wait_ms": 990,
+            "callback_ms": 334,
+            "over": false,
+            "first": {
+              "at_ms": 18827,
+              "duration_ms": 7.459,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.237,
+              "draw_ms": 2.472,
+              "sync_ms": 0.081,
+              "gpu_ms": 0.476,
+              "over": false
+            }
+          },
+          {
+            "drag": 3,
+            "wait_ms": 535,
+            "callback_ms": 339,
+            "over": false,
+            "first": {
+              "at_ms": 20628,
+              "duration_ms": 5.475,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.14,
+              "draw_ms": 1.284,
+              "sync_ms": 0.08,
+              "gpu_ms": 0.499,
+              "over": false
+            }
+          },
+          {
+            "drag": 6,
+            "wait_ms": 606,
+            "callback_ms": 333,
+            "over": false,
+            "first": {
+              "at_ms": 23318,
+              "duration_ms": 7.091,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.102,
+              "draw_ms": 1.288,
+              "sync_ms": 0.094,
+              "gpu_ms": 0.714,
+              "over": false
+            }
+          }
+        ],
+        "host": {
+          "ranges": 8,
+          "repeated": 0,
+          "settled_bytes": 2179072,
+          "overlap_bytes": 189906,
+          "covered_bytes": 1989166,
+          "resume_after_outage_ms": 513,
+          "in_flight": 1,
+          "closed": {
+            "written": 2179072,
+            "within": 189906,
+            "earlier": 788368,
+            "new": 1200798
+          },
+          "snapshot": {
+            "written": 3522560,
+            "within": 204092,
+            "earlier": 2117670,
+            "new": 1200798
+          },
+          "total_written": 11206656
+        },
+        "drag_hz": [
+          30,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "over_budget": [
+          {
+            "at_ms": 20317,
+            "duration_ms": 17.782,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.112,
+            "draw_ms": 1.833,
+            "sync_ms": 0.238,
+            "gpu_ms": 0.279,
+            "over": true
+          }
+        ],
+        "client": {
+          "closed_steps": [
+            {
+              "open_after_ms": 24,
+              "offset": 8451055,
+              "network": 328688,
+              "reused": 0,
+              "host_written": 344064,
+              "host_minus_read": 15376
+            },
+            {
+              "open_after_ms": 20,
+              "offset": 11656797,
+              "network": 0,
+              "reused": 1079394,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 19,
+              "offset": 8451055,
+              "network": 330137,
+              "reused": 328688,
+              "host_written": 344064,
+              "host_minus_read": 13927
+            },
+            {
+              "open_after_ms": 20,
+              "offset": 11656797,
+              "network": 0,
+              "reused": 1079394,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 16,
+              "offset": 8858268,
+              "network": 350959,
+              "reused": 251612,
+              "host_written": 360448,
+              "host_minus_read": 9489
+            },
+            {
+              "open_after_ms": 35,
+              "offset": 12056693,
+              "network": 344979,
+              "reused": 0,
+              "host_written": 360448,
+              "host_minus_read": 15469
+            },
+            {
+              "open_after_ms": 36,
+              "offset": 8858268,
+              "network": 208419,
+              "reused": 602571,
+              "host_written": 344064,
+              "host_minus_read": 135645
+            },
+            {
+              "open_after_ms": 115,
+              "offset": 12056693,
+              "network": 264342,
+              "reused": 344979,
+              "host_written": 278528,
+              "host_minus_read": 14186
+            },
+            {
+              "open_after_ms": 14,
+              "offset": 8858268,
+              "network": 134176,
+              "reused": 810990,
+              "host_written": 147456,
+              "host_minus_read": 13280
+            }
+          ],
+          "network": {
+            "written": 1961700,
+            "within": 0,
+            "earlier": 760902,
+            "new": 1200798
+          },
+          "reused": 4497628,
+          "reuse_pct": 69.63,
+          "host_matched": {
+            "written": 2179072,
+            "within": 189906,
+            "earlier": 788368,
+            "new": 1200798
+          },
+          "badge_draws_ms": [
+            18812,
+            20612,
+            23302
+          ],
+          "badge_frame_ms": [
+            7.459,
+            5.475,
+            7.091
+          ],
+          "badge_over": 0
+        },
+        "first_up_to_first_play_ms": 1000,
+        "first_gap_ms": 897,
+        "first_pair_play_count": 1
+      },
+      {
+        "pair": 3,
+        "end_hz": 30,
+        "rendered": 779,
+        "dropped": 0,
+        "release_to_frame_ms": [
+          null,
+          86,
+          496,
+          123,
+          45,
+          566,
+          58,
+          193,
+          71,
+          248
+        ],
+        "release_to_play_ms": [
+          null,
+          93,
+          550,
+          131,
+          52,
+          611,
+          64,
+          203,
+          77,
+          257
+        ],
+        "release_to_commit_ms": [
+          5,
+          5,
+          6,
+          4,
+          5,
+          2,
+          5,
+          4,
+          6,
+          4
+        ],
+        "targets_ms": [
+          43650,
+          59650,
+          43973,
+          59973,
+          44264,
+          60635,
+          44635,
+          60990,
+          45210,
+          61551
+        ],
+        "error_ms": [
+          23,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "before_next_down_play": 7,
+        "before_next_down_frame": 7,
+        "buffer_to_ready_ms": [
+          985,
+          537,
+          122,
+          43,
+          603,
+          54,
+          193,
+          66,
+          249
+        ],
+        "buffering_sum_ms": 2852,
+        "ui": {
+          "frames": 112,
+          "over": 2,
+          "above_33ms": 0,
+          "p95_ms": 14.521,
+          "p99_ms": 17.595,
+          "max_ms": 19.197,
+          "deadline_p50_ms": 16.6
+        },
+        "spike": {
+          "frames": 50,
+          "over": 0,
+          "above_33ms": 0,
+          "p95_ms": 11.359,
+          "p99_ms": 16.21,
+          "max_ms": 16.21,
+          "deadline_p50_ms": 16.6
+        },
+        "pre_threshold_drags_with_frames": 3,
+        "affected_drags": 0,
+        "over_after_buffer_ms": [
+          [
+            25,
+            17.595
+          ],
+          [
+            26,
+            19.197
+          ]
+        ],
+        "long_buffer_callbacks": [
+          {
+            "drag": 1,
+            "wait_ms": 985,
+            "callback_ms": 337,
+            "over": false,
+            "first": {
+              "at_ms": 18828,
+              "duration_ms": 7.016,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.104,
+              "draw_ms": 1.157,
+              "sync_ms": 0.087,
+              "gpu_ms": 0.472,
+              "over": false
+            }
+          },
+          {
+            "drag": 3,
+            "wait_ms": 537,
+            "callback_ms": 338,
+            "over": false,
+            "first": {
+              "at_ms": 20629,
+              "duration_ms": 4.902,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.097,
+              "draw_ms": 1.224,
+              "sync_ms": 0.078,
+              "gpu_ms": 0.618,
+              "over": false
+            }
+          },
+          {
+            "drag": 6,
+            "wait_ms": 603,
+            "callback_ms": 331,
+            "over": false,
+            "first": {
+              "at_ms": 23317,
+              "duration_ms": 8.839,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.237,
+              "draw_ms": 2.773,
+              "sync_ms": 0.068,
+              "gpu_ms": 0.468,
+              "over": false
+            }
+          }
+        ],
+        "host": {
+          "ranges": 8,
+          "repeated": 0,
+          "settled_bytes": 2211840,
+          "overlap_bytes": 188245,
+          "covered_bytes": 2023595,
+          "resume_after_outage_ms": 528,
+          "in_flight": 1,
+          "closed": {
+            "written": 2211840,
+            "within": 188245,
+            "earlier": 822797,
+            "new": 1200798
+          },
+          "snapshot": {
+            "written": 3440640,
+            "within": 198159,
+            "earlier": 2041683,
+            "new": 1200798
+          },
+          "total_written": 11108352
+        },
+        "drag_hz": [
+          30,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "over_budget": [
+          {
+            "at_ms": 18516,
+            "duration_ms": 17.595,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.125,
+            "draw_ms": 1.662,
+            "sync_ms": 0.076,
+            "gpu_ms": 0.348,
+            "over": true
+          },
+          {
+            "at_ms": 23918,
+            "duration_ms": 19.197,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.118,
+            "draw_ms": 2.005,
+            "sync_ms": 0.095,
+            "gpu_ms": 0.342,
+            "over": true
+          }
+        ],
+        "client": {
+          "closed_steps": [
+            {
+              "open_after_ms": 22,
+              "offset": 8451055,
+              "network": 328688,
+              "reused": 0,
+              "host_written": 344064,
+              "host_minus_read": 15376
+            },
+            {
+              "open_after_ms": 17,
+              "offset": 11656797,
+              "network": 0,
+              "reused": 1079394,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 15,
+              "offset": 8451055,
+              "network": 330137,
+              "reused": 328688,
+              "host_written": 344064,
+              "host_minus_read": 13927
+            },
+            {
+              "open_after_ms": 33,
+              "offset": 11656797,
+              "network": 0,
+              "reused": 1079394,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 13,
+              "offset": 8858268,
+              "network": 331249,
+              "reused": 251612,
+              "host_written": 344064,
+              "host_minus_read": 12815
+            },
+            {
+              "open_after_ms": 28,
+              "offset": 12056693,
+              "network": 330256,
+              "reused": 0,
+              "host_written": 344064,
+              "host_minus_read": 13808
+            },
+            {
+              "open_after_ms": 16,
+              "offset": 8858268,
+              "network": 228129,
+              "reused": 582861,
+              "host_written": 360448,
+              "host_minus_read": 132319
+            },
+            {
+              "open_after_ms": 112,
+              "offset": 12056693,
+              "network": 252230,
+              "reused": 330256,
+              "host_written": 262144,
+              "host_minus_read": 9914
+            },
+            {
+              "open_after_ms": 14,
+              "offset": 8858268,
+              "network": 134176,
+              "reused": 810990,
+              "host_written": 212992,
+              "host_minus_read": 78816
+            }
+          ],
+          "network": {
+            "written": 1934865,
+            "within": 0,
+            "earlier": 734067,
+            "new": 1200798
+          },
+          "reused": 4463195,
+          "reuse_pct": 69.759,
+          "host_matched": {
+            "written": 2211840,
+            "within": 188245,
+            "earlier": 822797,
+            "new": 1200798
+          },
+          "badge_draws_ms": [
+            18813,
+            20612,
+            23304
+          ],
+          "badge_frame_ms": [
+            7.016,
+            4.902,
+            8.839
+          ],
+          "badge_over": 0
+        },
+        "first_up_to_first_play_ms": 994,
+        "first_gap_ms": 901,
+        "first_pair_play_count": 1
+      }
+    ],
+    "windows": {
+      "ui": {
+        "frames": 336,
+        "over": 3,
+        "above_33ms": 0,
+        "p95_ms": 11.372,
+        "p99_ms": 16.21,
+        "max_ms": 19.197,
+        "deadline_p50_ms": 16.6
+      },
+      "spike": {
+        "frames": 150,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 9.956,
+        "p99_ms": 12.932,
+        "max_ms": 16.21,
+        "deadline_p50_ms": 16.6
+      },
+      "first": {
+        "frames": 15,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 11.289,
+        "p99_ms": 11.289,
+        "max_ms": 11.289,
+        "deadline_p50_ms": 16.6
+      },
+      "drags2and3": {
+        "frames": 30,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 12.932,
+        "p99_ms": 16.21,
+        "max_ms": 16.21,
+        "deadline_p50_ms": 16.6
+      },
+      "pre_threshold": {
+        "frames": 27,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 11.496,
+        "p99_ms": 14.769,
+        "max_ms": 14.769,
+        "deadline_p50_ms": 16.6
+      },
+      "touching": {
+        "frames": 267,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 9.956,
+        "p99_ms": 12.932,
+        "max_ms": 16.21,
+        "deadline_p50_ms": 16.6
+      },
+      "buffer300to450": {
+        "frames": 18,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 10.544,
+        "p99_ms": 10.544,
+        "max_ms": 10.544,
+        "deadline_p50_ms": 16.6
+      }
+    },
+    "target_error_p95_ms": 21,
+    "target_error_max_ms": 23,
+    "rendered": 2344,
+    "dropped": 0,
+    "frame_before_next_down": 21,
+    "play_before_next_down": 21,
+    "restored": 27,
+    "buffering_median_ms": 2847,
+    "affected_drags": 0,
+    "settled_bytes": 6619136,
+    "overlap_bytes": 568057
+  },
+  "after": {
+    "network": 4570746,
+    "reused": 13674645,
+    "reuse_pct": 74.948,
+    "buffering_total_ms": 8674,
+    "next_open_ms_by_previous_host_minus_read": {
+      "above_16k": [
+        134,
+        113,
+        112,
+        114,
+        112,
+        114
+      ],
+      "other": [
+        43,
+        17,
+        11,
+        12,
+        21,
+        15,
+        23,
+        13,
+        9,
+        12,
+        27,
+        14,
+        12,
+        15,
+        17,
+        14,
+        34,
+        20
+      ]
+    },
+    "runs": [
+      {
+        "pair": 1,
+        "end_hz": 30,
+        "rendered": 785,
+        "dropped": 0,
+        "release_to_frame_ms": [
+          null,
+          146,
+          432,
+          260,
+          35,
+          176,
+          54,
+          213,
+          211,
+          238
+        ],
+        "release_to_play_ms": [
+          null,
+          155,
+          481,
+          275,
+          39,
+          185,
+          61,
+          217,
+          216,
+          246
+        ],
+        "release_to_commit_ms": [
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          2,
+          3,
+          3,
+          2
+        ],
+        "targets_ms": [
+          43653,
+          59653,
+          43920,
+          59920,
+          44074,
+          60461,
+          44699,
+          61061,
+          45267,
+          61476
+        ],
+        "error_ms": [
+          19,
+          0,
+          0,
+          0,
+          0,
+          10,
+          0,
+          0,
+          0,
+          3
+        ],
+        "before_next_down_play": 8,
+        "before_next_down_frame": 8,
+        "buffer_to_ready_ms": [
+          1043,
+          474,
+          264,
+          32,
+          178,
+          55,
+          211,
+          208,
+          239
+        ],
+        "buffering_sum_ms": 2704,
+        "ui": {
+          "frames": 107,
+          "over": 0,
+          "above_33ms": 0,
+          "p95_ms": 10.597,
+          "p99_ms": 11.517,
+          "max_ms": 12.004,
+          "deadline_p50_ms": 16.6
+        },
+        "spike": {
+          "frames": 50,
+          "over": 0,
+          "above_33ms": 0,
+          "p95_ms": 8.172,
+          "p99_ms": 10.597,
+          "max_ms": 10.597,
+          "deadline_p50_ms": 16.6
+        },
+        "pre_threshold_drags_with_frames": 2,
+        "affected_drags": 0,
+        "over_after_buffer_ms": [],
+        "long_buffer_callbacks": [
+          {
+            "drag": 1,
+            "wait_ms": 1043,
+            "callback_ms": 337,
+            "over": false,
+            "first": {
+              "at_ms": 18828,
+              "duration_ms": 4.591,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.096,
+              "draw_ms": 1.192,
+              "sync_ms": 0.141,
+              "gpu_ms": 0.616,
+              "over": false
+            }
+          },
+          {
+            "drag": 3,
+            "wait_ms": 474,
+            "callback_ms": 329,
+            "over": false,
+            "first": {
+              "at_ms": 20616,
+              "duration_ms": 7.35,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.22,
+              "draw_ms": 2.33,
+              "sync_ms": 0.115,
+              "gpu_ms": 0.414,
+              "over": false
+            }
+          }
+        ],
+        "host": {
+          "ranges": 7,
+          "repeated": 1,
+          "settled_bytes": 2113536,
+          "overlap_bytes": 439811,
+          "covered_bytes": 1673725,
+          "resume_after_outage_ms": 527,
+          "in_flight": 1,
+          "closed": {
+            "written": 2113536,
+            "within": 439811,
+            "earlier": 472927,
+            "new": 1200798
+          },
+          "snapshot": {
+            "written": 3375104,
+            "within": 734723,
+            "earlier": 1439583,
+            "new": 1200798
+          },
+          "total_written": 11042816
+        },
+        "drag_hz": [
+          30,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "over_budget": [],
+        "client": {
+          "closed_steps": [
+            {
+              "open_after_ms": 16,
+              "offset": 8451055,
+              "network": 348256,
+              "reused": 0,
+              "host_written": 360448,
+              "host_minus_read": 12192
+            },
+            {
+              "open_after_ms": 43,
+              "offset": 11656797,
+              "network": 0,
+              "reused": 1079394,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 17,
+              "offset": 8451055,
+              "network": 335872,
+              "reused": 348256,
+              "host_written": 393216,
+              "host_minus_read": 57344
+            },
+            {
+              "open_after_ms": 134,
+              "offset": 11656797,
+              "network": 0,
+              "reused": 1079394,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 11,
+              "offset": 8858268,
+              "network": 264581,
+              "reused": 276915,
+              "host_written": 393216,
+              "host_minus_read": 128635
+            },
+            {
+              "open_after_ms": 113,
+              "offset": 12056693,
+              "network": 0,
+              "reused": 679498,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 12,
+              "offset": 8858268,
+              "network": 135192,
+              "reused": 541496,
+              "host_written": 376832,
+              "host_minus_read": 241640
+            },
+            {
+              "open_after_ms": 112,
+              "offset": 12056693,
+              "network": 69919,
+              "reused": 740888,
+              "host_written": 294912,
+              "host_minus_read": 224993
+            },
+            {
+              "open_after_ms": 114,
+              "offset": 8858268,
+              "network": 134302,
+              "reused": 676688,
+              "host_written": 294912,
+              "host_minus_read": 160610
+            }
+          ],
+          "network": {
+            "written": 1288122,
+            "within": 0,
+            "earlier": 87324,
+            "new": 1200798
+          },
+          "reused": 5422529,
+          "reuse_pct": 80.805,
+          "host_matched": {
+            "written": 2113536,
+            "within": 439811,
+            "earlier": 472927,
+            "new": 1200798
+          },
+          "badge_draws_ms": [
+            18810,
+            20602
+          ],
+          "badge_frame_ms": [
+            4.591,
+            7.35
+          ],
+          "badge_over": 0
+        },
+        "first_up_to_first_play_ms": 1052,
+        "first_gap_ms": 897,
+        "first_pair_play_count": 1
+      },
+      {
+        "pair": 2,
+        "end_hz": 30,
+        "rendered": 790,
+        "dropped": 0,
+        "release_to_frame_ms": [
+          null,
+          117,
+          570,
+          106,
+          54,
+          54,
+          62,
+          252,
+          241,
+          81
+        ],
+        "release_to_play_ms": [
+          null,
+          126,
+          606,
+          112,
+          61,
+          63,
+          70,
+          257,
+          251,
+          86
+        ],
+        "release_to_commit_ms": [
+          4,
+          5,
+          4,
+          3,
+          3,
+          2,
+          3,
+          4,
+          4,
+          2
+        ],
+        "targets_ms": [
+          43636,
+          59636,
+          43936,
+          59936,
+          44243,
+          60604,
+          44966,
+          61314,
+          45481,
+          61650
+        ],
+        "error_ms": [
+          10,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "before_next_down_play": 8,
+        "before_next_down_frame": 8,
+        "buffer_to_ready_ms": [
+          1014,
+          596,
+          104,
+          55,
+          55,
+          61,
+          250,
+          243,
+          80
+        ],
+        "buffering_sum_ms": 2458,
+        "ui": {
+          "frames": 108,
+          "over": 2,
+          "above_33ms": 0,
+          "p95_ms": 13.576,
+          "p99_ms": 17.987,
+          "max_ms": 17.995,
+          "deadline_p50_ms": 16.6
+        },
+        "spike": {
+          "frames": 50,
+          "over": 0,
+          "above_33ms": 0,
+          "p95_ms": 9.858,
+          "p99_ms": 12.769,
+          "max_ms": 12.769,
+          "deadline_p50_ms": 16.6
+        },
+        "pre_threshold_drags_with_frames": 2,
+        "affected_drags": 0,
+        "over_after_buffer_ms": [
+          [
+            24,
+            17.995
+          ]
+        ],
+        "long_buffer_callbacks": [
+          {
+            "drag": 1,
+            "wait_ms": 1014,
+            "callback_ms": 336,
+            "over": false,
+            "first": {
+              "at_ms": 18827,
+              "duration_ms": 8.753,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.121,
+              "draw_ms": 1.266,
+              "sync_ms": 0.132,
+              "gpu_ms": 1.08,
+              "over": false
+            }
+          },
+          {
+            "drag": 3,
+            "wait_ms": 596,
+            "callback_ms": 340,
+            "over": false,
+            "first": {
+              "at_ms": 20629,
+              "duration_ms": 5.343,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.102,
+              "draw_ms": 1.302,
+              "sync_ms": 0.082,
+              "gpu_ms": 0.394,
+              "over": false
+            }
+          }
+        ],
+        "host": {
+          "ranges": 6,
+          "repeated": 1,
+          "settled_bytes": 1638400,
+          "overlap_bytes": 39575,
+          "covered_bytes": 1598825,
+          "resume_after_outage_ms": 533,
+          "in_flight": 1,
+          "closed": {
+            "written": 1638400,
+            "within": 39575,
+            "earlier": 398027,
+            "new": 1200798
+          },
+          "snapshot": {
+            "written": 3014656,
+            "within": 318103,
+            "earlier": 1495755,
+            "new": 1200798
+          },
+          "total_written": 10731520
+        },
+        "drag_hz": [
+          30,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "over_budget": [
+          {
+            "at_ms": 18430,
+            "duration_ms": 17.987,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.122,
+            "draw_ms": 2.232,
+            "sync_ms": 0.209,
+            "gpu_ms": 7.185,
+            "over": true
+          },
+          {
+            "at_ms": 18515,
+            "duration_ms": 17.995,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.122,
+            "draw_ms": 2.033,
+            "sync_ms": 0.113,
+            "gpu_ms": 0.278,
+            "over": true
+          }
+        ],
+        "client": {
+          "closed_steps": [
+            {
+              "open_after_ms": 118,
+              "offset": 8451055,
+              "network": 280555,
+              "reused": 0,
+              "host_written": 294912,
+              "host_minus_read": 14357
+            },
+            {
+              "open_after_ms": 21,
+              "offset": 11656797,
+              "network": 0,
+              "reused": 1079394,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 15,
+              "offset": 8451055,
+              "network": 333168,
+              "reused": 280555,
+              "host_written": 344064,
+              "host_minus_read": 10896
+            },
+            {
+              "open_after_ms": 23,
+              "offset": 11656797,
+              "network": 0,
+              "reused": 946187,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 13,
+              "offset": 8858268,
+              "network": 329742,
+              "reused": 206510,
+              "host_written": 344064,
+              "host_minus_read": 14322
+            },
+            {
+              "open_after_ms": 9,
+              "offset": 12056693,
+              "network": 0,
+              "reused": 679498,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 12,
+              "offset": 8858268,
+              "network": 274738,
+              "reused": 536252,
+              "host_written": 376832,
+              "host_minus_read": 102094
+            },
+            {
+              "open_after_ms": 112,
+              "offset": 12056693,
+              "network": 69919,
+              "reused": 740888,
+              "host_written": 278528,
+              "host_minus_read": 208609
+            },
+            {
+              "open_after_ms": 114,
+              "offset": 8858268,
+              "network": 0,
+              "reused": 810990,
+              "host_written": 0,
+              "host_minus_read": 0
+            }
+          ],
+          "network": {
+            "written": 1288122,
+            "within": 0,
+            "earlier": 87324,
+            "new": 1200798
+          },
+          "reused": 5280274,
+          "reuse_pct": 80.389,
+          "host_matched": {
+            "written": 1638400,
+            "within": 39575,
+            "earlier": 398027,
+            "new": 1200798
+          },
+          "badge_draws_ms": [
+            18812,
+            20610
+          ],
+          "badge_frame_ms": [
+            8.753,
+            5.343
+          ],
+          "badge_over": 0
+        },
+        "first_up_to_first_play_ms": 1024,
+        "first_gap_ms": 898,
+        "first_pair_play_count": 1
+      },
+      {
+        "pair": 3,
+        "end_hz": 30,
+        "rendered": 762,
+        "dropped": 0,
+        "release_to_frame_ms": [
+          null,
+          96,
+          333,
+          35,
+          52,
+          65,
+          716,
+          731,
+          64,
+          89
+        ],
+        "release_to_play_ms": [
+          null,
+          106,
+          403,
+          40,
+          59,
+          73,
+          788,
+          811,
+          70,
+          345
+        ],
+        "release_to_commit_ms": [
+          5,
+          5,
+          2,
+          4,
+          5,
+          4,
+          4,
+          2,
+          4,
+          3
+        ],
+        "targets_ms": [
+          43688,
+          59688,
+          44001,
+          60029,
+          44409,
+          60767,
+          45114,
+          61114,
+          45114,
+          61464
+        ],
+        "error_ms": [
+          39,
+          0,
+          0,
+          10,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "before_next_down_play": 7,
+        "before_next_down_frame": 7,
+        "buffer_to_ready_ms": [
+          992,
+          396,
+          31,
+          49,
+          64,
+          777,
+          805,
+          60,
+          338
+        ],
+        "buffering_sum_ms": 3512,
+        "ui": {
+          "frames": 116,
+          "over": 4,
+          "above_33ms": 0,
+          "p95_ms": 14.901,
+          "p99_ms": 17.683,
+          "max_ms": 17.788,
+          "deadline_p50_ms": 16.6
+        },
+        "spike": {
+          "frames": 50,
+          "over": 0,
+          "above_33ms": 0,
+          "p95_ms": 10.445,
+          "p99_ms": 11.923,
+          "max_ms": 11.923,
+          "deadline_p50_ms": 16.6
+        },
+        "pre_threshold_drags_with_frames": 4,
+        "affected_drags": 0,
+        "over_after_buffer_ms": [
+          [
+            28,
+            17.205
+          ],
+          [
+            26,
+            16.875
+          ],
+          [
+            25,
+            17.683
+          ],
+          [
+            26,
+            17.788
+          ]
+        ],
+        "long_buffer_callbacks": [
+          {
+            "drag": 1,
+            "wait_ms": 992,
+            "callback_ms": 344,
+            "over": false,
+            "first": {
+              "at_ms": 18836,
+              "duration_ms": 5.582,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.099,
+              "draw_ms": 1.226,
+              "sync_ms": 0.08,
+              "gpu_ms": 0.331,
+              "over": false
+            }
+          },
+          {
+            "drag": 3,
+            "wait_ms": 396,
+            "callback_ms": 338,
+            "over": false,
+            "first": {
+              "at_ms": 20623,
+              "duration_ms": 7.28,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.11,
+              "draw_ms": 1.649,
+              "sync_ms": 0.112,
+              "gpu_ms": 0.464,
+              "over": false
+            }
+          },
+          {
+            "drag": 7,
+            "wait_ms": 777,
+            "callback_ms": 337,
+            "over": false,
+            "first": {
+              "at_ms": 24227,
+              "duration_ms": 6.101,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.133,
+              "draw_ms": 1.2,
+              "sync_ms": 0.079,
+              "gpu_ms": 0.436,
+              "over": false
+            }
+          },
+          {
+            "drag": 8,
+            "wait_ms": 805,
+            "callback_ms": 332,
+            "over": false,
+            "first": {
+              "at_ms": 25117,
+              "duration_ms": 7.874,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.193,
+              "draw_ms": 2.827,
+              "sync_ms": 0.11,
+              "gpu_ms": 0.407,
+              "over": false
+            }
+          },
+          {
+            "drag": 10,
+            "wait_ms": 338,
+            "callback_ms": 340,
+            "over": false,
+            "first": {
+              "at_ms": 26926,
+              "duration_ms": 9.136,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.257,
+              "draw_ms": 2.77,
+              "sync_ms": 0.149,
+              "gpu_ms": 0.431,
+              "over": false
+            }
+          }
+        ],
+        "host": {
+          "ranges": 7,
+          "repeated": 1,
+          "settled_bytes": 3407872,
+          "overlap_bytes": 715960,
+          "covered_bytes": 2691912,
+          "resume_after_outage_ms": 508,
+          "in_flight": 0,
+          "closed": {
+            "written": 3407872,
+            "within": 715960,
+            "earlier": 1657360,
+            "new": 1034552
+          },
+          "snapshot": {
+            "written": 3407872,
+            "within": 715960,
+            "earlier": 1657360,
+            "new": 1034552
+          },
+          "total_written": 11091968
+        },
+        "drag_hz": [
+          30,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "over_budget": [
+          {
+            "at_ms": 20313,
+            "duration_ms": 17.205,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.095,
+            "draw_ms": 1.799,
+            "sync_ms": 0.18,
+            "gpu_ms": 0.258,
+            "over": true
+          },
+          {
+            "at_ms": 21213,
+            "duration_ms": 16.875,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.092,
+            "draw_ms": 1.602,
+            "sync_ms": 0.079,
+            "gpu_ms": 0.462,
+            "over": true
+          },
+          {
+            "at_ms": 22114,
+            "duration_ms": 17.683,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.111,
+            "draw_ms": 1.21,
+            "sync_ms": 0.184,
+            "gpu_ms": 0.175,
+            "over": true
+          },
+          {
+            "at_ms": 23916,
+            "duration_ms": 17.788,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.126,
+            "draw_ms": 1.847,
+            "sync_ms": 0.098,
+            "gpu_ms": 0.291,
+            "over": true
+          }
+        ],
+        "client": {
+          "closed_steps": [
+            {
+              "open_after_ms": 23,
+              "offset": 8451055,
+              "network": 328688,
+              "reused": 0,
+              "host_written": 344064,
+              "host_minus_read": 15376
+            },
+            {
+              "open_after_ms": 27,
+              "offset": 11656797,
+              "network": 0,
+              "reused": 946187,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 14,
+              "offset": 8858268,
+              "network": 329017,
+              "reused": 0,
+              "host_written": 344064,
+              "host_minus_read": 15047
+            },
+            {
+              "open_after_ms": 12,
+              "offset": 12056693,
+              "network": 0,
+              "reused": 609326,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 15,
+              "offset": 8858268,
+              "network": 329853,
+              "reused": 329017,
+              "host_written": 344064,
+              "host_minus_read": 14211
+            },
+            {
+              "open_after_ms": 17,
+              "offset": 12056693,
+              "network": 0,
+              "reused": 740888,
+              "host_written": 0,
+              "host_minus_read": 0
+            },
+            {
+              "open_after_ms": 14,
+              "offset": 8858268,
+              "network": 346424,
+              "reused": 0,
+              "host_written": 360448,
+              "host_minus_read": 14024
+            },
+            {
+              "open_after_ms": 34,
+              "offset": 12056693,
+              "network": 330256,
+              "reused": 0,
+              "host_written": 344064,
+              "host_minus_read": 13808
+            },
+            {
+              "open_after_ms": 20,
+              "offset": 8858268,
+              "network": 330264,
+              "reused": 346424,
+              "host_written": 344064,
+              "host_minus_read": 13800
+            }
+          ],
+          "network": {
+            "written": 1994502,
+            "within": 658870,
+            "earlier": 330256,
+            "new": 1005376
+          },
+          "reused": 2971842,
+          "reuse_pct": 59.84,
+          "host_matched": {
+            "written": 2080768,
+            "within": 702152,
+            "earlier": 344064,
+            "new": 1034552
+          },
+          "badge_draws_ms": [
+            18818,
+            20604,
+            24210,
+            25101,
+            26907
+          ],
+          "badge_frame_ms": [
+            5.582,
+            7.28,
+            6.101,
+            7.874,
+            9.136
+          ],
+          "badge_over": 0
+        },
+        "first_up_to_first_play_ms": 1003,
+        "first_gap_ms": 897,
+        "first_pair_play_count": 1
+      }
+    ],
+    "windows": {
+      "ui": {
+        "frames": 331,
+        "over": 6,
+        "above_33ms": 0,
+        "p95_ms": 12.411,
+        "p99_ms": 17.683,
+        "max_ms": 17.995,
+        "deadline_p50_ms": 16.6
+      },
+      "spike": {
+        "frames": 150,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 10.21,
+        "p99_ms": 12.199,
+        "max_ms": 12.769,
+        "deadline_p50_ms": 16.6
+      },
+      "first": {
+        "frames": 15,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 12.769,
+        "p99_ms": 12.769,
+        "max_ms": 12.769,
+        "deadline_p50_ms": 16.6
+      },
+      "drags2and3": {
+        "frames": 30,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 10.668,
+        "p99_ms": 11.923,
+        "max_ms": 11.923,
+        "deadline_p50_ms": 16.6
+      },
+      "pre_threshold": {
+        "frames": 21,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 11.581,
+        "p99_ms": 12.411,
+        "max_ms": 12.411,
+        "deadline_p50_ms": 16.6
+      },
+      "touching": {
+        "frames": 261,
+        "over": 1,
+        "above_33ms": 0,
+        "p95_ms": 10.432,
+        "p99_ms": 12.411,
+        "max_ms": 17.987,
+        "deadline_p50_ms": 16.6
+      },
+      "buffer300to450": {
+        "frames": 18,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 11.581,
+        "p99_ms": 11.581,
+        "max_ms": 11.581,
+        "deadline_p50_ms": 16.6
+      }
+    },
+    "target_error_p95_ms": 19,
+    "target_error_max_ms": 39,
+    "rendered": 2337,
+    "dropped": 0,
+    "frame_before_next_down": 23,
+    "play_before_next_down": 23,
+    "restored": 27,
+    "buffering_median_ms": 2704,
+    "affected_drags": 0,
+    "settled_bytes": 7159808,
+    "overlap_bytes": 1195346
+  }
+}
