@@ -62,7 +62,6 @@ import com.juziss.localmediahub.ui.component.VolumeBrightnessPillHud
 import com.juziss.localmediahub.ui.component.rememberPlayerGestureListener
 import com.juziss.localmediahub.util.formatTime
 import com.juziss.localmediahub.viewmodel.VideoPlayerViewModel
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -264,21 +263,6 @@ fun VideoPlayerScreen(
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
-        val okClient = videoPlayerViewModel.provideHttpClient().newBuilder()
-            .cache(null) // Disable cache to prevent locking and disk thrashing on video streaming range requests
-            // Bound stalled reads. HLS playlist generation can wait up to
-            // 30 s for a transcode slot and 8 s for the first fragment.
-            .readTimeout(15, TimeUnit.SECONDS)
-            .addInterceptor { chain ->
-                val request = chain.request()
-                val source = if (request.url.encodedPath.endsWith("/hls/playlist")) {
-                    chain.withReadTimeout(45, TimeUnit.SECONDS)
-                } else {
-                    chain
-                }
-                source.proceed(request)
-            }
-            .build()
         // 离线下载的视频以 file://（本地文件）地址进入 —— OkHttpDataSource 只
         // 支持 http/https，遇到 file:// 会报 unsupported scheme 直接无法播放。
         // 本地 URI 改用 DefaultDataSource（原生支持 file:// / content://），
@@ -286,8 +270,7 @@ fun VideoPlayerScreen(
         val dataSourceFactory: androidx.media3.datasource.DataSource.Factory = if (local) {
             androidx.media3.datasource.DefaultDataSource.Factory(context)
         } else {
-            androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okClient)
-                .setUserAgent("LocalMediaHub")
+            playbackDataSourceFactory(videoPlayerViewModel.provideHttpClient())
         }
 
         val mediaSource = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context)
