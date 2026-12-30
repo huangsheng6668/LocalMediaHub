@@ -85,7 +85,10 @@ internal class SeekRangeDataSource(
                 return hit.length - position
             }
         }
-        val length = start(dataSpec)
+        // Media3 can reopen at the first unread byte after an outage. This
+        // needs the same validator as a continuation during replay.
+        val previous = recent.lastOrNull { it.count > 0 && it.end == position }
+        val length = if (previous == null) start(dataSpec) else resume(dataSpec, previous)
         if (length <= 0 || position > Long.MAX_VALUE - length) {
             recent.clear()
         } else if (eligible) {
@@ -95,8 +98,7 @@ internal class SeekRangeDataSource(
                 recent.removeAll { it.length != total || it.modified != modified }
                 // A retry at the first unread byte continues the same interval.
                 // Keep both sides of the cut available to a later demuxer seek.
-                val previous = recent.lastOrNull { it.end == position && it.count < PREFIX_LIMIT }
-                if (previous != null) {
+                if (previous != null && previous.count < PREFIX_LIMIT) {
                     recent.remove(previous)
                     recent.add(previous)
                     active = previous
@@ -125,6 +127,19 @@ internal class SeekRangeDataSource(
         }
     }
 
+    private fun resume(spec: DataSpec, prefix: Prefix): Long {
+        val next = spec.withAdditionalHeaders(mapOf("If-Unmodified-Since" to prefix.modified))
+        val remaining = start(next)
+        if (remaining != prefix.length - position || mediaVersion() != generation ||
+            !upstream.validRange(next, prefix.length, prefix.modified)
+        ) {
+            recent.clear()
+            close()
+            throw IOException("Media range changed during seek")
+        }
+        return remaining
+    }
+
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         val prefix = active ?: return upstream.read(buffer, offset, length)
@@ -148,16 +163,7 @@ internal class SeekRangeDataSource(
                 return read(buffer, offset, length)
             }
             // Never join bytes from a replacement file to an old GOP.
-            val next = prefix.spec.subrange(index)
-                .withAdditionalHeaders(mapOf("If-Unmodified-Since" to prefix.modified))
-            val remaining = start(next)
-            if (remaining != prefix.length - position || mediaVersion() != generation ||
-                !upstream.validRange(next, prefix.length, prefix.modified)
-            ) {
-                recent.clear()
-                close()
-                throw IOException("Media range changed during seek")
-            }
+            resume(prefix.spec.subrange(index), prefix)
         }
         val n = upstream.read(buffer, offset, length)
         if (n > 0) {

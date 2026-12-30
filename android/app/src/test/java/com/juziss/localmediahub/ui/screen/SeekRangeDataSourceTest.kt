@@ -246,6 +246,27 @@ class SeekRangeDataSourceTest {
         }
     }
 
+    @Test fun retryAfterOutageCannotJoinBytesFromAReplacementFile() {
+        for (changeSize in listOf(false, true)) {
+            network.extra = emptyMap()
+            val first = spec(if (changeSize) 500L else 17L)
+            fetch(first)
+            val retry = first.subrange(4)
+            network.status = 503
+            assertThrows(IOException::class.java) { fetch(retry) }
+            network.status = 0
+            if (changeSize) network.size++ else {
+                network.extra = mapOf("last-modified" to listOf("Thu, 22 Oct 2015 07:28:00 GMT"))
+            }
+            assertThrows(IOException::class.java) { fetch(retry) }
+            assertEquals(MODIFIED, network.requests.last().httpRequestHeaders["If-Unmodified-Since"])
+            val count = network.requests.size
+            assertEquals(count, network.closes)
+            fetch(first)
+            assertEquals(count + 1, network.requests.size)
+        }
+    }
+
     @Test fun returnToPreviousKeyframeAfterRetryDoesNotRefetchItsBytes() {
         // R6 recording, trial 1. Read in blocks to mirror a continuous loader.
         val initial = 9_651_853L
