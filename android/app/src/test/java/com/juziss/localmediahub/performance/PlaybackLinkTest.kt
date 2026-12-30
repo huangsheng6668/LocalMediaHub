@@ -5,6 +5,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import com.juziss.localmediahub.ui.screen.PlaybackLink
 import com.juziss.localmediahub.ui.screen.PlaybackRetryPolicy
 import com.juziss.localmediahub.ui.screen.playbackDataSourceFactory
 import java.io.ByteArrayOutputStream
@@ -87,8 +88,9 @@ class PlaybackLinkTest {
             }
         }
         val url = server.url("/api/v1/media/stream?path=movie.mp4")
-        val policy = PlaybackRetryPolicy(local = false)
-        val source = playbackDataSourceFactory(OkHttpClient()).createDataSource()
+        val link = PlaybackLink().apply { setAvailable(available.get()) }
+        val policy = PlaybackRetryPolicy(local = false, link = link)
+        val source = playbackDataSourceFactory(OkHttpClient(), link).createDataSource()
         val delays = mutableListOf<Long>()
         val errors = mutableListOf<String>()
         val bytes = ByteArrayOutputStream(WINDOW)
@@ -98,6 +100,7 @@ class PlaybackLinkTest {
         val reconnect = if (fault.outageMs > 0L) thread {
             Thread.sleep(fault.outageMs)
             available.set(true)
+            link.setAvailable(true)
         } else null
         try {
             while (bytes.size() < WINDOW) {
@@ -136,11 +139,17 @@ class PlaybackLinkTest {
             )
             assertEquals(offsets.size, calls.get())
             assertTrue(calls.get() in 1..3)
-            if (fault != Fault.LONG_OUTAGE) assertTrue("fault=$fault errors=$errors", success)
+            assertTrue("fault=$fault errors=$errors", success)
+            when (fault) {
+                Fault.BUSY, Fault.SILENT -> assertEquals(listOf(position, position), offsets.toList())
+                Fault.TRUNCATED -> assertEquals(listOf(position, position + WINDOW / 2), offsets.toList())
+                else -> assertEquals(listOf(position), offsets.toList())
+            }
             assertArrayEquals(media.copyOfRange(position.toInt(), position.toInt() + bytes.size()), bytes.toByteArray())
         } finally {
             reconnect?.join()
             policy.onLoadTaskConcluded(1L)
+            link.close()
             server.shutdown()
         }
     }

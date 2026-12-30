@@ -247,7 +247,16 @@ fun VideoPlayerScreen(
     val failure = remember(streamUrl) { mutableStateOf<PlaybackException?>(null) }
     val controllerVisible = remember(streamUrl) { mutableStateOf(true) }
 
-    val retryPolicy = remember(streamUrl) { PlaybackRetryPolicy(local) }
+    val link = remember(streamUrl) { PlaybackLink() }
+    DisposableEffect(link) {
+        val loopback = android.net.Uri.parse(streamUrl).host in setOf("localhost", "127.0.0.1", "::1", "[::1]")
+        val unregister = if (local || loopback) null else observePlaybackLink(context, link)
+        onDispose {
+            link.close()
+            unregister?.invoke()
+        }
+    }
+    val retryPolicy = remember(link) { PlaybackRetryPolicy(local, link) }
     val exoPlayer = remember(streamUrl) {
         val loadControl = DefaultLoadControl.Builder()
             // LAN playback: buffer further ahead to ride out Wi-Fi jitter,
@@ -270,7 +279,7 @@ fun VideoPlayerScreen(
         val dataSourceFactory: androidx.media3.datasource.DataSource.Factory = if (local) {
             androidx.media3.datasource.DefaultDataSource.Factory(context)
         } else {
-            playbackDataSourceFactory(videoPlayerViewModel.provideHttpClient())
+            playbackDataSourceFactory(videoPlayerViewModel.provideHttpClient(), link)
         }
 
         val mediaSource = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context)
