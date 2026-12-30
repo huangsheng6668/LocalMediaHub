@@ -1,4 +1,4 @@
-import { apiRequest, getAuthToken } from './api.js';
+import { apiRequest } from './api.js';
 import { attachVideo, loadHls } from './videoTransport.js';
 import { createRecovery } from './playbackRecovery.js';
 import {
@@ -25,6 +25,39 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
     let warmup = null;
     let buffering = null;
     let lastAnchor = 0;
+    let selecting = null;
+    let durationTimer = null;
+    let durationRequest = null;
+    let durationKnown = false;
+
+    function cancelDuration() {
+        clearTimeout(durationTimer);
+        durationRequest?.abort();
+        durationRequest = null;
+    }
+
+    function acceptDuration(seconds) {
+        if (!Number.isFinite(seconds) || seconds <= 0) return;
+        durationKnown = true;
+        cancelDuration();
+        onDuration(seconds);
+    }
+
+    async function probeDuration() {
+        if (durationKnown || durationRequest || lifetime.signal.aborted) return;
+        const controller = new AbortController();
+        durationRequest = controller;
+        try {
+            const result = await apiRequest(apiBase + '/api/v1/media/duration?path=' + encodeURIComponent(file.path),
+                { signal: controller.signal });
+            if (!controller.signal.aborted) acceptDuration(result.duration);
+        } catch {
+            // A duration miss must not prevent playback. Native metadata can
+            // still arrive later, or the next source change can probe again.
+        } finally {
+            if (durationRequest === controller) durationRequest = null;
+        }
+    }
 
     function listen(type, listener) {
         video.addEventListener(type, listener);
@@ -48,6 +81,7 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
         generation++;
         warmup?.abort();
         warmup = null;
+        selecting = null;
         recovery.reset();
         clearStatus();
     }
@@ -64,12 +98,20 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
     }
 
     function attach(kind, start) {
+        selecting = null;
         detach?.();
         strategy = kind;
         const direct = kind === 'direct';
         directStart = direct ? start : 0;
         offset = direct ? 0 : start;
         onSource(!direct);
+        // Range playback normally supplies duration in the first metadata
+        // event. Only fall back to a server probe if that event is missing.
+        clearTimeout(durationTimer);
+        if (!durationKnown) {
+            if (direct) durationTimer = setTimeout(probeDuration, 2000);
+            else probeDuration();
+        }
         const url = direct ? buildDirectStreamUrl(apiBase, file.path)
             : kind === 'none' ? buildTranscodeStreamUrl(apiBase, file.path, start)
                 : buildHlsPlaylistUrl(apiBase, file.path, start);
@@ -79,9 +121,10 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
     async function select(transcode, start) {
         const id = ++generation;
         if (!transcode) return attach('direct', start);
+        selecting = { start };
         await loadHls();
         if (id !== generation || lifetime.signal.aborted) return;
-        attach(resolveHlsStrategy(video), start);
+        attach(resolveHlsStrategy(video), selecting.start);
     }
 
     async function reanchor(target) {
@@ -95,16 +138,22 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
         onStatus('定位中…');
         if (strategy === 'hlsjs') {
             const url = buildHlsPlaylistUrl(apiBase, file.path, start);
-            const token = getAuthToken(url);
-            const timer = setTimeout(() => controller.abort(), 10000);
             try {
-                const res = await fetch(url, {
-                    signal: controller.signal, cache: 'no-store', mode: 'same-origin',
-                    headers: token ? { Authorization: 'Bearer ' + token } : {},
+                await apiRequest(url, {
+                    statusOnly: true, timeoutMs: 35000, signal: controller.signal,
+                    cache: 'no-store', redirect: 'error',
                 });
-                await res.text();
-            } catch { /* The transport handles any errors after the swap. */ }
-            finally { clearTimeout(timer); }
+            } catch (error) {
+                if (id !== generation) return;
+                warmup = null;
+                // Leave the previous frame on screen. Never attach an already
+                // rejected playlist. Only a user action resets the retry budget.
+                failed({
+                    status: error.status ?? 0, retryAfter: error.retryAfter,
+                    retry: () => reanchor(start),
+                });
+                return;
+            }
         }
         if (id !== generation) return;
         warmup = null;
@@ -113,7 +162,7 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
     }
 
     function fallback(message) {
-        if (strategy !== 'direct' || !video.currentSrc) return;
+        if (strategy !== 'direct' || selecting || !video.currentSrc) return;
         if (incompatible.size >= 128) incompatible.delete(incompatible.values().next().value);
         incompatible.add(file.path);
         onNotice(message);
@@ -122,7 +171,7 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
     }
 
     listen('error', () => {
-        if (!strategy || strategy === 'hlsjs' || warmup || !video.currentSrc || recovery.pending) return;
+        if (selecting || !strategy || strategy === 'hlsjs' || warmup || !video.currentSrc || recovery.pending) return;
         const code = video.error?.code;
         if (code === 2) failed({ status: 0 });
         else if (isUnsupportedMediaError(code)) {
@@ -134,9 +183,7 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
         if (!video.videoWidth) fallback('浏览器无法解码该视频画面，已自动切换转码');
     });
     listen('durationchange', () => {
-        if (strategy === 'direct' && Number.isFinite(video.duration) && video.duration > 0) {
-            onDuration(video.duration);
-        }
+        if (strategy === 'direct') acceptDuration(video.duration);
     });
     listen('waiting', () => {
         recovery.interrupted();
@@ -146,7 +193,7 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
         }, 300);
     });
     listen('playing', () => {
-        if (warmup) return;
+        if (warmup || video.paused) return;
         recovery.playing(Date.now());
         clearStatus();
     });
@@ -162,13 +209,8 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
 
     return {
         position,
-        async start(start) {
-            await select(!shouldTryDirectPlay(file.name) || incompatible.has(file.path), start);
-            const { signal } = lifetime;
-            if (signal.aborted) return;
-            apiRequest(apiBase + '/api/v1/media/duration?path=' + encodeURIComponent(file.path), { signal })
-                .then(data => { if (!signal.aborted && data.duration > 0) onDuration(data.duration); })
-                .catch(() => { if (!signal.aborted) console.warn('无法获取视频时长'); });
+        start(start) {
+            return select(!shouldTryDirectPlay(file.name) || incompatible.has(file.path), start);
         },
         toggle() {
             wantPlay = video.paused;
@@ -177,13 +219,19 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
             return wantPlay;
         },
         switchSource() {
+            const transcode = !selecting && strategy === 'direct';
+            const start = selecting?.start ?? Math.floor(position());
             cancelPending();
-            return select(strategy === 'direct', Math.floor(position()));
+            return select(transcode, start);
         },
         seek(target) {
+            if (selecting) {
+                selecting.start = Math.floor(target);
+                return;
+            }
             const range = video.seekable;
             const end = range.length ? range.end(range.length - 1) : null;
-            const superseded = !!warmup;
+            const superseded = !!warmup || recovery.pending;
             cancelPending();
             if (strategy !== 'direct' && (superseded || needsHlsRestart(target, offset, end))) {
                 return reanchor(target);
@@ -194,6 +242,7 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
         dispose() {
             if (lifetime.signal.aborted) return;
             lifetime.abort();
+            cancelDuration();
             wantPlay = false;
             cancelPending();
             listeners.forEach(remove => remove());
