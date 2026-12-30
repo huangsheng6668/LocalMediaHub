@@ -7,7 +7,6 @@ import (
 	"net/http"
 	_ "net/http/pprof"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/labstack/echo/v4"
@@ -24,19 +23,16 @@ import (
 )
 
 type Server struct {
-	Echo         *echo.Echo
-	Config       *config.Config
-	IP           string
-	Scanner      *service.Scanner
-	Tags         *service.TagsService
-	Library      *service.LibraryService
-	Streaming    *service.StreamingService
-	Thumbnail    *service.ThumbnailService
-	Handler      *handler.Handler
-	httpServer   *http.Server
-	preGenCtx    context.Context
-	preGenCancel context.CancelFunc
-	preGenMu     sync.Mutex
+	Echo       *echo.Echo
+	Config     *config.Config
+	IP         string
+	Scanner    *service.Scanner
+	Tags       *service.TagsService
+	Library    *service.LibraryService
+	Streaming  *service.StreamingService
+	Thumbnail  *service.ThumbnailService
+	Handler    *handler.Handler
+	httpServer *http.Server
 	// bleListenerCtx is cancelled on Stop() to terminate the long-lived
 	// CMD_API_REQ dispatcher (ble.Central.RunApiListener). Nil when BLE is
 	// unavailable or no provider was wired.
@@ -105,24 +101,8 @@ func New(cfg *config.Config) (*Server, error) {
 		Thumbnail: thumbnailService,
 	}
 
-	scanner.OnScanComplete = func(files []models.MediaFile) {
-		s.preGenMu.Lock()
-		if s.preGenCancel != nil {
-			s.preGenCancel()
-		}
-		var ctx context.Context
-		ctx, s.preGenCancel = context.WithCancel(context.Background())
-		s.preGenMu.Unlock()
-
-		// Round 32 Task 6: 分层预热。
-		// Tier 1 来源：HotDirs(64) 返回 per-directory 访问计数 Top-64 的集合
-		//   （来自 hotDirTracker，聚合自所有交互请求路径，5min+Shutdown 持久化）。
-		// Tier 2 来源：cfg.Scan.GetRoots() 的根目录下直接文件，作为浏览入口。
-		// Tier 3（其他深层文件）由 PreGen 跳过，依赖懒生成。
-		hotDirs := s.Thumbnail.HotDirs(64)
-		scanRoots := cfg.Scan.GetRoots()
-
-		s.Thumbnail.PreGenerateThumbnails(files, ctx, hotDirs, scanRoots)
+	scanner.OnScanComplete = func(ctx context.Context, files []models.MediaFile, roots []string) {
+		thumbnailService.PreGenerateThumbnails(files, ctx, thumbnailService.HotDirs(64), roots)
 	}
 
 	// Install the completion handler before filesystem events can trigger a walk.
@@ -499,7 +479,10 @@ func (s *Server) Start() error {
 }
 
 func (s *Server) Stop() error {
-	// Cancel any in-flight background scan so it doesn't keep walking the FS.
+	// An in-progress thumbnail can be shared with a player and runs under
+	// the thumbnail service context. Cancel its external tools before waiting
+	// for scan callbacks, including a callback blocked on a shared render.
+	s.Thumbnail.Shutdown()
 	s.Scanner.Shutdown()
 	// Stop the BLE API-request listener (no-op when BLE was unavailable at
 	// startup — bleListenerCancel is nil in that case).
@@ -516,16 +499,6 @@ func (s *Server) Stop() error {
 			fmt.Printf("Warning: failed to close library database: %v\n", err)
 		}
 	}
-	// Cancel thumbnail pre-generation (preGenCancel is nil until the first scan
-	// completes — guard against nil to avoid a panic).
-	s.preGenMu.Lock()
-	if s.preGenCancel != nil {
-		s.preGenCancel()
-	}
-	s.preGenMu.Unlock()
-	// Flush duration cache (durations.json) and cancel debounce goroutines.
-	// Idempotent and safe to call even if nothing was ever cached.
-	s.Thumbnail.Shutdown()
 	// Drain in-flight requests (notably folder-zip downloads) before returning,
 	// so Ctrl+C / tray-quit doesn't corrupt a half-written download.
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

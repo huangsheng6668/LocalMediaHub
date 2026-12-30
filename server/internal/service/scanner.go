@@ -13,17 +13,20 @@ import (
 // it retires the current walk before a new one can publish an index.
 type Scanner struct {
 	scanExtensions
-	walk           func(context.Context, []string) (scanIndex, error)
-	OnScanComplete func(files []models.MediaFile)
+	walk func(context.Context, []string) (scanIndex, error)
+	// Install before starting the watcher. A callback belongs to the published
+	// index, independent of the reader that requested it.
+	OnScanComplete func(ctx context.Context, files []models.MediaFile, roots []string)
 
 	mu sync.RWMutex
 	scanIndex
-	roots     []string
-	cacheTime time.Time
-	cacheTTL  time.Duration
-	active    *scanRun
-	closed    bool
-	workers   sync.WaitGroup
+	roots            []string
+	cacheTime        time.Time
+	cacheTTL         time.Duration
+	active           *scanRun
+	cancelCompletion context.CancelFunc
+	closed           bool
+	workers          sync.WaitGroup
 
 	watcher *scanWatch
 
@@ -157,8 +160,18 @@ func (s *Scanner) finish(run *scanRun, index scanIndex, err error) {
 	}
 	s.active = nil
 	run.index, run.err = index, err
-	callback := s.OnScanComplete
+	callback, roots := s.OnScanComplete, s.roots
+	var completion context.Context
 	if err == nil {
+		// Replace the previous callback's context in publication order,
+		// before either worker can race to start pre-generation.
+		s.cancelCompletionLocked()
+		if callback != nil {
+			var cancel context.CancelFunc
+			completion, cancel = context.WithCancel(context.Background())
+			s.cancelCompletion = cancel
+			defer cancel()
+		}
 		s.scanIndex = index
 		s.cacheTime = time.Now()
 		s.writeSnapshotLocked()
@@ -169,14 +182,28 @@ func (s *Scanner) finish(run *scanRun, index scanIndex, err error) {
 	close(run.done)
 	s.mu.Unlock()
 
-	if err == nil && callback != nil {
+	// Readers have already been released. Keep the callback in this worker
+	// so Shutdown waits until it has actually stopped.
+	if completion != nil && completion.Err() == nil {
 		files := make([]models.MediaFile, 0, len(index.cache["image"])+len(index.cache["video"]))
 		for _, f := range index.cache["all"] {
+			if completion.Err() != nil {
+				return
+			}
 			if f.MediaType != "text" {
 				files = append(files, f)
 			}
 		}
-		go callback(files)
+		if completion.Err() == nil {
+			callback(completion, files, slices.Clone(roots))
+		}
+	}
+}
+
+func (s *Scanner) cancelCompletionLocked() {
+	if s.cancelCompletion != nil {
+		s.cancelCompletion()
+		s.cancelCompletion = nil
 	}
 }
 
@@ -198,6 +225,7 @@ func (s *Scanner) InvalidateCache() {
 
 func (s *Scanner) invalidateLocked() {
 	s.cancelActiveLocked()
+	s.cancelCompletionLocked()
 	s.scanIndex = scanIndex{}
 	s.cacheTime = time.Time{}
 	s.snapshotEpoch++
@@ -208,6 +236,7 @@ func (s *Scanner) Shutdown() {
 	s.mu.Lock()
 	s.closed = true
 	s.cancelActiveLocked()
+	s.cancelCompletionLocked()
 	watcher := s.watcher
 	s.watcher = nil
 	s.mu.Unlock()

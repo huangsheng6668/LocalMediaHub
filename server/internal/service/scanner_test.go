@@ -8,7 +8,6 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -78,7 +77,7 @@ func TestScanner(t *testing.T) {
 
 	// Test TriggerScan and callback
 	callbackCalled := make(chan bool, 1)
-	scanner.OnScanComplete = func(completeFiles []models.MediaFile) {
+	scanner.OnScanComplete = func(_ context.Context, completeFiles []models.MediaFile, _ []string) {
 		assert.Len(t, completeFiles, 3)
 		callbackCalled <- true
 	}
@@ -644,33 +643,21 @@ func TestScanTextOnScanCompleteFilter(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "novel.txt"), []byte("hello"), 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "clip.mp4"), []byte("x"), 0644))
 
-	var got []models.MediaFile
-	var gotMu sync.Mutex
+	got := make(chan []models.MediaFile, 1)
 	scanner := NewScanner([]string{".mp4"}, nil, []string{".txt"})
-	scanner.OnScanComplete = func(files []models.MediaFile) {
-		gotMu.Lock()
-		got = append(got, files...)
-		gotMu.Unlock()
+	defer scanner.Shutdown()
+	scanner.OnScanComplete = func(_ context.Context, files []models.MediaFile, _ []string) {
+		got <- files
 	}
-	_, err := scanner.Scan(context.Background(), []string{dir})
+	_, err := scanner.Scan(t.Context(), []string{dir})
 	require.NoError(t, err)
-
-	// 回调在 goroutine 中触发；轮询等待，最多 1s。
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		gotMu.Lock()
-		n := len(got)
-		gotMu.Unlock()
-		if n > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case files := <-got:
+		require.Len(t, files, 1, "OnScanComplete should receive only non-text files")
+		assert.Equal(t, "video", files[0].MediaType)
+	case <-time.After(time.Second):
+		t.Fatal("no completion callback")
 	}
-
-	gotMu.Lock()
-	defer gotMu.Unlock()
-	require.Len(t, got, 1, "OnScanComplete should receive only non-text files")
-	assert.Equal(t, "video", got[0].MediaType)
 }
 
 // TestScannerOutputIsSorted 验证 Scan 返回的 allFiles 切片按 Path 字典序升序排列。

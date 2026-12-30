@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -172,5 +173,76 @@ func TestScannerLastReaderCancelsWalkButNotAdminRefresh(t *testing.T) {
 			s.Shutdown()
 			<-stopped
 		})
+	}
+}
+
+func TestScannerCompletionBelongsToPublishedIndex(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewScanner(nil, nil, nil)
+		s.walk = func(context.Context, []string) (scanIndex, error) {
+			return buildScanIndex([]models.MediaFile{}, nil), nil
+		}
+		started := make(chan context.Context, 3)
+		exited := make(chan struct{}, 3)
+		release := make(chan struct{})
+		s.OnScanComplete = func(ctx context.Context, _ []models.MediaFile, roots []string) {
+			started <- ctx
+			<-ctx.Done()
+			<-release // simulate cleanup after the cancellation signal
+			exited <- struct{}{}
+		}
+		publish := func() context.Context {
+			_, err := s.Scan(t.Context(), nil)
+			require.NoError(t, err)
+			return <-started
+		}
+		first := publish()
+		second := publish()
+		require.ErrorIs(t, first.Err(), context.Canceled)
+		require.NoError(t, second.Err(), "old callback cannot take over the new generation")
+		s.InvalidateCache()
+		require.ErrorIs(t, second.Err(), context.Canceled)
+		last := publish()
+		stopped := make(chan struct{})
+		go func() {
+			s.Shutdown()
+			close(stopped)
+		}()
+		synctest.Wait()
+		require.ErrorIs(t, last.Err(), context.Canceled)
+		select {
+		case <-stopped:
+			t.Fatal("Shutdown returned before callbacks finished cleanup")
+		default:
+		}
+		close(release)
+		<-stopped
+		require.Len(t, exited, 3)
+	})
+}
+
+func TestScannerWarmupUsesPublishedRoots(t *testing.T) {
+	root := t.TempDir()
+	requested := []string{root}
+	s := NewScanner(nil, nil, nil)
+	defer s.Shutdown()
+	result := make(chan string, 1)
+	release := make(chan struct{})
+	s.OnScanComplete = func(ctx context.Context, _ []models.MediaFile, roots []string) {
+		select {
+		case <-release:
+			result <- roots[0]
+		case <-ctx.Done():
+		}
+	}
+	_, err := s.Scan(t.Context(), requested)
+	require.NoError(t, err)
+	requested[0] = "another-root"
+	close(release)
+	select {
+	case got := <-result:
+		require.Equal(t, root, got)
+	case <-time.After(2 * time.Second):
+		t.Fatal("warmup did not receive the published roots")
 	}
 }
