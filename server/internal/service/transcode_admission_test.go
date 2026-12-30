@@ -105,3 +105,34 @@ func TestTranscodeQueueBoundedAndShared(t *testing.T) {
 	s.CloseHLS()
 	require.Len(t, s.transcodeReservations, 1)
 }
+
+func TestCloseWaitsForLegacyPipesAndReleasesPendingSlot(t *testing.T) {
+	s := NewStreamingService("", nil, 1)
+	release, ok := s.acquireTranscodeSlot(t.Context())
+	require.True(t, ok)
+	defer release()
+	ctx, finish, ok := s.trackPipe(t.Context())
+	require.True(t, ok)
+	done := make(chan struct{})
+	go func() {
+		s.CloseHLS()
+		close(done)
+	}()
+	select {
+	case <-ctx.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("pipe not cancelled")
+	}
+	select {
+	case <-done:
+		t.Fatal("returned before pipe cleanup")
+	default:
+	}
+	_, ok = s.acquireTranscodeSlot(ctx)
+	require.False(t, ok)
+	finish()
+	<-done
+	_, _, ok = s.trackPipe(t.Context())
+	require.False(t, ok)
+	require.Len(t, s.transcodeReservations, 1)
+}

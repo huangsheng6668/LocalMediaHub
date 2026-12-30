@@ -510,7 +510,13 @@ func (s *Server) Stop() error {
 // timeout, still release queued jobs and reap ffmpeg before returning.
 func (s *Server) drainHTTP(ctx context.Context) error {
 	defer s.Streaming.CloseHLS()
-	return s.httpServer.Shutdown(ctx)
+	if err := s.httpServer.Shutdown(ctx); err != nil {
+		// Shutdown leaves active sockets open on timeout. Unblock writers
+		// before waiting for their child processes to be reaped.
+		_ = s.httpServer.Close()
+		return err
+	}
+	return nil
 }
 
 // getAllLocalIPs delegates to the shared netutil implementation so the CORS

@@ -102,6 +102,8 @@ type StreamingService struct {
 	// A reservation covers running and queued work. HLS joins do not
 	// reserve again, and a saturated queue cannot grow the session map.
 	transcodeReservations chan struct{}
+	pipeLifetime          context.Context
+	stopPipes             context.CancelFunc
 	// activeSessions counts sessions between acquire and release, exposed
 	// via TranscodeStatus for the admin endpoint.
 	activeSessions atomic.Int64
@@ -131,7 +133,10 @@ func NewStreamingService(ffmpegPath string, encoderPreference []string, maxSessi
 		sem = make(chan struct{}, maxSessions)
 		reservations = make(chan struct{}, min(maxSessions, math.MaxInt-transcodeQueueLimit)+transcodeQueueLimit)
 	}
+	pipeLifetime, stopPipes := context.WithCancel(context.Background())
 	return &StreamingService{
+		pipeLifetime:          pipeLifetime,
+		stopPipes:             stopPipes,
 		ffmpegPath:            ffmpegPath,
 		prober:                newEncoderProber(encoderPreference),
 		transcodeSem:          sem,
@@ -305,6 +310,25 @@ func (s *StreamingService) ServeFile(w http.ResponseWriter, r *http.Request, fil
 	return nil
 }
 
+// Register before starting a legacy encoder or waiting for capacity. Closing
+// the service cancels both phases and waits for cmd.Wait, even if HTTP drain
+// timed out. Serialize Add with CloseHLS just like HLS worker registration.
+func (s *StreamingService) trackPipe(parent context.Context) (context.Context, func(), bool) {
+	s.hlsMu.Lock()
+	defer s.hlsMu.Unlock()
+	if s.pipeLifetime.Err() != nil || parent.Err() != nil {
+		return nil, nil, false
+	}
+	s.hlsWorkers.Add(1)
+	ctx, cancel := context.WithCancel(parent)
+	unregister := context.AfterFunc(s.pipeLifetime, cancel)
+	return ctx, func() {
+		unregister()
+		cancel()
+		s.hlsWorkers.Done()
+	}, true
+}
+
 // serveTranscoded pipes ffmpeg stdout to the response writer.
 func (s *StreamingService) serveTranscoded(w http.ResponseWriter, r *http.Request, filePath string) error {
 	// 进入子进程 argv 前净化工具路径与媒体路径（CWE-78 边界）
@@ -327,16 +351,22 @@ func (s *StreamingService) serveTranscoded(w http.ResponseWriter, r *http.Reques
 		startSec = parsed
 	}
 
+	ctx, finish, open := s.trackPipe(r.Context())
+	if !open {
+		return ErrTranscodeSlotUnavailable
+	}
+	defer finish()
+
 	// Frozen wire contract (spec 3.2): the client vcodec value is an
 	// allowlist lookup key only — never interpolated into argv.
 	enc := resolveVCodecParam(r.URL.Query().Get("vcodec"), s.prober.isUsable, s.prober.resolve())
 	args := buildTranscodeArgs(filePath, startSec, enc)
 
-	wait, cancelWait := context.WithTimeout(r.Context(), transcodeSlotWait)
+	wait, cancelWait := context.WithTimeout(ctx, transcodeSlotWait)
 	release, acquired := s.acquireTranscodeSlot(wait)
 	cancelWait()
 	if !acquired {
-		if r.Context().Err() != nil {
+		if ctx.Err() != nil {
 			return nil
 		}
 		return ErrTranscodeSlotUnavailable
@@ -350,13 +380,6 @@ func (s *StreamingService) serveTranscoded(w http.ResponseWriter, r *http.Reques
 	slog.Info("transcode session started", "encoder", enc.Name, "file", filepath.Base(filePath), "startSec", startSec)
 	started := time.Now()
 	var written int64
-
-	// Phase 8 T5-02: bind ffmpeg lifetime to the client's request context.
-	// When the client disconnects (or the server shuts down), r.Context()
-	// is cancelled, which kills ffmpeg — preventing orphaned processes
-	// that would keep transcode CPU/disk long after the client is gone.
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	// Windows ffmpeg subprocess may not respond to CTRL_BREAK_EVENT that
@@ -415,7 +438,7 @@ func (s *StreamingService) serveTranscoded(w http.ResponseWriter, r *http.Reques
 
 	waitErr := cmd.Wait()
 	elapsed := time.Since(started).Round(time.Millisecond).String()
-	if r.Context().Err() != nil {
+	if ctx.Err() != nil {
 		slog.Info("transcode session ended", "encoder", enc.Name, "bytes", written, "elapsed", elapsed, "reason", "client disconnect")
 		return nil
 	}

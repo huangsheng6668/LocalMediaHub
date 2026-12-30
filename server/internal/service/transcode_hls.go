@@ -536,7 +536,7 @@ func (s *StreamingService) startHlsReaper() {
 	})
 }
 
-// CloseHLS stops the reaper and kills every running session; completed
+// CloseHLS stops the reaper, legacy pipes and running sessions. Completed
 // sessions stay on disk as cache for the next process. Wired into
 // Server.Stop.
 func (s *StreamingService) CloseHLS() {
@@ -545,6 +545,7 @@ func (s *StreamingService) CloseHLS() {
 	case <-s.hlsStop:
 	default:
 		close(s.hlsStop)
+		s.stopPipes()
 		for _, sess := range s.hlsSessions {
 			if sess.Running() && sess.cancel != nil {
 				sess.cancel()
