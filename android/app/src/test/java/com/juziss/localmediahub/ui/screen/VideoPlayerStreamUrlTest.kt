@@ -35,4 +35,10 @@ class VideoPlayerStreamUrlTest {
         val dirty = base + "&transcode=true"
         assertEquals(base, buildStreamUrl(dirty, transcode = false))
     }
+
+    @Test
+    fun switchingBackToOriginalPreservesEncodedPathWhenTranscodeFlagCameFirst() {
+        val prefixed = base.replace("?path", "?transcode=true&start=4&path")
+        assertEquals(base, buildStreamUrl(prefixed, transcode = false))
+    }
 }

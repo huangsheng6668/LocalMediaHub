@@ -96,6 +96,7 @@ class VideoPlayerActivity : ComponentActivity() {
             LocalMediaHubTheme {
                 VideoPlayerScreen(
                     streamUrl = streamUrl,
+                    title = file.name,
                     initialPositionMs = initialPositionMs,
                     onProgress = { positionMs, durationMs ->
                         appScope.launch {

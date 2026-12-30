@@ -5,15 +5,20 @@ import android.content.Context
 import android.media.AudioManager
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.juziss.localmediahub.R
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 data class SeekState(
@@ -78,12 +83,14 @@ fun rememberPlayerGestureListener(
     val currentOnVolumeIndicatorChange = rememberUpdatedState(onVolumeIndicatorChange)
     val currentOnPlayPauseIndicatorChange = rememberUpdatedState(onPlayPauseIndicatorChange)
     val currentOnDoubleTapSeek = rememberUpdatedState(onDoubleTapSeek)
+    val scope = rememberCoroutineScope()
     return remember(exoPlayer) {
         var gestureStartX = 0f
         var gestureStartY = 0f
         var isDragging = false
         var isHorizontal: Boolean? = null
-        var lastTapTime = 0L
+        var pendingTap: Job? = null
+        var secondTap = false
         var brightnessStart = 0f
         var volumeStart = 0
         var initialPlayerPosition = 0L
@@ -130,6 +137,9 @@ fun rememberPlayerGestureListener(
                         return@OnTouchListener false
                     }
 
+                    secondTap = pendingTap?.isActive == true
+                    pendingTap?.cancel()
+                    pendingTap = null
                     gestureActive = true
                     gestureStartX = event.x
                     gestureStartY = event.y
@@ -243,14 +253,16 @@ fun rememberPlayerGestureListener(
                     }
                     gestureActive = false
 
-                    if (isDragging) {
+                    if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        lastSeekTargetPosition = -1L
+                        if (currentSeekState.isSeeking) currentOnSeekStateChange.value(SeekState())
+                    } else if (isDragging) {
                         if (currentSeekState.isSeeking) {
                             currentSeekState = currentSeekState.copy(isSeeking = false)
                             currentOnSeekStateChange.value(currentSeekState)
                         }
                     } else if (event.actionMasked == MotionEvent.ACTION_UP) {
-                        val now = System.currentTimeMillis()
-                        if (now - lastTapTime < 300) {
+                        if (secondTap) {
                             val x = event.x
                             val width = viewWidth
                             if (currentOnDoubleTapSeek.value != null && x < width * 0.35f) {
@@ -279,17 +291,26 @@ fun rememberPlayerGestureListener(
                                     )
                                 }
                             }
-                            lastTapTime = 0L
                         } else {
-                            // Single tap: toggle control bar visibility
-                            lastTapTime = now
-                            playerView?.showController()
+                            // Defer the single tap until a double tap has been ruled out.
+                            // Showing controls immediately routes tap two to Media3.
+                            pendingTap = scope.launch {
+                                delay(ViewConfiguration.getDoubleTapTimeout().toLong())
+                                if (playerView != null && playerView.isAttachedToWindow &&
+                                    playerView.player === exoPlayer && playerView.useController
+                                ) {
+                                    playerView.showController()
+                                }
+                            }
                         }
                     }
                     isDragging = false
                 }
+                else -> return@OnTouchListener gestureActive
             }
-            false
+            // Native controls receive their own touch stream when visible.
+            // Consume our gestures so PlayerView cannot also toggle controls.
+            true
         }
     }
 }

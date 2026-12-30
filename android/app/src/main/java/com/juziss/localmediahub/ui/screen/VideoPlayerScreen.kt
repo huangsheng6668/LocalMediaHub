@@ -1,15 +1,9 @@
 package com.juziss.localmediahub.ui.screen
 
-import com.juziss.localmediahub.ui.component.SeekState
-import com.juziss.localmediahub.ui.component.GestureIndicator
-import com.juziss.localmediahub.ui.component.rememberPlayerGestureListener
-
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.media.AudioManager
-import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.activity.compose.BackHandler
@@ -22,30 +16,31 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -56,23 +51,21 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import androidx.compose.ui.res.stringResource
-import androidx.hilt.navigation.compose.hiltViewModel
 import com.juziss.localmediahub.R
 import com.juziss.localmediahub.VideoPlayerActivity
+import com.juziss.localmediahub.pip.PipController
 import com.juziss.localmediahub.pip.PipControllerStore
+import com.juziss.localmediahub.ui.component.DoubleTapSeekRippleOverlay
+import com.juziss.localmediahub.ui.component.GestureIndicator
+import com.juziss.localmediahub.ui.component.SeekState
+import com.juziss.localmediahub.ui.component.VolumeBrightnessPillHud
+import com.juziss.localmediahub.ui.component.rememberPlayerGestureListener
+import com.juziss.localmediahub.util.formatTime
 import com.juziss.localmediahub.viewmodel.VideoPlayerViewModel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
-
-
-
-import androidx.compose.ui.res.vectorResource
-import com.juziss.localmediahub.pip.PipController
-import com.juziss.localmediahub.ui.component.DoubleTapSeekRippleOverlay
-import com.juziss.localmediahub.ui.component.VolumeBrightnessPillHud
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Builds a stream URL for the given base and transcode flag.
@@ -87,13 +80,18 @@ import com.juziss.localmediahub.ui.component.VolumeBrightnessPillHud
  * the /stream path suffix is then swapped for /hls/playlist.
  */
 internal fun buildStreamUrl(baseUrl: String, transcode: Boolean): String {
-    var clean = baseUrl
-        .replace(Regex("[?&]transcode=true"), "")
-        .replace(Regex("[?&]start=[^&]*"), "")
-    clean = clean.replace("?&", "?").removeSuffix("?").removeSuffix("&")
-
-    if (!transcode) return clean
-    return clean.replace(Regex("/stream(\\?|$)"), "/hls/playlist$1")
+    if (isLocalStreamUri(baseUrl)) return baseUrl
+    val path = baseUrl.substringBefore('?')
+    val endpoint = if (transcode && path.endsWith("/stream")) {
+        path.removeSuffix("/stream") + "/hls/playlist"
+    } else {
+        path
+    }
+    // Preserve the encoding of media paths, even when transcode/start came first.
+    val query = baseUrl.substringAfter('?', "").split('&')
+        .filterNot { it.isEmpty() || it.substringBefore('=') in setOf("transcode", "start") }
+        .joinToString("&")
+    return if (query.isEmpty()) endpoint else "$endpoint?$query"
 }
 
 /**
@@ -107,7 +105,7 @@ internal fun buildPlaybackMediaItem(
     streamUrl: String,
     transcode: Boolean = streamUrl.contains("transcode=true"),
 ): MediaItem {
-    if (!transcode) return MediaItem.fromUri(streamUrl)
+    if (!transcode) return MediaItem.fromUri(buildStreamUrl(streamUrl, false))
     return MediaItem.Builder()
         .setUri(buildStreamUrl(streamUrl, true))
         .setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -198,6 +196,7 @@ internal fun shouldFallbackForMissingFirstFrame(
 @Composable
 fun VideoPlayerScreen(
     streamUrl: String,
+    title: String,
     initialPositionMs: Long = 0L,
     onProgress: (positionMs: Long, durationMs: Long) -> Unit = { _, _ -> },
     onBack: () -> Unit,
@@ -241,6 +240,13 @@ fun VideoPlayerScreen(
         onProgress(positionMs, durationMs)
     }
 
+    val local = isLocalStreamUri(streamUrl)
+    val transcodeEnabledState = rememberSaveable(streamUrl) {
+        mutableStateOf(!local && streamUrl.contains("transcode=true"))
+    }
+    val failure = remember(streamUrl) { mutableStateOf<PlaybackException?>(null) }
+    val controllerVisible = remember(streamUrl) { mutableStateOf(true) }
+
     val exoPlayer = remember(streamUrl) {
         val loadControl = DefaultLoadControl.Builder()
             // LAN playback: buffer further ahead to ride out Wi-Fi jitter,
@@ -270,8 +276,7 @@ fun VideoPlayerScreen(
         // 支持 http/https，遇到 file:// 会报 unsupported scheme 直接无法播放。
         // 本地 URI 改用 DefaultDataSource（原生支持 file:// / content://），
         // 远端流保持 OkHttp 工厂（Bearer token 注入 + 超时调优）。
-        val isLocalUri = isLocalStreamUri(streamUrl)
-        val dataSourceFactory: androidx.media3.datasource.DataSource.Factory = if (isLocalUri) {
+        val dataSourceFactory: androidx.media3.datasource.DataSource.Factory = if (local) {
             androidx.media3.datasource.DefaultDataSource.Factory(context)
         } else {
             androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(okClient)
@@ -294,9 +299,11 @@ fun VideoPlayerScreen(
             .setRenderersFactory(renderersFactory)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSource)
+            .setSeekBackIncrementMs(10_000L)
+            .setSeekForwardIncrementMs(10_000L)
             .build().apply {
                 setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
-                setMediaItem(buildPlaybackMediaItem(streamUrl))
+                setMediaItem(buildPlaybackMediaItem(streamUrl, transcodeEnabledState.value))
                 // Sync seek before prepare — valid for direct streams AND
                 // HLS playlists (ExoPlayer clamps to the seekable range
                 // once the manifest loads).
@@ -355,9 +362,9 @@ fun VideoPlayerScreen(
     // DisposableEffect(exoPlayer) that captures it. Using explicit MutableState
     // (not `by` delegate) so the anonymous Player.Listener inner class can
     // write `.value` — Kotlin forbids writing delegated vars from inner classes.
-    val isBufferingState = remember { mutableStateOf(false) }
+    val isBufferingState = remember(exoPlayer) { mutableStateOf(exoPlayer.playbackState == Player.STATE_BUFFERING) }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, exoPlayer) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
@@ -408,12 +415,6 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Whether the current stream is transcoded. Explicit MutableState (no
-    // delegate) because the Player.Listener inner class below writes it when
-    // the auto transcode fallback fires — same convention as
-    // isBufferingState above.
-    val transcodeEnabledState = remember { mutableStateOf(streamUrl.contains("transcode=true")) }
-
     // Phase C (spec 2026-09-03-android-transcode-fallback): one-shot flag,
     // keyed on streamUrl so switching videos resets it. Explicit state for
     // the same inner-class-write reason.
@@ -423,20 +424,22 @@ fun VideoPlayerScreen(
     // raise onPlayerError, so watch for a missing first frame instead.
     val hasRenderedFirstFrameState = remember(streamUrl) { mutableStateOf(false) }
 
-    // Shared by the error path and the first-frame watchdog so the swap
-    // logic cannot drift between them.
-    val triggerTranscodeFallback: (Long, String) -> Unit = { posMs, reason ->
-        val at = posMs.coerceAtLeast(0L)
-        autoFallbackAttemptedState.value = true
+    // Replacing a MediaItem does not change playWhenReady. Preserve pauses from
+    // the user, audio focus, and the Activity lifecycle, including during retry.
+    fun loadAt(transcode: Boolean, positionMs: Long) {
+        val at = positionMs.coerceAtLeast(0L)
+        failure.value = null
+        hasRenderedFirstFrameState.value = false
         positionHolder.value = at
-        transcodeEnabledState.value = true
-        android.util.Log.w("VideoPlayback", "transcode fallback ($reason) at ${at}ms")
-        // HLS playlist URL (native random seeking) — resume right at the
-        // failure position.
-        exoPlayer.setMediaItem(buildPlaybackMediaItem(streamUrl, transcode = true))
+        transcodeEnabledState.value = transcode
+        exoPlayer.setMediaItem(buildPlaybackMediaItem(streamUrl, transcode), at)
         exoPlayer.prepare()
-        exoPlayer.seekTo(at)
-        exoPlayer.play()
+    }
+
+    val triggerTranscodeFallback: (Long, String) -> Unit = { posMs, reason ->
+        autoFallbackAttemptedState.value = true
+        android.util.Log.w("VideoPlayback", "transcode fallback ($reason) at ${posMs}ms")
+        loadAt(true, posMs)
         android.widget.Toast.makeText(
             context,
             context.getString(R.string.video_fallback_transcode),
@@ -520,6 +523,9 @@ fun VideoPlayerScreen(
                         errorCode = error.errorCode,
                     )
                 ) {
+                    failure.value = error
+                    positionHolder.value = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    isBufferingState.value = false
                     return
                 }
                 triggerTranscodeFallback(
@@ -559,7 +565,8 @@ fun VideoPlayerScreen(
     // READY/PLAYING on a black picture without ever calling onPlayerError.
     // Count only playing-ready time so buffering or a rendered frame resets
     // the window and slow starts cannot false-positive.
-    LaunchedEffect(exoPlayer, streamUrl) {
+    LaunchedEffect(exoPlayer, transcodeEnabledState.value, failure.value) {
+        if (local || transcodeEnabledState.value || failure.value != null) return@LaunchedEffect
         var unrenderedPlayingMs = 0L
         while (true) {
             delay(FIRST_FRAME_WATCHDOG_TICK_MS)
@@ -604,7 +611,7 @@ fun VideoPlayerScreen(
     // per drag, and every overlay reads its own slice in PlayerOverlays below.
     // Reading any of it in this body would recompose the whole player screen
     // (AndroidView update included) once per touch move.
-    val overlay = remember {
+    val overlay = remember(streamUrl) {
         PlayerOverlayState(initialShowRestartChip = initialPositionMs > 0L)
     }
 
@@ -643,7 +650,15 @@ fun VideoPlayerScreen(
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
+                    setShowPreviousButton(false)
+                    setShowNextButton(false)
+                    setShowRewindButton(true)
+                    setShowFastForwardButton(true)
+                    setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
+                        controllerVisible.value = it == View.VISIBLE
+                    })
                     player = exoPlayer
+                    controllerVisible.value = isControllerFullyVisible
                     // Keep the display awake for the whole player session;
                     // the flag dies with view detachment, so backgrounding
                     // still lets the system sleep.
@@ -661,8 +676,14 @@ fun VideoPlayerScreen(
                     view.player = exoPlayer
                 }
                 // Toggle controls + gesture layer when crossing the PiP boundary.
-                view.useController = !isInPipMode
-                if (isInPipMode) view.setOnTouchListener(null) else view.setOnTouchListener(gestureListener)
+                val interactive = !isInPipMode && failure.value == null
+                view.useController = interactive
+                view.setOnTouchListener(if (interactive) gestureListener else null)
+            },
+            onRelease = { view ->
+                view.setOnTouchListener(null)
+                view.setControllerVisibilityListener(null as PlayerView.ControllerVisibilityListener?)
+                view.player = null
             },
             modifier = Modifier.fillMaxSize(),
         )
@@ -679,45 +700,33 @@ fun VideoPlayerScreen(
                 },
             )
 
-            // PiP 按钮（只在非 PiP 全屏模式下显示）
-            IconButton(
-                onClick = {
-                    val act = activity ?: return@IconButton
-                    val ok = act.enterPipMode(videoWidth, videoHeight, exoPlayer.isPlaying)
-                    if (!ok) {
-                        android.widget.Toast.makeText(
-                            context,
-                            context.getString(R.string.pip_unsupported),
-                            android.widget.Toast.LENGTH_LONG,
-                        ).show()
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(top = 8.dp, end = 12.dp),
-            ) {
-                Icon(
-                    painter = painterResource(
-                        android.R.drawable.ic_menu_crop  // 系统自带 "缩放/裁剪" 图标，近似悬浮窗概念
-                    ),
-                    contentDescription = stringResource(R.string.pip_button),
-                    tint = Color.White,
+            val error = failure.value
+            if (controllerVisible.value || error != null) {
+                VideoHeader(
+                    title = title,
+                    local = local,
+                    transcoding = transcodeEnabledState.value,
+                    onBack = onBack,
+                    onPip = {
+                        if (activity?.enterPipMode(videoWidth, videoHeight, exoPlayer.isPlaying) != true) {
+                            android.widget.Toast.makeText(context, R.string.pip_unsupported, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    onSelectSource = { useHls ->
+                        autoFallbackAttemptedState.value = false
+                        loadAt(useHls, exoPlayer.currentPosition)
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter),
                 )
             }
-
-            // Back button (只在非 PiP 模式下显示)
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(top = 8.dp, start = 12.dp),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(R.string.back),
-                    tint = Color.White,
+            if (error != null) {
+                val reason = playbackFailureReason(error, local, transcodeEnabledState.value)
+                VideoFailurePanel(
+                    message = stringResource(reason),
+                    positionMs = positionHolder.value,
+                    onRetry = if (reason == R.string.player_auth_error || reason == R.string.player_missing_file) null
+                              else ({ loadAt(transcodeEnabledState.value, positionHolder.value) }),
+                    modifier = Modifier.align(Alignment.Center),
                 )
             }
         }
@@ -820,8 +829,9 @@ private fun BoxScope.SeekIndicator(exoPlayer: Player, overlay: PlayerOverlayStat
                 modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
+            val targetMs = (seekState.basePositionMs + seekState.offsetMs).coerceAtLeast(0L)
             Text(
-                text = formatSeekOffset(
+                text = formatTime(targetMs) + "  " + formatSeekOffset(
                     seekState.offsetMs,
                     stringResource(R.string.video_seek_min),
                     stringResource(R.string.video_seek_sec),
@@ -958,7 +968,7 @@ private fun BoxScope.RestartChip(overlay: PlayerOverlayState, onRestart: () -> U
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
-                .padding(end = 16.dp, bottom = 24.dp)
+                .navigationBarsPadding().padding(end = 16.dp, bottom = 88.dp)
                 .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
                 .clickable {
                     overlay.showRestartChip = false
@@ -983,21 +993,26 @@ private fun BoxScope.RestartChip(overlay: PlayerOverlayState, onRestart: () -> U
 
 @Composable
 private fun BoxScope.BufferingIndicator(isBuffering: State<Boolean>) {
-    val buffering by isBuffering
-
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(isBuffering.value) {
+        if (isBuffering.value) delay(300)
+        visible = isBuffering.value
+    }
     AnimatedVisibility(
-        visible = buffering,
+        visible = visible,
         enter = fadeIn(),
         exit = fadeOut(),
-        modifier = Modifier.align(Alignment.Center)
+        modifier = Modifier.align(Alignment.Center),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(72.dp)
-                .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
         ) {
-            CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
+            CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
+            Text(stringResource(R.string.player_buffering), color = Color.White)
         }
     }
 }
