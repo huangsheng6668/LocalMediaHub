@@ -13,6 +13,7 @@ const os = require('node:os');
 const assert = require('node:assert/strict');
 
 const profile = { latency: 180, downloadThroughput: 500000, uploadThroughput: 125000 };
+const directHoldMs = 9500;
 const stallMs = 11500;
 const offlineMs = 9500;
 const returnDeadlineMs = 4500;
@@ -67,7 +68,9 @@ async function measure(browser, server) {
     const network = offline => cdp.send('Network.emulateNetworkConditions', { ...profile, offline });
     const issues = [];
     page.on('pageerror', e => issues.push(e.message));
+    const delivered = new Set();
     const playlists = { 1: 0, 4: 0, 12: 0 };
+    let directAttempts = 0;
     let offline = false, offlineRequests = 0, delayed = 0, range = false;
     page.on('request', req => {
         const url = new URL(req.url());
@@ -75,12 +78,20 @@ async function measure(browser, server) {
         if (url.pathname.endsWith('/hls/playlist')) playlists[url.searchParams.get('start')]++;
     });
     page.on('response', r => {
-        if (new URL(r.url()).pathname.endsWith('/media/stream') && r.status() === 206) range = true;
+        const target = new URL(r.url());
+        if (target.pathname.endsWith('/media/stream') && r.status() === 206) range = true;
+        if (!offline && r.ok() && target.pathname.endsWith('/hls/segment') &&
+            target.searchParams.get('name') === 'seg00000.ts') delivered.add(Number(target.searchParams.get('start')));
     });
     await page.route('**/api/v1/media/hls/segment*', async route => {
         const q = new URL(route.request().url()).searchParams;
         if (q.get('start') === '4' && q.get('name') === 'seg00001.ts' && ++delayed === 1) await wait(stallMs);
         await route.continue().catch(() => {}); // first attempt may have timed out
+    });
+    // Hold the first Range request without delivering a status or body.
+    await page.route('**/api/v1/media/stream*', async route => {
+        if (++directAttempts === 1) await wait(directHoldMs);
+        await route.continue().catch(() => {});
     });
     try {
         await page.goto(server.origin + '/#/browser');
@@ -107,13 +118,13 @@ async function measure(browser, server) {
             });
             window.action = (stage, value) => {
                 m.stage = stage;
-                m.previousSrc = v.currentSrc;
+                m.previousSrc = stage === 'direct' ? '' : v.currentSrc;
                 m.start = time();
                 m.ready = null;
                 function frame(_, meta) {
                     if (stage !== m.stage) return;
                     if (v.currentSrc && v.currentSrc !== m.previousSrc && v.readyState >= 2 &&
-                        !v.paused && meta.mediaTime < 2 && (stage === 'direct' || v.currentSrc.startsWith('blob:'))) {
+                        !v.paused && meta.mediaTime < 2 && (stage === 'direct' ? v.currentSrc.includes('/api/v1/media/stream?') : v.currentSrc.startsWith('blob:'))) {
                         m.ready = Math.round(time() - m.start);
                     } else v.requestVideoFrameCallback(frame);
                 }
@@ -135,16 +146,24 @@ async function measure(browser, server) {
             return page.evaluate(() => window.measurement.ready);
         }
         await action('direct');
+        const directSilentMs = await ready();
+        assert(range);
+        const silentRequests = directAttempts;
+        range = false;
+        await page.click('#btn-close-video-modal');
+        await action('direct');
         const directMs = await ready();
         assert(range);
         await page.click('#btn-close-video-modal');
         await action('hls');
         const hlsMs = await ready();
+        assert(delivered.has(12));
         await action('seek', 4);
         const seekMs = await ready();
+        assert(delivered.has(4));
         await page.waitForFunction(() => document.querySelector('video').currentTime > 4.5, null, { timeout: 23000 });
         assert(delayed > 0 && playlists[4] > 0 && playlists[12] > 0);
-        const stalls = await page.evaluate(() => window.measurement.stalls);
+        const stalls = await page.evaluate(() => window.measurement.stalls.filter(ms => ms >= 50));
         await network(true);
         offline = true;
         await action('outage', 1);
@@ -161,10 +180,10 @@ async function measure(browser, server) {
             });
         const reconnectMs = reconnected ? Math.round(await ready() - backAt) : null;
         const retryButton = await page.locator('#btn-video-retry').isVisible();
-        if (reconnected) assert(playlists[1] > 0);
+        if (reconnected) assert(delivered.has(1));
         await page.click('#btn-close-video-modal');
         assert.deepEqual(issues, []);
-        return { directMs, hlsMs, seekMs, playlists, secondFragmentAttempts: delayed, stalls,
+        return { directSilentMs, silentRequests, directMs, hlsMs, seekMs, playlists, secondFragmentAttempts: delayed, stalls,
             offlineRequests, reconnected, reconnectMs, retryButton };
     } finally {
         await page.close();
@@ -172,11 +191,14 @@ async function measure(browser, server) {
 }
 
 (async () => {
+    const rounds = Number(process.env.ROUNDS ?? 3);
+    assert(Number.isSafeInteger(rounds) && rounds > 0, 'ROUNDS must be a positive integer');
+    assert.equal(process.argv.length, 4, 'Supply baseline and candidate server binaries');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lmh-weak-'));
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
         args: ['--autoplay-policy=no-user-gesture-required'] });
     const servers = {};
-    const results = { chromium: browser.version(), profile, stallMs, offlineMs, returnDeadlineMs, samples: {} };
+    const results = { chromium: browser.version(), profile, directHoldMs, stallMs, offlineMs, returnDeadlineMs, samples: {} };
     try {
         fs.mkdirSync(path.join(root, 'media'));
         const mp4 = path.join(root, 'media', 'film.mp4');
@@ -188,8 +210,7 @@ async function measure(browser, server) {
             servers[version] = await launch(root, binary);
             results.samples[version] = [];
         }
-        assert(servers.before, 'Supply baseline and candidate server binaries');
-        for (let i = 0; i < Number(process.env.ROUNDS || 3); i++) {
+        for (let i = 0; i < rounds; i++) {
             const entries = Object.entries(servers);
             for (const [version, server] of i % 2 ? entries.reverse() : entries) {
                 const sample = await measure(browser, server);
