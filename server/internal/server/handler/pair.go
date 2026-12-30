@@ -10,7 +10,7 @@ import (
 // Pair handles POST /api/v1/pair — LAN app pairing for zero-touch setup.
 //
 // While `server.lan_pairing: true` is set in config.yaml, an UNAUTHENTICATED
-// LAN requester may obtain the token material once, so the Android client can
+// LAN requester may obtain the token material repeatedly, so the Android client can
 // auto-configure (HTTP auth + the BLE handshake key) without the user
 // hand-copying secrets. This deliberately opens the tokens to the LAN — it is
 // an opt-in convenience flag for trusted home networks and must be turned off

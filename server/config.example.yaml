@@ -9,10 +9,10 @@ server:
   # 请配置下方 ble.token。
   token: ""
 
-  # 零接触配对（默认关闭）：开启后局域网内任何设备可经 POST /api/v1/pair
-  # 免认证获取一次 token（含 ble.token，如已配置），App 在局域网内即可全自动
-  # 完成 HTTP 认证与 BLE 握手的密钥配置，无需手动抄 token。这是有意向局域网
-  # 开放 token 的便利开关——仅在首次配对期间打开，手机连上后请改回 false。
+  # 零接触配对默认关闭。开启期间，任何来自私网、回环或链路本地地址的
+  # 直连设备均可通过 POST /api/v1/pair 免认证重复领取 HTTP 和 BLE 密钥。
+  # 仅在可信局域网内临时开启，配对后改回 false 并重启。
+  # 若使用反向代理，请勿向外部转发该路由。
   lan_pairing: false
 
 ble:

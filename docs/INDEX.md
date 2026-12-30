@@ -36,6 +36,8 @@
 | GET | `/api/v1/media/original` | 绝对路径原图 | 是 |
 | GET | `/api/v1/media/stream` | 绝对路径视频流（Range） | 是 |
 | GET | `/api/v1/media/duration` | 媒体时长 | 是 |
+| GET | `/api/v1/admin/dashboard` | 扫描索引中的 `texts`、`images`、`videos` 计数和 `recent_videos` 数组。最多三个视频，修改时间降序，同时间按路径升序 | 是（admin 组，空 token 透传） |
+| POST | `/api/v1/pair` | 临时下发已配置的 HTTP 和 BLE 密钥。仅 `server.lan_pairing` 开启且直接连接来自私网、回环或链路本地地址时可用 | 否，默认关闭 |
 | GET | `/api/v1/admin/transcode/status` | 转码状态（活跃会话 / 上限 / 编码器链，2026-09-03） | 是（admin 组，空 token 透传） |
 | GET | `/api/v1/media/hls/playlist` | HLS 转码 playlist（会话懒启动 + 去重 + 空闲回收，2026-09-03） | 是 |
 | GET | `/api/v1/media/hls/segment` | HLS 转码分段（段名白名单 `segNNNNN.ts`，4GiB LRU 磁盘缓存） | 是 |
@@ -55,6 +57,7 @@
 
 ### 相关 spec/plan
 
+- [各端首页、局域网连接与媒体概览](superpowers/specs/2026-12-30-library-overview-design.md) · [实施计划](superpowers/plans/2026-12-30-library-overview.md)
 - `docs/superpowers/specs/2026-07-05-server-perf-design.md`
 - `docs/superpowers/specs/2026-07-08-thumbnail-pipeline-perf-design.md`
 - `docs/superpowers/specs/2026-07-09-video-seek-perf-design.md`
