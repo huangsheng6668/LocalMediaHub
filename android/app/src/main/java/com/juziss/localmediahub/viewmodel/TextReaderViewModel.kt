@@ -19,6 +19,8 @@ import com.juziss.localmediahub.data.DownloadsStore
 import com.juziss.localmediahub.data.LocalBookRepository
 import com.juziss.localmediahub.data.ReadingMath
 import com.juziss.localmediahub.data.BookChapterContent
+import com.juziss.localmediahub.data.ChapterCache
+import com.juziss.localmediahub.data.chapterKey
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -45,17 +47,10 @@ class TextReaderViewModel @Inject constructor(
     private var activeLocalPath: String? = null
     private var bookmarksJob: Job? = null
 
-    private val chapterCache = object : LinkedHashMap<String, BookChapterContent>(50, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BookChapterContent>?): Boolean {
-            return size > 100
-        }
-    }
+    private val chapterCache = ChapterCache(maxEntries = 100)
+    private var chapterRequest = 0L
 
-    fun clearChapterCache() {
-        synchronized(chapterCache) {
-            chapterCache.clear()
-        }
-    }
+    fun clearChapterCache() = chapterCache.clear()
 
     private val _book = MutableStateFlow<Book?>(null)
     val book: StateFlow<Book?> = _book.asStateFlow()
@@ -214,6 +209,7 @@ class TextReaderViewModel @Inject constructor(
 
     private suspend fun processBookLoaded(b: Book, path: String) {
         lastPushKey = ""
+        clearChapterCache()
         _book.value = b
         if (b.format == "unsupported") {
             _error.value = appContext.getString(R.string.reader_unsupported_format)
@@ -251,10 +247,8 @@ class TextReaderViewModel @Inject constructor(
         index: Int,
         onAppend: ((List<com.juziss.localmediahub.data.Block>) -> Unit)? = null,
     ): NetworkResult<BookChapterContent> {
-        val cacheKey = "$path:$index"
-        synchronized(chapterCache) {
-            chapterCache[cacheKey]?.let { return NetworkResult.Success(it) }
-        }
+        val cacheKey = repo.chapterKey(path, index)
+        chapterCache[cacheKey]?.let { return NetworkResult.Success(it) }
         val b = _book.value
         val localPath = activeLocalPath
         if (isLocalMode || localPath != null) {
@@ -262,7 +256,7 @@ class TextReaderViewModel @Inject constructor(
             if (b != null) {
                 val localRes = localBookRepo.getLocalBookChapter(targetPath, b, index)
                 if (localRes is NetworkResult.Success<BookChapterContent>) {
-                    synchronized(chapterCache) { chapterCache[cacheKey] = localRes.data }
+                    chapterCache.put(cacheKey, localRes.data)
                     return localRes
                 } else if (isLocalMode) {
                     return localRes
@@ -271,13 +265,15 @@ class TextReaderViewModel @Inject constructor(
         }
         val r = repo.getBookChapter(path, index, onAppend = onAppend, appendScope = viewModelScope)
         if (r is NetworkResult.Success<BookChapterContent>) {
-            synchronized(chapterCache) { chapterCache[cacheKey] = r.data }
+            // Segmented BLE returns only its first batch; the repository owns
+            // assembly and exposes the result once every block has arrived.
+            if (!r.data.partial) chapterCache.put(cacheKey, r.data)
             return r
         }
         if (r is NetworkResult.Error && localPath != null && b != null) {
             val localRes = localBookRepo.getLocalBookChapter(localPath, b, index)
             if (localRes is NetworkResult.Success<BookChapterContent>) {
-                synchronized(chapterCache) { chapterCache[cacheKey] = localRes.data }
+                chapterCache.put(cacheKey, localRes.data)
                 return localRes
             }
         }
@@ -306,9 +302,12 @@ class TextReaderViewModel @Inject constructor(
         _isLoading.value = true
         _error.value = null
         var success = false
-        when (val r = fetchBookChapter(b.path, index) { more ->
-            appendChapterBlocks(index, more)
-        }) {
+        val request = ++chapterRequest
+        val r = fetchBookChapter(b.path, index) { more ->
+            if (request == chapterRequest) appendChapterBlocks(index, more)
+        }
+        if (request != chapterRequest) return false
+        when (r) {
             is NetworkResult.Success<BookChapterContent> -> {
                 _currentIndex.value = index
                 _chapterBlocks.value = r.data.blocks
@@ -336,6 +335,7 @@ class TextReaderViewModel @Inject constructor(
                         nowMs = System.currentTimeMillis(),
                     )
                 )
+                if (request != chapterRequest) return false
                 _isAutoScrolling.value = false
                 success = true
             }

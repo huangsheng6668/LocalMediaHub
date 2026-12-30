@@ -133,6 +133,7 @@ data class Block(
 data class BookChapterContent(
     val title: String,
     val blocks: List<Block> = emptyList(),
+    @Transient @kotlinx.parcelize.IgnoredOnParcel internal val partial: Boolean = false,
 ) : Parcelable
 
 /**

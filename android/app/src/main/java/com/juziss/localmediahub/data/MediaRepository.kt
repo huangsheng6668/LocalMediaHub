@@ -125,58 +125,11 @@ class MediaRepository @Inject constructor(
     //  for content the app had already downloaded. The cache short-circuits
     //  ONLY the degraded path (with Wi-Fi alive the HTTP fetch stays
     //  authoritative and refreshes the entry); segmented BLE fetches append
-    //  into the cached list as segments land, so a revisit mid-stream also
-    //  hits the completed cache.
+    //  into the cached list. Entries are readable only after the last block.
     // ════════════════════════════════════════════════════════════════════════
-    private data class ChapterCacheEntry(val total: Int, val blocks: MutableList<Block>)
-
-    private val chapterCacheMu = Any()
-    private val chapterCache =
-        LinkedHashMap<String, ChapterCacheEntry>(32, 0.75f, /*accessOrder=*/true)
-    private var chapterCacheBytes = 0L
-
-    private fun approxChapterBytes(blocks: List<Block>): Long =
-        blocks.sumOf { (it.value?.length ?: 0) + (it.src?.length ?: 0) + 48L }
-
-    private fun chapterCachePut(key: String, total: Int, blocks: List<Block>) {
-        synchronized(chapterCacheMu) {
-            chapterCache.remove(key)?.let { chapterCacheBytes -= approxChapterBytes(it.blocks) }
-            val entry = ChapterCacheEntry(total, blocks.toMutableList())
-            chapterCache[key] = entry
-            chapterCacheBytes += approxChapterBytes(entry.blocks)
-            // LRU eviction (LinkedHashMap accessOrder=true iterates LRU-first).
-            val iter = chapterCache.entries.iterator()
-            while (iter.hasNext() &&
-                (chapterCache.size > CHAPTER_CACHE_MAX_ENTRIES || chapterCacheBytes > CHAPTER_CACHE_MAX_BYTES)
-            ) {
-                val eldest = iter.next()
-                chapterCacheBytes -= approxChapterBytes(eldest.value.blocks)
-                iter.remove()
-            }
-        }
-    }
-
-    /** Appends late-arriving BLE segments to the cached chapter, if present. */
-    private fun chapterCacheAppend(key: String, more: List<Block>) {
-        synchronized(chapterCacheMu) {
-            chapterCache[key]?.blocks?.addAll(more)
-        }
-    }
-
-    /** Complete cached chapter, or null (absent / still streaming). */
-    private fun chapterCacheGetComplete(key: String): List<Block>? {
-        synchronized(chapterCacheMu) {
-            val e = chapterCache[key] ?: return null
-            if (e.blocks.size < e.total) return null
-            return e.blocks.toList()
-        }
-    }
-
-    private companion object {
-        /** 16 chapters / 8 MiB — roughly one long novel's working set. */
-        const val CHAPTER_CACHE_MAX_ENTRIES = 16
-        const val CHAPTER_CACHE_MAX_BYTES = 8L * 1024 * 1024
-    }
+    private val chapterCache = ChapterCache()
+    internal val chapterServerVersion: Long get() = serverConfig.mediaVersion
+    internal val chapterLinkVersion: Long get() = bleController.linkVersion
 
     private fun setBleDegraded(value: Boolean) {
         _isBleDegraded.value = value
@@ -726,22 +679,21 @@ class MediaRepository @Inject constructor(
         onAppend: ((List<Block>) -> Unit)? = null,
         appendScope: kotlinx.coroutines.CoroutineScope? = null,
     ): NetworkResult<BookChapterContent> {
+        val key = chapterKey(path, index)
         val url = "$baseUrl/api/v1/books/chapter" +
             "?path=${URLEncoder.encode(path, "UTF-8")}&index=$index"
         if (httpFastPathBlocked()) {
             // Revisited chapter with the complete copy already cached —
             // serve instantly, no radio traffic at all.
-            chapterCacheGetComplete("$path#$index")?.let { blocks ->
-                return NetworkResult.Success(BookChapterContent(title = "", blocks = blocks))
-            }
+            chapterCache[key]?.let { return NetworkResult.Success(it) }
             // Breaker open and BLE connected — serve straight over BLE, no
             // HTTP attempt (see bleFetchOrHttp for the rationale).
-            return getBookChapterViaBle(path, index, onAppend, appendScope, syntheticTransportError())
+            return getBookChapterViaBle(key, onAppend, appendScope, syntheticTransportError())
         }
         return try {
             val content = httpGetRaw<BookChapterContent>(url, BookChapterContent::class.java)
             recordHttpSuccess()
-            chapterCachePut("$path#$index", content.blocks.size, content.blocks)
+            if (key == chapterKey(path, index)) chapterCache.put(key, content)
             setBleDegraded(false)
             NetworkResult.Success(content)
         } catch (e: HttpStatusException) {
@@ -754,7 +706,7 @@ class MediaRepository @Inject constructor(
             if (bleController.connectionState.value != BleConnState.CONNECTED) {
                 e.toNetworkError()
             } else {
-                getBookChapterViaBle(path, index, onAppend, appendScope, e.toNetworkError())
+                getBookChapterViaBle(key, onAppend, appendScope, e.toNetworkError())
             }
         }
     }
@@ -766,12 +718,13 @@ class MediaRepository @Inject constructor(
      * cannot deliver.
      */
     private suspend fun getBookChapterViaBle(
-        path: String,
-        index: Int,
+        key: ChapterKey,
         onAppend: ((List<Block>) -> Unit)?,
         appendScope: kotlinx.coroutines.CoroutineScope?,
         fallback: NetworkResult<BookChapterContent>,
     ): NetworkResult<BookChapterContent> {
+        val (path, index) = key
+        if (key != chapterKey(path, index)) return fallback
         if (onAppend != null && appendScope != null) {
             // Segmented degraded reading: a single-chapter txt novel can be
             // megabytes, so pull the chapter in ~180KB server-side segments.
@@ -781,25 +734,31 @@ class MediaRepository @Inject constructor(
             // is expected to guard staleness (chapter switched mid-stream);
             // scope cancellation stops the loop.
             val first = fetchChapterSegmentViaBle(path, index, 0) ?: return fallback
-            val cacheKey = "$path#$index"
-            chapterCachePut(cacheKey, first.total, first.blocks)
+            if (first.offset != 0 || first.blocks.size > first.total ||
+                (first.blocks.isEmpty() && first.total > 0) || key != chapterKey(path, index)
+            ) return fallback
             var offset = first.blocks.size
+            val content = BookChapterContent("", first.blocks, partial = offset < first.total)
+            val ticket = chapterCache.put(key, content, first.total)
             if (offset < first.total) {
                 appendScope.launch {
-                    while (offset < first.total &&
+                    while (offset < first.total && key == chapterKey(path, index) &&
                         bleController.connectionState.value == BleConnState.CONNECTED
                     ) {
                         val seg = fetchChapterSegmentViaBle(path, index, offset) ?: break
-                        if (seg.blocks.isEmpty()) break
+                        if (key != chapterKey(path, index) || seg.offset != offset ||
+                            seg.total != first.total || seg.blocks.isEmpty() ||
+                            seg.blocks.size > first.total - offset
+                        ) break
+                        chapterCache.append(key, ticket, offset, seg.blocks)
                         onAppend(seg.blocks)
-                        chapterCacheAppend(cacheKey, seg.blocks)
                         offset += seg.blocks.size
                     }
                 }
             }
             setBleDegraded(true)
             _bleDegradedEvents.tryEmit(Unit)
-            return NetworkResult.Success(BookChapterContent(title = "", blocks = first.blocks))
+            return NetworkResult.Success(content)
         }
         val json = bleTransportFallback.fetchJson(
             BleProtocol.ENDPOINT_BOOK_CHAPTER, path, index,
@@ -822,10 +781,12 @@ class MediaRepository @Inject constructor(
         if (blocks == null) {
             return fallback
         }
-        chapterCachePut("$path#$index", blocks.size, blocks)
+        if (key != chapterKey(path, index)) return fallback
+        val content = BookChapterContent(title = "", blocks = blocks)
+        chapterCache.put(key, content)
         setBleDegraded(true)
         _bleDegradedEvents.tryEmit(Unit)
-        return NetworkResult.Success(BookChapterContent(title = "", blocks = blocks))
+        return NetworkResult.Success(content)
     }
 
     /**

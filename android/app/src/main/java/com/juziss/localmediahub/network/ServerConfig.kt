@@ -34,15 +34,26 @@ class ServerConfig @Inject constructor() {
     private val _token = MutableStateFlow("")
     val token: StateFlow<String> = _token.asStateFlow()
 
+    /** Invalidate media caches without copying credentials into cache keys. */
+    @get:Synchronized
+    internal var mediaVersion = 0L
+        private set
+
+    @Synchronized
     fun setBaseUrl(url: String) {
         val normalized = url.trimEnd('/')
         if (normalized != _baseUrl.value) {
+            mediaVersion++
             _baseUrl.value = normalized
         }
     }
 
+    @Synchronized
     fun setToken(token: String) {
-        _token.value = token
+        if (_token.value != token) {
+            mediaVersion++
+            _token.value = token
+        }
     }
 
     fun getTokenSnapshot(): String = _token.value

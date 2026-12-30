@@ -349,10 +349,15 @@ class MediaRepositoryFailoverTest {
         assertTrue("expected Success from segmented BLE failover, got $result",
             result is NetworkResult.Success)
         assertEquals("part1", (result as NetworkResult.Success).data.blocks.single().value)
+        assertTrue(result.data.partial)
         // Let the background continuation loop deliver segment 1.
         advanceUntilIdle()
         assertEquals(listOf("part2"), appended)
         assertTrue(repo.isBleDegraded.value)
+        val complete = repo.getBookChapter(path = "/book.txt", index = 0)
+        assertTrue(complete is NetworkResult.Success)
+        assertEquals(listOf("part1", "part2"), (complete as NetworkResult.Success).data.blocks.map { it.value })
+        assertFalse(complete.data.partial)
     }
 
     /**

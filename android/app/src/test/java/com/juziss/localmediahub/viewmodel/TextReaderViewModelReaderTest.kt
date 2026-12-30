@@ -279,6 +279,32 @@ class TextReaderViewModelReaderTest {
         assertEquals("body0", vm.chapterBlocks.value.firstOrNull()?.value)
     }
 
+    @Test
+    fun aPartialChapterNeverMasksACompleteRevisitOrNewServer() = runTest(dispatcher) {
+        val store = mockk<RecentActivityStore>(relaxed = true)
+        coEvery { store.readerSettingsFlow } returns flowOf(ReaderSettings())
+        coEvery { store.getBookProgress(any()) } returns null
+        val repo = mockk<MediaRepository>(relaxed = true)
+        coEvery { repo.getBookInfo(any()) } returns NetworkResult.Success(fakeBook())
+        var server = 1L
+        every { repo.chapterServerVersion } answers { server }
+        val partial = BookChapterContent("", listOf(Block("text", "first")), partial = true)
+        val full = BookChapterContent("", partial.blocks + Block("text", "second"))
+        val other = BookChapterContent("", listOf(Block("text", "other")))
+        coEvery { repo.getBookChapter(any(), any(), any(), any()) } returnsMany listOf(
+            NetworkResult.Success(partial), NetworkResult.Success(full), NetworkResult.Success(other),
+        )
+        val vm = createVm(repo, store)
+        vm.loadBook("/b.txt")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(partial.blocks, vm.chapterBlocks.value)
+        vm.loadChapter(0)
+        assertEquals(full.blocks, vm.chapterBlocks.value)
+        server++
+        vm.loadChapter(0)
+        assertEquals(other.blocks, vm.chapterBlocks.value)
+    }
+
     // ---- Task 3: 进度 key 统一 + pendingResume --------------------------
 
     @Test

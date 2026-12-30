@@ -567,8 +567,14 @@ class BleController @Inject constructor(
         peripheralManager.disconnectPeer()
     }
 
+    /** Media cache identity for this peer connection. Never stores the peer's key. */
+    @Volatile
+    internal var linkVersion = 0L
+        private set
+
     /** Clears handshake + per-connection seq state. authLock held. */
     private fun resetAuthLocked() {
+        linkVersion++
         authenticated = false
         openMode = false
         pendingOwnNonce = null
