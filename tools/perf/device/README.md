@@ -18,7 +18,7 @@
 | target within 100 ms | 每轮应有 10 次有效拖动。按按下时的位置及脚本最后一个 MOVE 推算 ±16 秒，与 Media3 报告的定位比较。这能检查定位提交精度，无法验证解码帧的实际时间戳。 |
 | release→frame / READY / playing | 最后一次松手到新画面首帧回调、播放器就绪、恢复播放的毫秒数，含请求合并等待。commit→playing 与旧版报告口径相同。命中缓冲后若播放未中断，单列 continuous，缺失回调显示 n/a。 |
 | spike | 每次手势开始后 [240, 400) ms 的窗口帧，重点看超预算比例、P95 和最大耗时。回调时间不能精确定位绘制开始时间。 |
-| host later / repeat Ranges | 电脑确认中断后，排除故障结束后首个续传请求，统计后续 Range 总数及完全相同的重复请求数。该区间可能包含播放器预读。ClientClosed 按全程计数，EndMS 为 0 的请求尚未结算。 |
+| host later / repeat Ranges | 电脑确认中断后，排除故障结束后首个续传请求，统计后续 Range 总数及完全相同的重复请求数。该区间可能包含播放器预读。ClientClosed 按全程计数，EndMS 为 0 的请求尚未结算。新版逐块记录电脑已写入的 Bytes，未结束的请求只代表导出前的部分写入量。旧版在请求结束前记录为零。 |
 
 - 每轮在首次 prepare 前计时。first 为第 6 秒前的首次渲染回调。第 6 秒跳至 48 秒，initial seek READY 取到第 18 秒前目标附近（±100 ms）的首次就绪事件。
 - 第 18 秒起每隔 900 ms 在播放器窗口交替左右拖动 42 dp，历时约 480 ms，第 29 秒导出。UI 统计 [18, 27) 秒窗口的 FrameMetrics.TOTAL_DURATION，Android 12 起优先用每帧 DEADLINE，缺失时按刷新周期估算。Missing 是统计回调丢失，视频解码器 Dropped、Rendered 单独报告。
@@ -39,7 +39,7 @@
 
 ## 从仓库重建
 
-需要项目的 Android、Rust 和 NDK 构建环境，另需 Bash、Go 1.22+、Python 3 和带 libx264 的 FFmpeg。脚本从 Git 归档取出隔离工程，仅对临时工程插入采样代码。以下命令产生 `.cache/r6b/LocalMediaHub-Android-1.6.4-1.6.5.zip`。两版播放器分别取自 5cc492a 和 f97be9c，需要本地保留这两个提交。
+需要项目的 Android、Rust 和 NDK 构建环境，另需 Bash、Go 1.22+、Python 3 和带 libx264 的 FFmpeg。脚本从 Git 归档取出隔离工程，仅对临时工程插入采样代码。以下命令产生 `.cache/r6b/LocalMediaHub-Android-1.6.4-1.6.5.zip`。两版播放器分别取自 5cc492a 和 433a163，需要本地保留这两个提交。
 
 ```sh
 export LMH_COMPARE=r6-followup

@@ -156,6 +156,14 @@ func (l *link) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer l.mu.Unlock()
 		entry.Interrupted = offline(time.Since(epoch))
 		return l.current == gen && !entry.Interrupted && r.Context().Err() == nil
+	}, progress: func(sent int) {
+		// The final Range is often still open at export. Snapshot successful
+		// writes while keeping EndMS zero until the handler actually returns.
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.current == gen {
+			l.requests[idx].Bytes = int64(sent)
+		}
 	}}
 	defer func() { entry.Bytes = int64(out.sent) }()
 	// Mirror production ServeContent metadata with a stable fixture timestamp.
@@ -164,9 +172,10 @@ func (l *link) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 type paced struct {
 	http.ResponseWriter
-	started time.Time
-	sent    int
-	alive   func() bool
+	started  time.Time
+	sent     int
+	alive    func() bool
+	progress func(int)
 }
 
 func (w *paced) Write(data []byte) (int, error) {
@@ -180,6 +189,7 @@ func (w *paced) Write(data []byte) (int, error) {
 		count, err := w.ResponseWriter.Write(data[:n])
 		written += count
 		w.sent += count
+		w.progress(w.sent)
 		if err != nil {
 			return written, err
 		}

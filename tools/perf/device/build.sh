@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../../.."
 root=$PWD
 case "${LMH_COMPARE:-r5-r6}" in
     r5-r6) out="$root/.cache/r6"; baseline=ceae000; candidate=5cc492a ;;
-    r6-followup) out="$root/.cache/r6b"; baseline=5cc492a; candidate=f97be9c ;;
+    r6-followup) out="$root/.cache/r6b"; baseline=5cc492a; candidate=433a163 ;;
     *) echo 'Unknown LMH_COMPARE' >&2; exit 2 ;;
 esac
 variant=${1:-}

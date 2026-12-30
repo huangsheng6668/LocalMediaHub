@@ -48,6 +48,37 @@ func TestFixtureRanges(t *testing.T) {
 	}
 }
 
+type inspectWriter struct {
+	*httptest.ResponseRecorder
+	check func()
+}
+
+func (w inspectWriter) Write(p []byte) (int, error) {
+	w.check()
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestInFlightBytesReportedWithoutSettlingOrCrossingRounds(t *testing.T) {
+	l := link{path: filepath.Join(t.TempDir(), "clip")}
+	if err := os.WriteFile(l.path, make([]byte, 2*16384), 0600); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	w := inspectWriter{httptest.NewRecorder(), func() {
+		calls++
+		if calls == 2 {
+			if got := l.requests[0]; got.Bytes != 16384 || got.EndMS != 0 {
+				t.Fatal(got)
+			}
+			l.reset() // old request finishes after the next round starts
+		}
+	}}
+	l.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+	if calls != 2 || len(l.requests) != 0 {
+		t.Fatal(calls, l.requests)
+	}
+}
+
 func TestRejectOtherPathsBeforeStartingClock(t *testing.T) {
 	l := link{}
 	for _, url := range []string{"/api/v1/media/stream?path=..%2Fsecrets", target + "&path=other", "/not-media?path=movie.mp4", "/api/v1/media/stream"} {
