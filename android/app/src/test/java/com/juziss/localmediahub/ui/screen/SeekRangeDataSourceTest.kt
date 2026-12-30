@@ -10,6 +10,7 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -25,6 +26,8 @@ private const val BLOCK = 64 * 1024
 // No actual 5 GiB array, network, wall-clock sleeps or decoder.
 private class RangeUpstream : DataSource {
     val requests = mutableListOf<DataSpec>()
+    var networkBytes = 0L
+    var failure: IOException? = null
     var closes = 0
     var size = 5L shl 30
     var extra = emptyMap<String, List<String>>()
@@ -41,6 +44,7 @@ private class RangeUpstream : DataSource {
         check(current == null)
         requests += dataSpec
         current = if (redirect) Uri.parse("$URL&redirect=1") else dataSpec.uri
+        failure?.let { throw it }
         if (status != 0) throw HttpDataSource.InvalidResponseCodeException(
             status, null, null, emptyMap(), dataSpec, byteArrayOf(),
         )
@@ -61,6 +65,7 @@ private class RangeUpstream : DataSource {
         if (cursor == end) return C.RESULT_END_OF_INPUT
         val n = minOf(length.toLong(), end - cursor).toInt()
         repeat(n) { buffer[offset + it] = ((cursor + it) % 251).toByte() }
+        networkBytes += n
         cursor += n
         return n
     }
@@ -331,6 +336,123 @@ class SeekRangeDataSourceTest {
         assertEquals(listOf(348_256L, 0L, 347_970L, 0L, 329_794L, 0L, 192_183L, 0L, 0L, 69_919L), upstream)
         assertEquals(5, network.requests.size - prior)
         assertEquals(12_797_581L, network.requests.last().position)
+    }
+
+    @Test fun interruptedSixthSuffixThenReturnToBothTargets() {
+        // 1.6.6 pair 3. Pin the first nine byte budgets, then repeat the
+        // eighth target with a fixed 810,807 B demand for the open last seek.
+        val initial = 9_651_853L
+        time = 6_200
+        source.open(spec(initial))
+        verifyBytes(initial, 24 * BLOCK)
+        time = 9_500
+        verifyBytes(initial + 24 * BLOCK, (12_043_917 - initial).toInt() - 24 * BLOCK)
+        source.close()
+        time = 13_700
+        fetch(spec(12_043_917L), 2_336 * 1024)
+        val left = 8_858_268L
+        val right = 12_056_693L
+        time = 18_507
+        fetch(spec(8_451_055), 328_688)
+        time = 19_408
+        fetch(spec(11_656_797), 946_187)
+        time = 20_295
+        fetch(spec(left), 329_017)
+        time = 21_192
+        fetch(spec(right), 609_326)
+        time = 22_096
+        fetch(spec(left), 658_870)
+        time = 22_999
+        source.open(spec(right))
+        verifyBytes(right, 740_888)
+        val cancelled = HttpDataSource.HttpDataSourceException.createForIOException(
+            InterruptedIOException(), spec(12_797_581L), HttpDataSource.HttpDataSourceException.TYPE_OPEN,
+        )
+        network.failure = cancelled
+        try {
+            assertSame(cancelled, assertThrows(IOException::class.java) { source.read(ByteArray(1), 0, 1) })
+        } finally {
+            source.close()
+            network.failure = null
+        }
+        val start = network.networkBytes
+        val requests = network.requests.size
+        val perStep = listOf(346_424, 330_256, 676_688, 810_807).mapIndexed { i, bytes ->
+            time += 900
+            val prior = network.networkBytes
+            fetch(spec(if (i % 2 == 0) left else right), bytes)
+            network.networkBytes - prior
+        }
+        println("After cancellation: $perStep total=${network.networkBytes - start} opens=${network.requests.size - requests}")
+        assertEquals(listOf(0L, 0L, 17_818L, 69_919L), perStep)
+        assertEquals(network.requests.size, network.closes)
+    }
+
+    @Test fun fullIntervalRetainsTheNewSuffixForTheNextReturn() {
+        // Pairs 1 and 2. A full 1.5 MiB range, then repeated 60 s seeks.
+        fetch(spec(11_224_717), 24 * BLOCK)
+        fetch(spec(8_858_268), 810_990)
+        val right = spec(12_056_693)
+        val start = network.networkBytes
+        fetch(right, 810_807)
+        assertEquals(69_919L, network.networkBytes - start)
+        assertEquals(12_797_581L, network.requests.last().position)
+        fetch(spec(8_858_268), 810_990)
+        val prior = network.networkBytes
+        fetch(right, 810_807)
+        println("Full interval duplicate bytes=${network.networkBytes - prior}")
+        assertEquals(0L, network.networkBytes - prior)
+    }
+
+    @Test fun cancellationCannotRenewOrPreserveChangedIdentityAndTimeoutStillClears() {
+        val request = spec()
+        fetch(request)
+        time = 11_999
+        network.failure = InterruptedIOException()
+        assertThrows(InterruptedIOException::class.java) { fetch(request.subrange(4)) }
+        network.failure = null
+        fetch(request)
+        assertEquals(2, network.requests.size)
+        time = 12_000
+        fetch(request)
+        assertEquals(3, network.requests.size)
+        network.failure = InterruptedIOException()
+        assertThrows(InterruptedIOException::class.java) { fetch(request.subrange(4)) }
+        version++
+        network.failure = null
+        fetch(request)
+        assertEquals(5, network.requests.size)
+        network.failure = java.net.SocketTimeoutException()
+        assertThrows(IOException::class.java) { fetch(request.subrange(4)) }
+        network.failure = null
+        fetch(request)
+        assertEquals(7, network.requests.size)
+    }
+
+    @Test fun recyclingMovesOnlyWholeUnusedBlocksAndKeepsTheOriginalExpiry() {
+        val capacity = BLOCK * 24
+        val anchor = 17L
+        val other = 5_000_000L
+        fetch(spec(anchor), capacity)
+        fetch(spec(other))
+        time = 10_000
+        // Reading past capacity may only retire the first complete block.
+        val target = anchor + BLOCK + 73
+        fetch(spec(target), capacity + BLOCK)
+        assertEquals(3, network.requests.size)
+        assertEquals(anchor + capacity, network.requests.last().position)
+        fetch(spec(anchor + BLOCK), capacity)
+        fetch(spec(other))
+        assertEquals(3, network.requests.size)
+        time = 21_000
+        fetch(spec(target), capacity)
+        assertEquals(anchor + BLOCK + capacity, network.requests.last().position)
+        time = 23_999
+        fetch(spec(target))
+        assertEquals(4, network.requests.size)
+        time = 24_000
+        fetch(spec(target))
+        assertEquals(5, network.requests.size)
     }
 
     @Test fun failedRetryDoesNotRenewAndRevalidationHasAnAbsoluteAgeLimit() {

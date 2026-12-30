@@ -25,7 +25,7 @@ internal class SeekRangeDataSource(
     private val mediaVersion: () -> Long,
     private val now: () -> Long = SystemClock::elapsedRealtime,
 ) : DataSource by upstream {
-    private class Prefix(val spec: DataSpec, val modified: String, val length: Long, val created: Long) {
+    private class Prefix(var spec: DataSpec, val modified: String, val length: Long, val created: Long) {
         private val blocks = ArrayList<ByteArray>()
         private var validatedAt = created
         // Replaying bytes must never keep them alive indefinitely. Even with
@@ -41,11 +41,21 @@ internal class SeekRangeDataSource(
 
         val end: Long get() = spec.position + count
 
-        fun append(buffer: ByteArray, offset: Int, size: Int) {
+        fun append(buffer: ByteArray, offset: Int, size: Int, keepFrom: Long = spec.position) {
             var copied = 0
-            while (copied < size && count < PREFIX_LIMIT) {
+            while (copied < size) {
+                // A later seek can start deep inside a full interval. Recycle
+                // only whole blocks preceding that seek, only as new verified
+                // bytes arrive. Sequential playback cannot move its own start.
+                if (count == PREFIX_LIMIT) {
+                    if (keepFrom - spec.position < BLOCK_SIZE) break
+                    spec = spec.subrange(BLOCK_SIZE.toLong())
+                    blocks.add(blocks.removeAt(0))
+                    count -= BLOCK_SIZE
+                } else if (count % BLOCK_SIZE == 0) {
+                    blocks.add(ByteArray(BLOCK_SIZE))
+                }
                 val index = count % BLOCK_SIZE
-                if (index == 0) blocks.add(ByteArray(BLOCK_SIZE))
                 val n = minOf(size - copied, BLOCK_SIZE - index)
                 buffer.copyInto(blocks.last(), index, offset + copied, offset + copied + n)
                 count += n
@@ -65,6 +75,7 @@ internal class SeekRangeDataSource(
     private val recent = ArrayList<Prefix>(2)
     private var generation = -1L
     private var active: Prefix? = null
+    private var openedAtPosition = 0L
     private var position = 0L
     private var fetching = false
     private var replayHeaders: Map<String, List<String>> = emptyMap()
@@ -77,6 +88,7 @@ internal class SeekRangeDataSource(
         val eligible = dataSpec.canReplay()
         if (version != generation || !eligible) recent.clear()
         generation = version
+        openedAtPosition = dataSpec.position
         position = dataSpec.position
         if (eligible) {
             val time = now()
@@ -127,11 +139,17 @@ internal class SeekRangeDataSource(
         return try {
             upstream.open(spec)
         } catch (failure: IOException) {
-            // A temporary 503 carries no replacement media. Retain only
-            // previously validated bytes. Retry timing still belongs to Media3.
-            if (failure !is HttpDataSource.InvalidResponseCodeException || failure.responseCode != 503) {
-                recent.clear()
+            // Media3 may interrupt an old suffix open when a new seek arrives.
+            // Propagate cancellation without losing either verified interval.
+            // Do not refresh its TTL or treat a timeout as a cancelled open.
+            val keep = when (failure) {
+                is HttpDataSource.InvalidResponseCodeException -> failure.responseCode == 503
+                is HttpDataSource.HttpDataSourceException ->
+                    failure.type == HttpDataSource.HttpDataSourceException.TYPE_OPEN &&
+                        failure.cause?.javaClass == InterruptedIOException::class.java
+                else -> failure.javaClass == InterruptedIOException::class.java
             }
+            if (!keep || mediaVersion() != generation) recent.clear()
             throw failure
         }
     }
@@ -184,7 +202,12 @@ internal class SeekRangeDataSource(
         }
         val n = upstream.read(buffer, offset, length)
         if (n > 0) {
-            prefix.append(buffer, offset, n)
+            if (position == prefix.end) {
+                // Preserve the existing spare-slot path when only one range
+                // is live. Never slide an unrelated interval or bridge a gap.
+                val keepFrom = if (recent.size == 2) openedAtPosition else prefix.spec.position
+                prefix.append(buffer, offset, n, keepFrom)
+            }
             position += n
             // Fill a spare slot once, never churn allocations on a long stream
             // and never evict a second active seek target for read-ahead.
