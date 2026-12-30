@@ -21,13 +21,13 @@ func TestDiskSweepCountsSystemOnce(t *testing.T) {
 	defer s.Shutdown()
 	s.diskCacheCapBytes = 4096
 	require.NoError(t, os.Mkdir(filepath.Join(s.cacheDir, "system"), 0755))
-	main := filepath.Join(s.cacheDir, "first.jpg")
-	system := filepath.Join(s.cacheDir, "system", "second.jpg")
+	main := filepath.Join(s.cacheDir, s.thumbnailCacheKey("first.jpg", time.Time{})+".jpg")
+	system := filepath.Join(s.cacheDir, "system", s.thumbnailCacheKey("second.jpg", time.Time{})+".jpg")
 	require.NoError(t, os.WriteFile(main, make([]byte, 2048), 0600))
 	require.NoError(t, os.WriteFile(system, make([]byte, 2048), 0600))
 	past := time.Now().Add(-time.Hour)
 	require.NoError(t, os.Chtimes(main, past, past))
-	s.scheduleDiskSweep()
+	s.scheduleDiskSweep(0)
 	s.workWG.Wait()
 	require.FileExists(t, main, "the two cache roots together are exactly at the limit")
 	require.FileExists(t, system)
@@ -37,13 +37,13 @@ func TestDiskSweepLeavesTemporaryAndUnrelatedFiles(t *testing.T) {
 	s := newTestThumbnailService(t, "")
 	defer s.Shutdown()
 	s.diskCacheCapBytes = 1024
-	paths := []string{"cache.jpg", "thumb-tmp-123.jpg", "durations.json", "other/cover.jpg"}
+	paths := []string{s.thumbnailCacheKey("cache.jpg", time.Time{}) + ".jpg", "thumb-tmp-123.jpg", "durations.json", "other/cover.jpg"}
 	for _, path := range paths {
 		path = filepath.Join(s.cacheDir, path)
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
 		require.NoError(t, os.WriteFile(path, make([]byte, 1024), 0600))
 	}
-	s.scheduleDiskSweep()
+	s.scheduleDiskSweep(0)
 	s.workWG.Wait()
 	for _, path := range paths {
 		require.FileExists(t, filepath.Join(s.cacheDir, path))
@@ -74,7 +74,7 @@ func TestDiskSweepConcurrentWritesShareOneScan(t *testing.T) {
 	var requests sync.WaitGroup
 	for range 32 {
 		requests.Go(func() {
-			if s.scheduleDiskSweep() {
+			if s.scheduleDiskSweep(0) {
 				scheduled.Add(1)
 			}
 		})

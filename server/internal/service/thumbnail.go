@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,12 +35,6 @@ var thumbBufPool = sync.Pool{
 		return &b
 	},
 }
-
-// Phase 9 (M-3): 磁盘缓存总量上限。默认 512MB，LRU(mtime) 淘汰，清扫节流 30s。
-// 常量而非 config 字段（YAGNI）：攻击者枚举文件名循环请求缩略图时，每次 miss
-// 都会 fork ffmpeg/ffprobe + 落盘一个 .jpg，无上限时既打满 CPU 也撑爆磁盘；
-// 限速（server.go 路由层）挡请求频率，本上限兜底磁盘总量。
-const defaultDiskCacheCapBytes int64 = 512 << 20
 
 const (
 	maxMemoryThumbnails = 200
@@ -108,14 +101,17 @@ type ThumbnailService struct {
 	workWG     sync.WaitGroup
 	videoSlots chan struct{}
 
-	// Phase 9 (M-3): 磁盘缓存总量上限。scheduleDiskSweep 在每次成功落盘后
-	// 异步触发（30s 节流），超限时按 mtime 升序删除最旧的 .jpg 直到总量 ≤ cap。
-	// 只清理 cacheDir 与 cacheDir/system 下的 .jpg —— durations.json /
-	// hot_directories.json 等非缩略图文件不在清扫范围。
-	diskCacheCapBytes int64
-	lastSweep         time.Time // protected by workMu
-	sweeping          bool
-	sweepInterval     time.Duration
+	// One worker coalesces writes into a delayed or pressure-triggered sweep.
+	diskCacheCapBytes   int64
+	diskCacheCapEntries int
+	sweepInterval       time.Duration
+	lastSweep           time.Time // protected by workMu, along with sweeping and unsweptBytes
+	sweeping            bool
+	unsweptBytes        int64
+	sweepWake           chan struct{}
+
+	diskMu      sync.Mutex      // serialize final rename and eviction with reader registration
+	diskReaders map[string]bool // basename -> retry eviction after the read
 }
 
 func NewThumbnailService(cacheDir string, maxSize int, format string, ffmpegPath string) (*ThumbnailService, error) {
@@ -147,17 +143,19 @@ func NewThumbnailService(cacheDir string, maxSize int, format string, ffmpegPath
 		// hotDirs 在 NewThumbnailService 中先于 loadDurationCache 初始化：
 		// 它会种子自 hot_directories.json，并启动 flushLoop。两者的 cacheDir
 		// 相同但写入不同文件，互不干扰。
-		hotDirs:       newHotDirTracker(cacheDir, 256),
-		durCache:      durCache,
-		durVersions:   versions,
-		durRetry:      durRetry,
-		probeDuration: probeVideoDuration,
-		videoSlots:    make(chan struct{}, maxVideoJobs),
-		ctx:           ctx,
-		cancel:        cancel,
-		// Phase 9 (M-3): 磁盘缓存总量上限 + 清扫节流。
-		diskCacheCapBytes: defaultDiskCacheCapBytes,
-		sweepInterval:     30 * time.Second,
+		hotDirs:             newHotDirTracker(cacheDir, 256),
+		durCache:            durCache,
+		durVersions:         versions,
+		durRetry:            durRetry,
+		probeDuration:       probeVideoDuration,
+		videoSlots:          make(chan struct{}, maxVideoJobs),
+		ctx:                 ctx,
+		cancel:              cancel,
+		diskCacheCapBytes:   defaultDiskCacheCapBytes,
+		diskCacheCapEntries: defaultDiskCacheCapEntries,
+		diskReaders:         make(map[string]bool),
+		sweepWake:           make(chan struct{}, 1),
+		sweepInterval:       30 * time.Second,
 	}
 	s.loadDurationCache()
 	return s, nil
@@ -264,7 +262,8 @@ func (s *ThumbnailService) encodeThumbnailToCache(src image.Image, cachePath str
 	tempPath := tempFile.Name()
 	defer os.Remove(tempPath) // 出错提前返回时自动清理
 
-	if _, err := tempFile.Write(buf.Bytes()); err != nil {
+	written, err := tempFile.Write(buf.Bytes())
+	if err != nil {
 		tempFile.Close()
 		*bufPtr = buf.Bytes()
 		thumbBufPool.Put(bufPtr)
@@ -279,80 +278,14 @@ func (s *ThumbnailService) encodeThumbnailToCache(src image.Image, cachePath str
 	*bufPtr = buf.Bytes()
 	thumbBufPool.Put(bufPtr)
 
-	if err := os.Rename(tempPath, cachePath); err != nil {
+	s.diskMu.Lock()
+	err = os.Rename(tempPath, cachePath)
+	s.diskMu.Unlock()
+	if err != nil {
 		return "", err
 	}
-	// Phase 9 (M-3): 落盘成功后异步清扫磁盘缓存总量（30s 节流），
-	// 不阻塞缩略图生成路径。超限时按 mtime 淘汰最旧的 .jpg。
-	s.scheduleDiskSweep()
+	s.scheduleDiskSweep(int64(written))
 	return cachePath, nil
-}
-
-// Claim the sweep before starting a goroutine. Concurrent writes should
-// never launch overlapping directory walks, even if a sweep runs long.
-func (s *ThumbnailService) scheduleDiskSweep() bool {
-	s.workMu.Lock()
-	defer s.workMu.Unlock()
-	if s.sweeping || s.ctx.Err() != nil || time.Since(s.lastSweep) < s.sweepInterval {
-		return false
-	}
-	s.sweeping = true
-	s.lastSweep = time.Now()
-	s.workWG.Go(func() {
-		s.sweepDiskCache()
-		s.workMu.Lock()
-		s.sweeping = false
-		s.workMu.Unlock()
-	})
-	return true
-}
-
-func (s *ThumbnailService) sweepDiskCache() {
-	type entry struct {
-		path    string
-		size    int64
-		modTime time.Time
-	}
-	var total int64
-	var entries []entry
-	// One walk covers both regular and system thumbnails. Do not count
-	// in-progress writes, links, or files in unrelated subdirectories.
-	system := filepath.Join(s.cacheDir, "system")
-	_ = filepath.WalkDir(s.cacheDir, func(path string, d os.DirEntry, err error) error {
-		if s.ctx.Err() != nil {
-			return filepath.SkipAll
-		}
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			if IsLinkEntry(d.Type()) || (path != s.cacheDir && path != system) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !d.Type().IsRegular() || filepath.Ext(path) != ".jpg" || strings.HasPrefix(d.Name(), "thumb-tmp-") {
-			return nil
-		}
-		fi, err := d.Info()
-		if err == nil {
-			entries = append(entries, entry{path, fi.Size(), fi.ModTime()})
-			total += fi.Size()
-		}
-		return nil
-	})
-	if total <= s.diskCacheCapBytes || s.ctx.Err() != nil {
-		return
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].modTime.Before(entries[j].modTime) })
-	for _, e := range entries {
-		if total <= s.diskCacheCapBytes || s.ctx.Err() != nil {
-			break
-		}
-		if os.Remove(e.path) == nil {
-			total -= e.size
-		}
-	}
 }
 
 func isVideoFile(filePath string) bool {
@@ -585,6 +518,9 @@ func (s *ThumbnailService) generateBytesVia(
 		if cached, ok := s.memCache.Get(cacheKey); ok {
 			return cached, nil
 		}
+		// Only the singleflight leader needs to pin the file. A sweep can
+		// otherwise unlink it between the disk hit and ReadFile.
+		defer s.pinDiskJPEG(cacheKey + ".jpg")()
 		cachePath, err := genFunc(sourcePath)
 		if err != nil {
 			return nil, err

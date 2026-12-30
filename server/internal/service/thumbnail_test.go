@@ -942,8 +942,8 @@ func TestEnforceDiskCacheCapEvictsOldest(t *testing.T) {
 	// 直接操作内部上限便于测试：临时下调（生产常量 512MB）
 	s.diskCacheCapBytes = 3 << 10
 	s.sweepInterval = 0 // 关闭节流
-	old := filepath.Join(dir, "old.jpg")
-	newer := filepath.Join(dir, "newer.jpg")
+	old := filepath.Join(dir, s.thumbnailCacheKey("old.jpg", time.Time{})+".jpg")
+	newer := filepath.Join(dir, s.thumbnailCacheKey("newer.jpg", time.Time{})+".jpg")
 	for _, f := range []string{old, newer} {
 		if err := os.WriteFile(f, make([]byte, 2<<10), 0644); err != nil {
 			t.Fatal(err)
@@ -951,7 +951,7 @@ func TestEnforceDiskCacheCapEvictsOldest(t *testing.T) {
 	}
 	past := time.Now().Add(-time.Hour)
 	os.Chtimes(old, past, past)
-	s.scheduleDiskSweep()
+	s.scheduleDiskSweep(0)
 	s.workWG.Wait()
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Fatal("oldest cache file must be evicted")
@@ -972,12 +972,12 @@ func TestEnforceDiskCacheCap_Throttled(t *testing.T) {
 	defer s.Shutdown()
 	s.diskCacheCapBytes = 3 << 10
 	s.sweepInterval = 0
-	s.scheduleDiskSweep()
+	s.scheduleDiskSweep(0)
 	s.workWG.Wait()             // 首次清扫（lastSweep=0 恒通过节流），记录 lastSweep
 	s.sweepInterval = time.Hour // 拉满节流窗口：1h 内的后续调用必须直接返回
 
-	old := filepath.Join(dir, "old.jpg")
-	newer := filepath.Join(dir, "newer.jpg")
+	old := filepath.Join(dir, s.thumbnailCacheKey("old.jpg", time.Time{})+".jpg")
+	newer := filepath.Join(dir, s.thumbnailCacheKey("newer.jpg", time.Time{})+".jpg")
 	for _, f := range []string{old, newer} {
 		if err := os.WriteFile(f, make([]byte, 2<<10), 0644); err != nil {
 			t.Fatal(err)
@@ -987,7 +987,7 @@ func TestEnforceDiskCacheCap_Throttled(t *testing.T) {
 	os.Chtimes(old, past, past)
 
 	// 距上次清扫 < sweepInterval：即使超限也不得删除任何文件
-	s.scheduleDiskSweep()
+	s.scheduleDiskSweep(0)
 	s.workWG.Wait()
 	if _, err := os.Stat(old); err != nil {
 		t.Fatal("throttled sweep must not evict files")
