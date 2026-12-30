@@ -9,7 +9,7 @@ internal data class ChapterKey(
 )
 
 internal fun MediaRepository.chapterKey(path: String, index: Int) =
-    ChapterKey(path, index, chapterServerVersion, chapterLinkVersion)
+    ChapterKey(path, index, serverVersion, chapterLinkVersion)
 
 /**
  * Access-ordered chapter cache. Pending BLE data consumes the same budget as

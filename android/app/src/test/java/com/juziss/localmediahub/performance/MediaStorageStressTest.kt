@@ -59,6 +59,8 @@ class MediaStorageStressTest {
             state.rawFiles.value = files.take(page * 100)
             controller.loadDecorations(emptyList(), state.rawFiles.value)
         }
+        assertEquals(50, calls.get())
+        assertEquals(5_000, pathCount.get())
         assertEquals(50, state.libraryStates.value.size)
         assertEquals(0.4, state.libraryStates.value.getValue("/books/0").percent, 0.0)
         reportWorkload("paging", "pages" to 50, "pageSize" to 100, "postCalls" to calls.get(),

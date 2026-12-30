@@ -51,6 +51,7 @@ class MediaStressTest {
                 result = visibleBrowseItems(state, favorites, true, ReadingStatus.UNREAD, emptyMap(), tags, active).files
             }
             assertEquals(expected, result.map { it.relativePath })
+            assertEquals(3_334, match.reads + other.reads)
             if (sample >= 2) timings += nanos
         }
         reportWorkload("browse", "files" to files.size, "taggedPaths" to tags.size, "results" to expected.size,

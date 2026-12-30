@@ -287,7 +287,7 @@ class TextReaderViewModelReaderTest {
         val repo = mockk<MediaRepository>(relaxed = true)
         coEvery { repo.getBookInfo(any()) } returns NetworkResult.Success(fakeBook())
         var server = 1L
-        every { repo.chapterServerVersion } answers { server }
+        every { repo.serverVersion } answers { server }
         val partial = BookChapterContent("", listOf(Block("text", "first")), partial = true)
         val full = BookChapterContent("", partial.blocks + Block("text", "second"))
         val other = BookChapterContent("", listOf(Block("text", "other")))

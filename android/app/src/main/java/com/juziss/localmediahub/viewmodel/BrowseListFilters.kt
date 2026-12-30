@@ -16,10 +16,7 @@ internal fun applyTagFilter(
     activeTag: Tag?,
 ): List<MediaFile> {
     if (activeTag == null) return files
-    val taggedPaths = fileTags.entries
-        .filter { (_, tags) -> tags.any { it.id == activeTag.id } }
-        .mapTo(HashSet()) { it.key }
-    return files.filter { it.relativePath in taggedPaths }
+    return files.filter { fileTags[it.relativePath]?.any { tag -> tag.id == activeTag.id } == true }
 }
 
 internal fun applyBrowseFilters(
@@ -29,18 +26,19 @@ internal fun applyBrowseFilters(
     favoritesOnly: Boolean,
     statusFilter: ReadingStatus?,
     states: Map<String, LibraryDecoration>,
+    fileTags: Map<String, List<Tag>> = emptyMap(),
+    activeTag: Tag? = null,
 ): Pair<List<Folder>, List<MediaFile>> {
-    var outFolders = folders
-    var outFiles = files
-    if (statusFilter != null) {
-        outFolders = emptyList()
-        outFiles = outFiles.filter { f ->
-            f.mediaType == "text" && (states[f.path]?.status ?: ReadingStatus.UNREAD) == statusFilter
-        }
+    if (statusFilter == null && !favoritesOnly) {
+        return folders to applyTagFilter(files, fileTags, activeTag)
     }
-    if (favoritesOnly) {
-        outFolders = outFolders.filter { it.path in favorites }
-        outFiles = outFiles.filter { it.relativePath in favorites }
+    val outFolders = if (statusFilter != null) emptyList() else folders.filter { it.path in favorites }
+    // fileTags covers the entire library. Probe it only for visible candidates.
+    val outFiles = files.filter { file ->
+        (statusFilter == null || (file.mediaType == "text" &&
+            (states[file.path]?.status ?: ReadingStatus.UNREAD) == statusFilter)) &&
+            (!favoritesOnly || file.relativePath in favorites) &&
+            (activeTag == null || fileTags[file.relativePath]?.any { it.id == activeTag.id } == true)
     }
     return outFolders to outFiles
 }
@@ -72,7 +70,7 @@ internal fun visibleBrowseItems(
         else -> return BrowseItems()
     }
     val (visibleFolders, visibleFiles) = applyBrowseFilters(
-        folders, applyTagFilter(files, tags, tag), favorites, favoritesOnly, status, decorations,
+        folders, files, favorites, favoritesOnly, status, decorations, tags, tag,
     )
     return BrowseItems(visibleFolders, visibleFiles, favoritesOnly || status != null || tag != null)
 }

@@ -26,7 +26,7 @@ class MediaRepository @Inject constructor(
 
     val isBleDegraded = transport.isBleDegraded
     val bleDegradedEvents = transport.bleDegradedEvents
-    internal val chapterServerVersion: Long get() = serverConfig.mediaVersion
+    internal val serverVersion: Long get() = serverConfig.mediaVersion
     internal val chapterLinkVersion: Long get() = bleController.linkVersion
 
     /** DownloadWorker owns and closes the body, including a 416 range response. */
