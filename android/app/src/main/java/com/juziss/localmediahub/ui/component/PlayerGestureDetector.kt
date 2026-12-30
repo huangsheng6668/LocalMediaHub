@@ -96,7 +96,6 @@ fun rememberPlayerGestureListener(
         var initialPlayerPosition = 0L
         var seekLimit = Long.MAX_VALUE
         var gestureActive = false
-        var lastSeekTargetPosition = -1L
         var currentSeekState = SeekState()
         // AudioManager + its max volume are cached for the duration of one
         // gesture: querying them per ACTION_MOVE meant 2–3 binder calls per
@@ -145,17 +144,10 @@ fun rememberPlayerGestureListener(
                     gestureStartX = event.x
                     gestureStartY = event.y
 
-                    // Use lastSeekTargetPosition if player is still buffering from a rapid prior seek
-                    // to prevent position lag from causing fast-forward to rewind.
-                    val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                    initialPlayerPosition = if (lastSeekTargetPosition >= 0L &&
-                        abs(currentPos - lastSeekTargetPosition) > 1000L &&
-                        exoPlayer.playbackState == Player.STATE_BUFFERING
-                    ) {
-                        lastSeekTargetPosition
-                    } else {
-                        currentPos
-                    }
+                    // seekTo synchronously masks the current position even during
+                    // BUFFERING. An older drag target would override a subsequent
+                    // seek from the controller, a double tap or the media session.
+                    initialPlayerPosition = exoPlayer.currentPosition.coerceAtLeast(0L)
 
                     isDragging = false
                     isHorizontal = null
@@ -196,8 +188,6 @@ fun rememberPlayerGestureListener(
                             val seekSec = (dx / (density * 2.5f)).toLong().coerceIn(-300L, 300L)
                             val targetPos = (initialPlayerPosition + seekSec * 1000L).coerceIn(0L, seekLimit)
                             val offsetMs = targetPos - initialPlayerPosition
-
-                            lastSeekTargetPosition = targetPos
 
                             // Emit only when the seek offset actually changes:
                             // ACTION_MOVE fires far more often than the
@@ -261,7 +251,6 @@ fun rememberPlayerGestureListener(
                     gestureActive = false
 
                     if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                        lastSeekTargetPosition = -1L
                         if (currentSeekState.isSeeking) currentOnSeekStateChange.value(SeekState())
                     } else if (isDragging) {
                         if (currentSeekState.isSeeking) {

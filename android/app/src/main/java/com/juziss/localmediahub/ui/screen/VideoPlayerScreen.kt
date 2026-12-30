@@ -47,7 +47,6 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -255,21 +254,8 @@ fun VideoPlayerScreen(
         }
     }
     val retryPolicy = remember(link) { PlaybackRetryPolicy(local, link) }
+    val loadControl = remember(streamUrl) { SeekLoadControl() }
     val exoPlayer = remember(streamUrl) {
-        val loadControl = DefaultLoadControl.Builder()
-            // LAN playback: buffer further ahead to ride out Wi-Fi jitter,
-            // and keep 15s of back buffer so rewinds within that window
-            // replay from memory instead of re-requesting ranges.
-            .setBufferDurationsMs(
-                10000,  // minBufferMs
-                45000,  // maxBufferMs
-                250,    // bufferForPlaybackMs — start playing instantly after seek.
-                500,    // bufferForPlaybackAfterRebufferMs
-            )
-            .setBackBuffer(15000, /* retainBackBufferFromKeyframe = */ true)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
-
         // 离线下载的视频以 file://（本地文件）地址进入 —— OkHttpDataSource 只
         // 支持 http/https，遇到 file:// 会报 unsupported scheme 直接无法播放。
         // 本地 URI 改用 DefaultDataSource（原生支持 file:// / content://），
@@ -277,7 +263,9 @@ fun VideoPlayerScreen(
         val dataSourceFactory: androidx.media3.datasource.DataSource.Factory = if (local) {
             androidx.media3.datasource.DefaultDataSource.Factory(context)
         } else {
-            playbackDataSourceFactory(videoPlayerViewModel.provideHttpClient(), link)
+            playbackDataSourceFactory(
+                videoPlayerViewModel.provideHttpClient(), link, videoPlayerViewModel::mediaVersion,
+            )
         }
 
         val mediaSource = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context)
@@ -439,6 +427,7 @@ fun VideoPlayerScreen(
         hasRenderedFirstFrameState.value = false
         positionHolder.value = at
         transcodeEnabledState.value = transcode
+        loadControl.onGestureSeek(direct = false)
         exoPlayer.setMediaItem(buildPlaybackMediaItem(streamUrl, transcode), at)
         exoPlayer.prepare()
     }
@@ -632,7 +621,11 @@ fun VideoPlayerScreen(
             // ACTION_CANCEL supplies an empty state. Submit an actual release
             // synchronously, before the next frame or another rapid drag.
             if (!gesture.isSeeking && gesture.offsetMs != 0L) {
-                exoPlayer.seekTo(gesture.seekTarget(exoPlayer.duration))
+                val target = gesture.seekTarget(exoPlayer.duration)
+                if (exoPlayer.currentPosition != target) {
+                    loadControl.onGestureSeek(!local && !transcodeEnabledState.value)
+                    exoPlayer.seekTo(target)
+                }
             }
         },
         onBrightnessIndicatorChange = { overlay.brightnessIndicator = it },

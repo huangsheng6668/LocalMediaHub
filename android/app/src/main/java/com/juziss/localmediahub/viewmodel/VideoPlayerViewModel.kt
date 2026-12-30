@@ -1,6 +1,7 @@
 package com.juziss.localmediahub.viewmodel
 
 import androidx.lifecycle.ViewModel
+import com.juziss.localmediahub.network.ServerConfig
 import dagger.hilt.android.lifecycle.HiltViewModel
 import okhttp3.OkHttpClient
 import javax.inject.Inject
@@ -17,7 +18,10 @@ import javax.inject.Inject
 @HiltViewModel
 class VideoPlayerViewModel @Inject constructor(
     private val httpClient: OkHttpClient,
+    private val serverConfig: ServerConfig,
 ) : ViewModel() {
+    internal fun mediaVersion(): Long = serverConfig.mediaVersion
+
     /** The shared singleton OkHttpClient (with 20MB cache + connection pool). */
     fun provideHttpClient(): OkHttpClient = httpClient
 }

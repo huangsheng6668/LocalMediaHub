@@ -1,0 +1,260 @@
+package com.juziss.localmediahub.ui.screen
+
+import android.net.Uri
+import androidx.media3.common.C
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
+import java.io.IOException
+import java.io.InterruptedIOException
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+private const val URL = "http://lan.test/api/v1/media/stream?path=a.mp4"
+private const val MODIFIED = "Wed, 21 Oct 2015 07:28:00 GMT"
+private const val BLOCK = 64 * 1024
+
+// An open-ended 206 response with bytes determined by absolute position.
+// No actual 5 GiB array, network, wall-clock sleeps or decoder.
+private class RangeUpstream : DataSource {
+    val requests = mutableListOf<DataSpec>()
+    var closes = 0
+    var size = 5L shl 30
+    var extra = emptyMap<String, List<String>>()
+    var redirect = false
+    var reject = false
+    var unknownLength = false
+    private var current: Uri? = null
+    private var cursor = 0L
+    private var end = 0L
+    private var headers = emptyMap<String, List<String>>()
+
+    override fun open(dataSpec: DataSpec): Long {
+        check(current == null)
+        requests += dataSpec
+        current = if (redirect) Uri.parse("$URL&redirect=1") else dataSpec.uri
+        if (reject) throw IOException("precondition failed")
+        cursor = dataSpec.position
+        end = if (dataSpec.length == C.LENGTH_UNSET.toLong()) size else cursor + dataSpec.length
+        headers = mapOf(
+            "last-modified" to listOf(MODIFIED),
+            "content-range" to listOf("bytes $cursor-${end - 1}/$size"),
+            "content-length" to listOf((end - cursor).toString()),
+        ) + extra
+        return if (unknownLength) C.LENGTH_UNSET.toLong() else end - cursor
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        check(current != null)
+        if (length == 0) return 0
+        if (cursor == end) return C.RESULT_END_OF_INPUT
+        val n = minOf(length.toLong(), end - cursor).toInt()
+        repeat(n) { buffer[offset + it] = ((cursor + it) % 251).toByte() }
+        cursor += n
+        return n
+    }
+
+    override fun getResponseHeaders() = headers
+    override fun getUri() = current
+    override fun addTransferListener(transferListener: TransferListener) = Unit
+    override fun close() {
+        check(current != null)
+        current = null
+        closes++
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+class SeekRangeDataSourceTest {
+    private val network = RangeUpstream()
+    private var version = 1L
+    private var time = 0L
+    private val source: DataSource = SeekRangeDataSource(network, { version }, { time })
+    private fun spec(at: Long = 17) = DataSpec.Builder().setUri(URL).setPosition(at).build()
+
+    private fun verifyBytes(at: Long, count: Int) {
+        val bytes = ByteArray(count + 2)
+        var n = 0
+        while (n < count) {
+            val read = source.read(bytes, n + 1, count - n)
+            assertTrue("unexpected EOF at ${at + n}", read > 0)
+            n += read
+        }
+        val expected = ByteArray(count + 2)
+        repeat(count) { expected[it + 1] = ((at + it) % 251).toByte() }
+        assertArrayEquals(expected, bytes)
+    }
+
+    private fun fetch(request: DataSpec, count: Int = 4) {
+        try {
+            source.open(request)
+            verifyBytes(request.position, count)
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test fun overlappingReplayCrossesBlockAndOnlyOpensMissingSuffixOnDemand() {
+        val start = spec().withAdditionalHeaders(mapOf("Icy-MetaData" to "1"))
+        fetch(start, BLOCK + 7)
+        val overlap = start.subrange(BLOCK - 3L)
+        assertEquals(network.size - overlap.position, source.open(overlap))
+        assertEquals(overlap.uri, source.uri)
+        assertEquals(listOf("bytes ${overlap.position}-${network.size - 1}/${network.size}"),
+            source.responseHeaders["Content-Range"])
+        verifyBytes(overlap.position, 10)
+        assertEquals(1, network.requests.size)
+        val suffix = overlap.position + 10
+        verifyBytes(suffix, 20)
+        source.close()
+        assertEquals(suffix, network.requests.last().position)
+        assertEquals(MODIFIED, network.requests.last().httpRequestHeaders["If-Unmodified-Since"])
+        assertEquals("1", network.requests.last().httpRequestHeaders["Icy-MetaData"])
+        fetch(overlap.subrange(8), 22)
+        assertEquals(2, network.requests.size)
+        assertEquals(2, network.closes)
+        assertNull(source.uri)
+    }
+
+    @Test fun expiresFromCreationAndSeparatesSourceAndCredentialIdentity() {
+        val first = spec()
+        fetch(first)
+        time = 11_999
+        fetch(first)
+        assertEquals(1, network.requests.size)
+        time = 12_000
+        fetch(first)
+        version++
+        fetch(first)
+        assertEquals(3, network.requests.size)
+        for (changed in listOf(
+            first.buildUpon().setKey("other").build(),
+            first.buildUpon().setUriPositionOffset(1).build(),
+            first.buildUpon().setFlags(DataSpec.FLAG_MIGHT_NOT_USE_FULL_NETWORK_SPEED).build(),
+            first.withUri(Uri.parse("$URL&other=1")),
+            first.withAdditionalHeaders(mapOf("Icy-MetaData" to "1")),
+        )) {
+            val before = network.requests.size
+            fetch(changed)
+            fetch(changed)
+            fetch(first)
+            assertEquals(before + 2, network.requests.size)
+        }
+    }
+
+    @Test fun bypassesNonProgressiveAndNonReplayableRequests() {
+        for (request in listOf(
+            spec(0), spec().subrange(0, 4), spec().withUri(Uri.parse("$URL&transcode=true")),
+            spec().withUri(Uri.parse("http://lan.test/api/v1/media/hls/segment")),
+            spec().buildUpon().setFlags(DataSpec.FLAG_ALLOW_GZIP).build(),
+            spec().buildUpon().setHttpMethod(DataSpec.HTTP_METHOD_POST).build(),
+            spec().withAdditionalHeaders(mapOf("Authorization" to "test")),
+        )) {
+            val before = network.requests.size
+            repeat(2) { fetch(request) }
+            assertEquals(before + 2, network.requests.size)
+        }
+    }
+
+    @Test fun bypassesUnvalidatedRedirectedOrNonCacheableResponses() {
+        for (headers in listOf(
+            mapOf("last-modified" to emptyList<String>()),
+            mapOf("last-modified" to listOf(" ")),
+            mapOf("content-range" to listOf("bytes 0-5/6")),
+            mapOf("Content-Encoding" to listOf("gzip", "br")),
+            mapOf("cache-control" to listOf("private", "No-Store")),
+            mapOf("Cache-Control" to listOf("no-cache")),
+        )) {
+            network.extra = headers
+            val before = network.requests.size
+            repeat(2) { fetch(spec()) }
+            assertEquals(headers.toString(), before + 2, network.requests.size)
+        }
+        network.extra = emptyMap()
+        network.redirect = true
+        val before = network.requests.size
+        repeat(2) { fetch(spec()) }
+        assertEquals(before + 2, network.requests.size)
+    }
+
+    @Test fun unknownLengthInvalidatesOlderPrefixesForTheSameUri() {
+        fetch(spec())
+        network.unknownLength = true
+        fetch(spec(100))
+        network.unknownLength = false
+        fetch(spec())
+        assertEquals(listOf(17L, 100L, 17L), network.requests.map { it.position })
+    }
+
+    @Test fun cancellationAndCredentialRotationStopReplayBeforeReturningBytes() {
+        fetch(spec())
+        source.open(spec())
+        try {
+            assertThrows(InterruptedIOException::class.java) {
+                Thread.currentThread().interrupt()
+                source.read(ByteArray(1), 0, 1)
+            }
+        } finally {
+            Thread.interrupted()
+            source.close()
+        }
+        source.open(spec())
+        version++
+        assertThrows(IOException::class.java) { source.read(ByteArray(1), 0, 1) }
+        source.close()
+        fetch(spec())
+        assertEquals(2, network.requests.size)
+    }
+
+    @Test fun keepsOnlyTwoRecentPrefixesAndCapsEachAtTwentyFourBlocks() {
+        val limit = 24 * BLOCK
+        fetch(spec(), limit + 5)
+        fetch(spec(17L + limit - 1), 2)
+        assertEquals(listOf(17L, 17L + limit), network.requests.map { it.position })
+        for (offset in listOf(3L, 0L, 4L, 0L, 3L)) fetch(spec(17L + (offset shl 20)))
+        assertEquals(listOf(3L, 4L, 3L), network.requests.drop(2).map { (it.position - 17) shr 20 })
+    }
+
+    @Test fun rejectedOrReplacedSuffixNeverSuppliesBytesAndInvalidatesPrefix() {
+        val oldSize = network.size
+        for ((i, cause) in listOf("modified", "size", "precondition", "no-store").withIndex()) {
+            network.extra = emptyMap()
+            network.size = oldSize
+            val request = spec(17L + 100L * i)
+            fetch(request)
+            source.open(request)
+            verifyBytes(request.position, 4)
+            when (cause) {
+                "modified" -> network.extra = mapOf("last-modified" to listOf("Thu, 22 Oct 2015 07:28:00 GMT"))
+                "size" -> network.size++
+                "precondition" -> network.reject = true
+                "no-store" -> network.extra = mapOf("Cache-Control" to listOf("no-store"))
+            }
+            val untouched = byteArrayOf(42)
+            assertThrows(IOException::class.java) { source.read(untouched, 0, 1) }
+            assertArrayEquals(byteArrayOf(42), untouched)
+            source.close()
+            network.reject = false
+            val before = network.requests.size
+            fetch(request)
+            assertEquals(cause, before + 1, network.requests.size)
+        }
+    }
+
+    @Test fun replayAtEndOfLargeFileHonorsZeroLengthReadsAndEof() {
+        val last = spec(network.size - 4)
+        fetch(last)
+        assertEquals(4L, source.open(last))
+        verifyBytes(last.position, 4)
+        assertEquals(0, source.read(ByteArray(0), 0, 0))
+        assertEquals(C.RESULT_END_OF_INPUT, source.read(ByteArray(1), 0, 1))
+        source.close()
+        assertEquals(1, network.requests.size)
+    }
+}

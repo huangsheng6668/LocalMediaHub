@@ -1,0 +1,177 @@
+package com.juziss.localmediahub.ui.screen
+
+import android.net.Uri
+import android.os.SystemClock
+import androidx.media3.common.C
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
+import java.io.IOException
+import java.io.InterruptedIOException
+
+private const val BLOCK_SIZE = 64 * 1024
+private const val PREFIX_LIMIT = 24 * BLOCK_SIZE
+private const val RETENTION_MS = 12_000L
+
+/**
+ * One progressive MediaPeriod reopens the same DataSource on seeks. Keep the
+ * beginnings of its two most recent ranges (at most 3 MiB), including bytes
+ * delivered before cancellation. No shared cache, read-ahead task or disk IO.
+ * A read beyond a replayed prefix opens the suffix only when requested.
+ */
+internal class SeekRangeDataSource(
+    private val upstream: DataSource,
+    private val mediaVersion: () -> Long,
+    private val now: () -> Long = SystemClock::elapsedRealtime,
+) : DataSource by upstream {
+    private class Prefix(val spec: DataSpec, val modified: String, val length: Long, val created: Long) {
+        private val blocks = ArrayList<ByteArray>()
+        var count = 0
+            private set
+
+        fun append(buffer: ByteArray, offset: Int, size: Int) {
+            var copied = 0
+            while (copied < size && count < PREFIX_LIMIT) {
+                val index = count % BLOCK_SIZE
+                if (index == 0) blocks.add(ByteArray(BLOCK_SIZE))
+                val n = minOf(size - copied, BLOCK_SIZE - index)
+                buffer.copyInto(blocks.last(), index, offset + copied, offset + copied + n)
+                count += n
+                copied += n
+            }
+        }
+
+        fun read(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            val index = (position - spec.position).toInt()
+            val start = index % BLOCK_SIZE
+            val n = minOf(size, count - index, BLOCK_SIZE - start)
+            blocks[index / BLOCK_SIZE].copyInto(buffer, offset, start, start + n)
+            return n
+        }
+    }
+
+    private val recent = ArrayList<Prefix>(2)
+    private var generation = -1L
+    private var active: Prefix? = null
+    private var position = 0L
+    private var fetching = false
+    private var replayHeaders: Map<String, List<String>> = emptyMap()
+
+    override fun getUri(): Uri? = if (fetching) upstream.uri else active?.spec?.uri
+    override fun getResponseHeaders() = if (fetching) upstream.responseHeaders else replayHeaders
+
+    override fun open(dataSpec: DataSpec): Long {
+        val version = mediaVersion()
+        val eligible = dataSpec.canReplay()
+        if (version != generation || !eligible) recent.clear()
+        generation = version
+        position = dataSpec.position
+        if (eligible) {
+            val time = now()
+            recent.removeAll { time - it.created >= RETENTION_MS || !it.spec.sameMedia(dataSpec) }
+            val hit = recent.lastOrNull { position - it.spec.position in 0L until it.count.toLong() }
+            if (hit != null) {
+                recent.remove(hit)
+                recent.add(hit)
+                active = hit
+                replayHeaders = mapOf(
+                    "Content-Range" to listOf("bytes $position-${hit.length - 1}/${hit.length}"),
+                    "Content-Length" to listOf((hit.length - position).toString()),
+                    "Last-Modified" to listOf(hit.modified),
+                )
+                return hit.length - position
+            }
+        }
+        val length = start(dataSpec)
+        if (length <= 0 || position > Long.MAX_VALUE - length) {
+            recent.clear()
+        } else if (eligible) {
+            val modified = upstream.header("Last-Modified")
+            val total = position + length
+            if (modified != null && upstream.validRange(dataSpec, total, modified)) {
+                recent.removeAll { it.length != total || it.modified != modified }
+                if (recent.size == 2) recent.removeAt(0)
+                active = Prefix(dataSpec, modified, total, now()).also(recent::add)
+            } else {
+                recent.clear()
+            }
+        }
+        return length
+    }
+
+    private fun start(spec: DataSpec): Long {
+        fetching = true
+        return try {
+            upstream.open(spec)
+        } catch (failure: IOException) {
+            recent.clear()
+            throw failure
+        }
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        val prefix = active ?: return upstream.read(buffer, offset, length)
+        if (!fetching) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedIOException("seek cancelled")
+            if (mediaVersion() != generation) {
+                recent.clear()
+                throw IOException("Media session changed during seek")
+            }
+            if (position == prefix.length) return C.RESULT_END_OF_INPUT
+            val index = position - prefix.spec.position
+            if (index < prefix.count) {
+                val n = prefix.read(position, buffer, offset, length)
+                position += n
+                return n
+            }
+            // Never join bytes from a replacement file to an old GOP.
+            val next = prefix.spec.subrange(index)
+                .withAdditionalHeaders(mapOf("If-Unmodified-Since" to prefix.modified))
+            val remaining = start(next)
+            if (remaining != prefix.length - position || mediaVersion() != generation ||
+                !upstream.validRange(next, prefix.length, prefix.modified)
+            ) {
+                recent.clear()
+                close()
+                throw IOException("Media range changed during seek")
+            }
+        }
+        val n = upstream.read(buffer, offset, length)
+        if (n > 0) {
+            prefix.append(buffer, offset, n)
+            position += n
+        }
+        return n
+    }
+
+    override fun close() {
+        active = null
+        replayHeaders = emptyMap()
+        if (fetching) {
+            fetching = false
+            upstream.close()
+        }
+    }
+}
+
+private fun DataSpec.canReplay(): Boolean =
+    httpMethod == DataSpec.HTTP_METHOD_GET && httpBody == null && position > 0 &&
+        length == C.LENGTH_UNSET.toLong() && uri.path?.endsWith("/media/stream") == true &&
+        uri.getQueryParameter("transcode") != "true" && !isFlagSet(DataSpec.FLAG_ALLOW_GZIP) &&
+        httpRequestHeaders.keys.all { it.equals("Icy-MetaData", ignoreCase = true) }
+
+private fun DataSpec.sameMedia(other: DataSpec) =
+    uri == other.uri && uriPositionOffset == other.uriPositionOffset && key == other.key &&
+        flags == other.flags && httpRequestHeaders == other.httpRequestHeaders
+
+private fun DataSource.header(name: String) =
+    responseHeaders.entries.firstOrNull { it.key.equals(name, true) }?.value?.singleOrNull()
+
+private fun DataSource.validRange(spec: DataSpec, total: Long, modified: String): Boolean =
+    (this !is HttpDataSource || responseCode == 206) &&
+        uri == spec.uri && header("Last-Modified") == modified && modified.isNotBlank() &&
+        header("Content-Range") == "bytes ${spec.position}-${total - 1}/$total" &&
+        responseHeaders.keys.none { it.equals("Content-Encoding", true) } &&
+        responseHeaders.none { (key, values) -> key.equals("Cache-Control", true) &&
+            values.any { it.contains("no-store", true) || it.contains("no-cache", true) } }
