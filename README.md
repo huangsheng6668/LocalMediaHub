@@ -80,7 +80,7 @@ Bearer Token 认证（admin / system / media / books 路由组强制，SHA256 + 
 
 | 工具 | 推荐版本 | 适用组件 | 用途与说明 |
 |:---|:---|:---:|:---|
-| **Go** | 1.23+（推荐 1.25+） | **服务端** | 编译 Go 后端服务，纯 Go 无 CGO 依赖 |
+| **Go** | 1.25.0+ | **服务端** | 无头版可关闭 CGO。Windows 托盘版需要启用 CGO |
 | **FFmpeg** | 5.0+（推荐 6.x~8.x） | **服务端运行** | 视频转码、获取时长与缩略图提取，需加入 PATH |
 | **JDK** | Java 17 | **Android 编译** | Android Gradle Plugin 8.x 所需的 Java 运行时 |
 | **Android SDK** | API 34 / 36, Build-Tools | **Android 编译** | Android 编译平台与工具包 |
@@ -187,9 +187,10 @@ go build -o LocalMediaHub.exe ./cmd/server
 ```
 
 #### 选项 B：Windows 无黑框纯托盘版（推荐日常长期使用）
-添加 `-ldflags="-H windowsgui"` 参数，启动后不弹黑框控制台，静默在 Windows 右下角系统托盘运行：
+在 Windows 上使用启用了 CGO 的 Go 工具链编译。`-H windowsgui` 用于隐藏控制台。在交互式桌面会话中运行才能显示托盘。关闭 CGO 编译或在非交互式会话启动时会自动进入无头模式。
 ```bash
 cd server
+go env CGO_ENABLED  # 应输出 1
 go build -ldflags="-H windowsgui -s -w" -o LocalMediaHub.exe ./cmd/server
 ```
 
@@ -309,7 +310,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 1. 服务端启动后，在浏览器直接访问：
    `http://localhost:8000`（本机）或 `http://<PC的局域网IP>:8000`（手机/平板等跨设备访问）
 2. **功能模块**：
-   - **仪表盘**显示文本、视频和图片数量，列出按文件修改时间排序的最近三个视频。点「刷新」更新概览和转码状态，无需重新扫描。读取失败的数量显示为「—」，可直接重试。
+   - **仪表盘**显示文本、视频和图片数量，列出按文件修改时间排序的最近三个视频。点「刷新」更新概览和转码状态，无需手动触发扫描。读取失败的数量显示为「—」，可直接重试。
    - **媒体共享库**可在授权目录中浏览、排序、按阅读状态或收藏筛选和搜索。大目录分批显示。浏览时暂时离线的硬盘仍保留在设置的扫描目录中。
    - **视频播放器**：MP4/MOV/WebM 优先「原画」HTTP Range 直连（拖动即时、不启动转码），浏览器不支持的格式自动回退硬件加速 HLS 转码，也可手动「原画/转码」切换；支持倍速（0.75x~3x）与键盘快捷键快进；
    - **文本与电子书阅读器**：支持 TXT/EPUB、分章/全文滚动模式、7 套双层主题、字体/字号自由调整；
