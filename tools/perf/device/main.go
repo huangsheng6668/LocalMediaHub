@@ -242,8 +242,10 @@ type trace struct {
 	Frames    [][]int64
 	// Optional parallel arrays from the follow-up probe. Keep nanoseconds,
 	// including the platform's -1 sentinel for unavailable GPU metrics.
-	FrameStages [][]int64 `json:",omitempty"`
-	DragHz      []float64 `json:",omitempty"`
+	EarlyStarts   [][]int64 `json:"earlyStarts"`
+	FramePipeline [][]int64 `json:",omitempty"`
+	FrameStages   [][]int64 `json:",omitempty"`
+	DragHz        []float64 `json:",omitempty"`
 	// An empty array means the probe ran without displaying the badge.
 	// A missing array in older traces means we cannot count its draws.
 	BadgeDrawMS       []int64   `json:"badgeDrawMS"`
@@ -306,6 +308,11 @@ func (r *recovery) observe(kind string, elapsed int64) {
 type gestureResult struct {
 	PlayingMS  *int64 // elapsed from ACTION_UP, nil when there was no callback
 	Continuous bool
+	// A separate, shorter observation window. The next ACTION_DOWN
+	// does not end the normal release-to-release recovery measurement.
+	untilDownMS int64
+	beforeDown  recovery
+	advancing   bool
 }
 
 type summary struct {
@@ -314,6 +321,8 @@ type summary struct {
 	BadgeDraws, InteractiveDraws             *int64
 	ClosedSources, NetworkBytes, ReplayBytes *int64
 	FirstBufferMS, BufferSumMS               *int64
+	SecondBufferMS, FirstTwoBufferMS         *int64
+	EarlyStartCount, MaxDispatchMS           *int64
 	LaterBytes, OpenRequests                 *int64
 	currentProbe                             bool
 	dragHz                                   []float64
@@ -344,6 +353,8 @@ func versionNames(id string) ([2]string, bool) {
 		return [2]string{"1.6.5", "1.6.6"}, true
 	case "r6-budget":
 		return [2]string{"1.6.7", "1.6.8"}, true
+	case "r6-early":
+		return [2]string{"1.6.8", "1.6.9"}, true
 	case "r6-reuse":
 		return [2]string{"1.6.6", "1.6.7"}, true
 	case "r6-followup":
@@ -377,6 +388,21 @@ func millis(ns int64) float64 { return math.Round(float64(ns)/1000) / 1000 }
 // recorded the seek but had no ACTION_UP timestamp or independent target.
 func summarize(t trace) (summary, error) {
 	s := summary{Rendered: t.Rendered, Dropped: t.Dropped, dragHz: t.DragHz, endHz: t.RefreshHz}
+	for _, row := range t.EarlyStarts {
+		if len(row) != 3 || row[0] < 0 || row[1] < 0 || row[2] < 0 {
+			return summary{}, errors.New("invalid early start")
+		}
+	}
+	if len(t.FramePipeline) > 0 {
+		if len(t.FramePipeline) != len(t.Frames) {
+			return summary{}, errors.New("frame pipeline count mismatch")
+		}
+		for _, row := range t.FramePipeline {
+			if len(row) != 5 {
+				return summary{}, errors.New("invalid frame pipeline")
+			}
+		}
+	}
 	if len(t.FrameStages) > 0 {
 		if len(t.FrameStages) != len(t.Frames) {
 			return summary{}, errors.New("frame stage count mismatch")
@@ -389,6 +415,8 @@ func summarize(t trace) (summary, error) {
 	}
 	var starts, buffering []int64
 	var last, seek, up, target, applied, landed, bufferStart, bufferSum int64
+	var dispatches, longestDispatch int64
+	var dispatched bool
 	var ready, playing, uninterrupted, ended, dragging bool
 	resetGesture := func() {
 		up, applied = 0, 0
@@ -442,6 +470,10 @@ func summarize(t trace) (summary, error) {
 				duration := at - bufferStart
 				if s.FirstBufferMS == nil {
 					s.FirstBufferMS = &duration
+				} else if s.SecondBufferMS == nil {
+					s.SecondBufferMS = &duration
+					both := *s.FirstBufferMS + duration
+					s.FirstTwoBufferMS = &both
 				}
 				bufferSum += duration
 				bufferStart = 0
@@ -466,6 +498,11 @@ func summarize(t trace) (summary, error) {
 			if at < frameStartMS || at >= frameEndMS {
 				return summary{}, fmt.Errorf("drag outside UI window at %d ms", at)
 			}
+			if up > 0 && applied > 0 && !dragging {
+				g := &s.Gestures[len(s.Gestures)-1]
+				g.untilDownMS, g.beforeDown = at-up, s.FromRelease
+				g.advancing = s.FromRelease.PlayingMS == nil && uninterrupted && pos > landed && pos <= landed+(at-applied)+100
+			}
 			starts = append(starts, at)
 			s.Drags++
 			dragging = true
@@ -482,6 +519,14 @@ func summarize(t trace) (summary, error) {
 			s.Releases++
 			s.Gestures = append(s.Gestures, gestureResult{})
 			up = at
+			dispatched = false
+		case "drag-return":
+			if up == 0 || dragging || dispatched {
+				return summary{}, errors.New("unmatched drag dispatch")
+			}
+			dispatched = true
+			dispatches++
+			longestDispatch = max(longestDispatch, at-up)
 		case "seek-applied":
 			if s.Drags == 0 {
 				continue
@@ -541,6 +586,13 @@ func summarize(t trace) (summary, error) {
 	if !ended || last < frameEndMS {
 		return summary{}, errors.New("missing end of measurement")
 	}
+	if dispatches > 0 && int(dispatches) == s.Releases {
+		s.MaxDispatchMS = &longestDispatch
+	}
+	if t.EarlyStarts != nil {
+		count := int64(len(t.EarlyStarts))
+		s.EarlyStartCount = &count
+	}
 	if bufferStart == 0 {
 		s.BufferSumMS = &bufferSum
 	}
@@ -555,6 +607,9 @@ func summarize(t trace) (summary, error) {
 	for _, row := range t.SourceReads {
 		if len(row) != 4 || row[0] < 0 || row[0] > last || row[1] < 0 || row[2] < 0 || row[3] < 0 {
 			return summary{}, errors.New("invalid closed source interval")
+		}
+		if row[1] > math.MaxInt64-row[2]-row[3] {
+			return summary{}, errors.New("closed source offset overflow")
 		}
 		if row[0] < frameStartMS || row[0] >= frameEndMS {
 			continue

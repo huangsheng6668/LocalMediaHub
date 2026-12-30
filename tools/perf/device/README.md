@@ -1,6 +1,6 @@
 # Android 同机对比
 
-每个压缩包包含两个独立调试 APK、84 秒无声合成视频及电脑端程序。第五轮与第六轮包比较 1.6.3 → 1.6.4。后续复测从 1.6.4 起比较相邻版本，最新一组为 1.6.7 → 1.6.8。before 为旧版，after 为新版。仅供本地测试，请勿对外分发。无需编译、配置媒体库或另装 FFmpeg。
+每个压缩包包含两个独立调试 APK、84 秒无声合成视频及电脑端程序。第五轮与第六轮包比较 1.6.3 → 1.6.4。后续复测从 1.6.4 起比较相邻版本，最新一组为 1.6.8 → 1.6.9。before 为旧版，after 为新版。仅供本地测试，请勿对外分发。无需编译、配置媒体库或另装 FFmpeg。
 
 ## 一键运行
 
@@ -53,6 +53,15 @@
 - 先看第 2、6、7、8 次是否在下次按下前恢复。新增的逐次读取表按松手窗口汇总已关闭区间。再看第 8、9 次回源字节和主机写出有没有同时减少，最后一次未关闭的媒体区间不能补零。比较第 10 次时需留意目标是否跨过 62 秒关键帧。
 - 松手后 50 毫秒内的第一、第二个 UI 回调单独统计，不参与缓冲提示匹配。观察恢复播放、累计缓冲、关闭耗时和交互期超预算比例，避免把省下的网络读取换成新的等待。
 
+### 1.6.8 与 1.6.9 复测包
+
+请解压到新目录，沿用同一台手机和相同的刷新率、电源设置。PowerShell 可执行 `.\run.cmd -serial 设备序列号 -rounds 6`。两版各跑六次，仍使用 84 秒合成视频、180 毫秒响应延迟、每连接每秒 500,000 字节和第 11–13 秒断流。两版均新增以下采样，建议只在同包内比较。
+
+- 第 1、3 次单列下次按下前的首帧、就绪和播放次数。首段可能跨越两次松手，前两段之和逐轮计算后取最近秩中位数。关注第 2 次的最慢值及 100 毫秒内恢复比例，核实第 6、7、8 次恢复没有回退。
+- 逐次读取表新增与交互前已读文件区间重叠的字节数。合看第 7、9 次，确认第 8 次没有重复回源。用 JSON 的 `Requests` 区分“没有请求”和“发出请求但写出零字节”。末次仍可能缺少完整关闭记录。
+- `Trace.earlyStarts` 每行记录策略准许提前播放的手机毫秒时间、目标毫秒位置和当时的缓冲微秒数。旧策略没有该分支。实际是否播放仍以播放回调和后续是否再次缓冲判定。末次松手到结束仅约 2.4 秒，不适合评估长时间稳定性。
+- `Trace.Events` 的 `drag-return` 在分发松手事件返回后记录。最长分发时间含探针开销。`Trace.FramePipeline` 逐行对应 `Frames`，依次为输入处理、动画、未知延迟、渲染命令和缓冲区交换的纳秒数。与 `FrameStages` 配合分析松手后的第二个回调。各阶段可能重叠，不能直接求和或归因于某个控件。
+
 ## 隔离和故障排查
 
 仅绑定电脑回环地址，手机 tcp:19765 转发到电脑随机端口。不上传数据，不要求 root、开放公网端口或修改系统设置。只在测试窗口内分发手势。测试包名是 `com.juziss.localmediahub.measure.before` 和 `com.juziss.localmediahub.measure.after`。预检遇到同名包或已被占用的转发会停止。工具通过 run-as 读取测试包私有记录，正常退出或 Ctrl+C 时尝试卸载本次安装的测试包，移除本次转发。正式应用及其数据保持不变。
@@ -65,13 +74,13 @@
 
 ## 从仓库重建
 
-需要项目的 Android、Rust 和 NDK 构建环境，另需 Bash、Go 1.22+、Python 3 和带 libx264 的 FFmpeg。脚本从 Git 归档取出隔离工程，仅对临时工程插入采样代码。以下命令产生 `.cache/r6e/LocalMediaHub-Android-1.6.7-1.6.8.zip`。两版播放器分别取自 d1db72f 和 525e786，需要本地保留这两个提交。
+需要项目的 Android、Rust 和 NDK 构建环境，另需 Bash、Go 1.22+、Python 3 和带 libx264 的 FFmpeg。脚本从 Git 归档取出隔离工程，仅对临时工程插入采样代码。以下命令产生 `.cache/r6f/LocalMediaHub-Android-1.6.8-1.6.9.zip`。两版播放器分别取自 525e786 和 b0a979f，需要本地保留这两个提交。
 
 ```sh
-export LMH_COMPARE=r6-budget
+export LMH_COMPARE=r6-early
 bash tools/perf/device/build.sh before
 bash tools/perf/device/build.sh after
 bash tools/perf/device/package.sh
 ```
 
-将首行改为 `export LMH_COMPARE=r6-reuse` 可复建 1.6.6 与 1.6.7 的对照包，代码版本为 744db5c 和 d1db72f。使用 `export LMH_COMPARE=r6-recovery` 可复建 1.6.5 与 1.6.6 的对照包，代码版本为 4414eb0 和 81dddaf。使用 `export LMH_COMPARE=r6-followup` 可复建 1.6.4 与 1.6.5 的对照包，代码版本为 5cc492a 和 433a163。使用 `export LMH_COMPARE=r5-r6` 可用同一新版探针复建 1.6.3 与 1.6.4 的对照包，版本分别固定在 ceae000 与 5cc492a。产物在 `.cache/r6/LocalMediaHub-Android-R5-R6.zip`。
+将首行改为 `export LMH_COMPARE=r6-budget` 可复建 1.6.7 与 1.6.8 的对照包，代码版本为 d1db72f 和 525e786。使用 `export LMH_COMPARE=r6-reuse` 可复建 1.6.6 与 1.6.7 的对照包，代码版本为 744db5c 和 d1db72f。使用 `export LMH_COMPARE=r6-recovery` 可复建 1.6.5 与 1.6.6 的对照包，代码版本为 4414eb0 和 81dddaf。使用 `export LMH_COMPARE=r6-followup` 可复建 1.6.4 与 1.6.5 的对照包，代码版本为 5cc492a 和 433a163。使用 `export LMH_COMPARE=r5-r6` 可用同一新版探针复建 1.6.3 与 1.6.4 的对照包，版本分别固定在 ceae000 与 5cc492a。产物在 `.cache/r6/LocalMediaHub-Android-R5-R6.zip`。

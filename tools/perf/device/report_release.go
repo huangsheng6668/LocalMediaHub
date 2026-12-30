@@ -1,10 +1,51 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"slices"
 )
+
+func writeEarlyRecovery(w io.Writer, pairs [][2]*summary, versions [2]string) {
+	fmt.Fprintln(w, "\n### 第 1、3 次松手后能否赶在下次按下前恢复")
+	fmt.Fprintln(w, "\n只计双方都记录了下次按下的配对。每次按实际按下时刻截断，同毫秒的回调归入按下后。恢复含按下时仍连续播放且位置已前进的情况。最后一列统计按下前未恢复、到下次松手前才收到播放回调的次数。")
+	fmt.Fprintln(w, "\n| 第几次 | 版本 | 配对数 | 至下次按下中位毫秒 | 按下前首帧 | 按下前 READY | 按下前恢复 | 其中持续 | 按下后才恢复 |\n|---:|---|---:|---:|---:|---:|---:|---:|---:|")
+	for _, n := range []int{1, 3} {
+		for side, version := range versions {
+			var windows []int64
+			var frame, ready, restored, continuous, later int
+			for _, p := range pairs {
+				g := p[side].Gestures[n-1]
+				if g.untilDownMS <= 0 || p[1-side].Gestures[n-1].untilDownMS <= 0 {
+					continue
+				}
+				windows = append(windows, g.untilDownMS)
+				early := func(ms *int64) bool { return ms != nil && *ms < g.untilDownMS }
+				if early(g.beforeDown.FrameMS) {
+					frame++
+				}
+				if early(g.beforeDown.ReadyMS) {
+					ready++
+				}
+				if g.advancing {
+					continuous++
+				}
+				if early(g.beforeDown.PlayingMS) || g.advancing {
+					restored++
+				} else if g.PlayingMS != nil {
+					later++
+				}
+			}
+			if len(windows) == 0 {
+				fmt.Fprintf(w, "| %d | %s | 0 | — | — | — | — | — | — |\n", n, version)
+				continue
+			}
+			slices.Sort(windows)
+			fmt.Fprintf(w, "| %d | %s | %d | %d | %d | %d | %d | %d | %d |\n", n, version, len(windows), percentile(windows, .5), frame, ready, restored, continuous, later)
+		}
+	}
+}
 
 // summarize has already validated all event and frame tuples.
 func releaseTimes(t trace) []int64 {
@@ -108,9 +149,22 @@ func writeGestureTails(w io.Writer, pairs [][2]*summary, versions [2]string) {
 	}
 }
 
+type releaseBytes struct {
+	clientBytes
+	reread int64
+	prior  bool
+}
+
+// SourceReads are [open time, first byte, upstream bytes, replay bytes].
+// Only the suffix after replay represents data read from the network.
+func networkSpan(read []int64) [2]int64 {
+	start := read[1] + read[3]
+	return [2]int64{start, start + read[2]}
+}
+
 // Attribute by phone open time only. Multiple closed reads in a window may
 // include retries. Missing records (especially the final seek) are not hits.
-func releaseReads(t trace) (out [10]clientBytes) {
+func releaseReads(t trace) (out [10]releaseBytes) {
 	if len(t.SourceReads) == 0 {
 		return
 	}
@@ -118,7 +172,15 @@ func releaseReads(t trace) (out [10]clientBytes) {
 	if len(releases) != len(out) {
 		return
 	}
+	var prior [][2]int64
+	for _, read := range t.SourceReads {
+		if read[0] < frameStartMS && read[2] > 0 {
+			prior = append(prior, networkSpan(read))
+		}
+	}
+	slices.SortFunc(prior, func(a, b [2]int64) int { return cmp.Compare(a[0], b[0]) })
 	for i, at := range releases {
+		out[i].prior = len(prior) > 0
 		end := int64(frameEndMS)
 		if i+1 < len(releases) {
 			end = min(end, releases[i+1])
@@ -127,6 +189,13 @@ func releaseReads(t trace) (out [10]clientBytes) {
 			if read[0] >= max(at, int64(frameStartMS)) && read[0] < end {
 				out[i].reused += float64(read[3])
 				out[i].total += float64(read[2]) + float64(read[3])
+				// Advance through the sorted union so overlapping old
+				// retries cannot inflate the overlap for this transfer.
+				span := networkSpan(read)
+				for _, p := range prior {
+					out[i].reread += max(0, min(span[1], p[1])-max(span[0], p[0]))
+					span[0] = max(span[0], p[1])
+				}
 			}
 		}
 	}
@@ -136,11 +205,14 @@ func releaseReads(t trace) (out [10]clientBytes) {
 func writeReleaseReads(w io.Writer, pairs [][2]*summary, versions [2]string) {
 	fmt.Fprintln(w, "\n### 逐次松手后的客户端读取")
 	fmt.Fprintln(w, "\n按手机打开时间分组，从松手到下次松手前，范围限于交互窗口。只累计双方都记录到非零读取的配对，包含同一窗口内已关闭的重试。未关闭的区间没有计数，空缺不可当作零回源。")
-	fmt.Fprintln(w, "\n| 第几次 | 配对数 | 版本 | 网络读取（B） | 内存复用（B） | 有网络读取的组数 |\n|---:|---:|---|---:|---:|---:|")
+	fmt.Fprintln(w, "\n重读只算本次网络读取中，与第 18 秒前打开的原画请求已从网络读取的文件区间重叠的字节。早期区间先去重，本次每笔网络读取单独计数。任一配对缺少早期记录时该列留空。")
+	fmt.Fprintln(w, "\n| 第几次 | 配对数 | 版本 | 网络读取（B） | 内存复用（B） | 有网络读取的组数 | 其中重读（B） |\n|---:|---:|---|---:|---:|---:|---:|")
 	for i := range pairs[0][0].detail.reads {
 		var matched int
 		var pooled [2]clientBytes
 		var fetched [2]int
+		var reread [2]int64
+		known := true
 		for _, pair := range pairs {
 			if pair[0].detail.reads[i].total <= 0 || pair[1].detail.reads[i].total <= 0 {
 				continue
@@ -150,17 +222,23 @@ func writeReleaseReads(w io.Writer, pairs [][2]*summary, versions [2]string) {
 				b := m.detail.reads[i]
 				pooled[side].total += b.total
 				pooled[side].reused += b.reused
+				known = known && b.prior
+				reread[side] += b.reread
 				if b.total > b.reused {
 					fetched[side]++
 				}
 			}
 		}
 		if matched == 0 {
-			fmt.Fprintf(w, "| %d | 0 | — | — | — | — |\n", i+1)
+			fmt.Fprintf(w, "| %d | 0 | — | — | — | — | — |\n", i+1)
 			continue
 		}
 		for side, b := range pooled {
-			fmt.Fprintf(w, "| %d | %d | %s | %.0f | %.0f | %d |\n", i+1, matched, versions[side], b.total-b.reused, b.reused, fetched[side])
+			overlap := "—"
+			if known {
+				overlap = fmt.Sprint(reread[side])
+			}
+			fmt.Fprintf(w, "| %d | %d | %s | %.0f | %.0f | %d | %s |\n", i+1, matched, versions[side], b.total-b.reused, b.reused, fetched[side], overlap)
 		}
 	}
 }

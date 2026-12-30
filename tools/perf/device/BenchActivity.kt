@@ -35,6 +35,13 @@ object BenchProbe {
     private var badgeVisible = false
     private val reads = ArrayList<JSONArray>()
     private val ranges = ArrayList<JSONArray>()
+    private val earlyStarts = ArrayList<JSONArray>()
+
+    // Called on the playback thread only if the conditional start was granted.
+    fun earlyStart(targetMs: Long, bufferedUs: Long) {
+        val row = JSONArray().put(SystemClock.elapsedRealtime() - epoch).put(targetMs).put(bufferedUs)
+        synchronized(earlyStarts) { earlyStarts.add(row) }
+    }
 
     // Isolated APK only. Codes: 0 lookup, positive HTTP status, -1 interruption,
     // -2 other I/O, -3 and -4 mark upstream close. No URL, headers, or exception message is retained.
@@ -72,10 +79,12 @@ object BenchProbe {
         badgeDraws.clear()
         synchronized(reads) { reads.clear() }
         synchronized(ranges) { ranges.clear() }
+        synchronized(earlyStarts) { earlyStarts.clear() }
         fun elapsed() = SystemClock.elapsedRealtime() - start
         val events = JSONArray()
         val frames = JSONArray()
         val stages = JSONArray()
+        val pipeline = JSONArray()
         val dragHz = JSONArray()
         var missing = 0
         val handler = Window.OnFrameMetricsAvailableListener { _, metrics, lost ->
@@ -85,6 +94,13 @@ object BenchProbe {
             if (total > 0L) {
                 frames.put(JSONArray().put(elapsed()).put(total).put(deadline))
                 // Parallel array preserves the original three-column frame schema.
+                // Only collected on the frame worker. Durations may overlap.
+                pipeline.put(JSONArray()
+                    .put(metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION))
+                    .put(metrics.getMetric(FrameMetrics.ANIMATION_DURATION))
+                    .put(metrics.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION))
+                    .put(metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION))
+                    .put(metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION)))
                 stages.put(JSONArray()
                     .put(metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION))
                     .put(metrics.getMetric(FrameMetrics.DRAW_DURATION))
@@ -139,6 +155,7 @@ object BenchProbe {
                     record("drag-up", target.coerceIn(0L, 84_000L))
                 }
                 try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+                if (i == 30) record("drag-return")
             }, i * 16L)
         }
         main.postDelayed({
@@ -164,10 +181,12 @@ object BenchProbe {
                     .put("sourceReads", synchronized(reads) { JSONArray(reads) })
             }
             if (diagnostics) result.put("rangeEvents", synchronized(ranges) { JSONArray(ranges) })
+            result.put("earlyStarts", synchronized(earlyStarts) { JSONArray(earlyStarts) })
             background.post {
                 val output = File(activity.filesDir, "frames.json")
                 val temp = File(activity.filesDir, "frames.tmp")
-                temp.writeText(result.put("frames", frames).put("frameStages", stages).put("missing", missing).toString())
+                temp.writeText(result.put("frames", frames).put("frameStages", stages)
+                    .put("framePipeline", pipeline).put("missing", missing).toString())
                 temp.renameTo(output)
                 worker.quitSafely()
             }
