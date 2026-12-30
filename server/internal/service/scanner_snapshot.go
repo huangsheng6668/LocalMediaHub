@@ -41,9 +41,9 @@ type scanSnapshotFile struct {
 }
 
 // scanIdentity is the set of configuration facts a snapshot must match to
-// be usable: the scan roots and all three extension sets. Values are
-// normalized (cleaned, lowercased, sorted, deduped) at build time so
-// comparison is stable regardless of input ordering or separators.
+// be usable: the scan roots and all three extension sets. Roots use the
+// same platform-specific case rules as the directory index. Extensions
+// are case-insensitive on every platform.
 type scanIdentity struct {
 	roots     []string
 	videoExts []string
@@ -52,18 +52,19 @@ type scanIdentity struct {
 }
 
 func buildScanIdentity(roots, videoExts, imageExts, textExts []string) scanIdentity {
+	extensionKey := func(ext string) string { return strings.ToLower(filepath.Clean(ext)) }
 	return scanIdentity{
-		roots:     normalizeIdentityList(roots),
-		videoExts: normalizeIdentityList(videoExts),
-		imageExts: normalizeIdentityList(imageExts),
-		textExts:  normalizeIdentityList(textExts),
+		roots:     normalizeIdentityList(roots, PathKey),
+		videoExts: normalizeIdentityList(videoExts, extensionKey),
+		imageExts: normalizeIdentityList(imageExts, extensionKey),
+		textExts:  normalizeIdentityList(textExts, extensionKey),
 	}
 }
 
-func normalizeIdentityList(in []string) []string {
+func normalizeIdentityList(in []string, key func(string) string) []string {
 	out := make([]string, 0, len(in))
 	for _, v := range in {
-		out = append(out, strings.ToLower(filepath.Clean(v)))
+		out = append(out, key(v))
 	}
 	sort.Strings(out)
 	deduped := make([]string, 0, len(out))

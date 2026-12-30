@@ -101,6 +101,27 @@ func TestScanSnapshotIdentityNormalization(t *testing.T) {
 	assert.True(t, a.sameAs(b))
 }
 
+func TestScanSnapshotRootCaseMatchesPlatform(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "Media")
+	require.NoError(t, os.Mkdir(root, 0o755))
+	path := filepath.Join(base, "scan_snapshot.json")
+	scanner := NewScannerWithSnapshot([]string{".mp4"}, nil, nil, path)
+	_, err := scanner.Scan(t.Context(), []string{root})
+	scanner.Shutdown() // wait for the asynchronous snapshot writer
+	require.NoError(t, err)
+
+	snap, ok, err := loadScanSnapshot(path, buildScanIdentity([]string{root}, []string{".MP4"}, nil, nil))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, []string{root}, snap.Roots, "snapshots keep the configured spelling")
+
+	other := filepath.Join(base, "media")
+	_, ok, err = loadScanSnapshot(path, buildScanIdentity([]string{other}, []string{".mp4"}, nil, nil))
+	require.NoError(t, err)
+	assert.Equal(t, runtime.GOOS == "windows", ok, "only Windows should fold root case")
+}
+
 func TestScanSnapshotSaveOverwritesAtomically(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "snap.json")
 	first := testSnapshot()
