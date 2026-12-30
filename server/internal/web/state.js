@@ -27,13 +27,8 @@ export const state = {
     // Dashboard recent media (backing array for index-based click delegation)
     dashboardRecentFiles: [],
     
-    // Transcode flag for video player
-    useTranscode: false,
-    vcodecMode: 'copy', // 'copy' (Remux) or 'libx264' (Full transcode)
+    // Currently open file shared with the deletion handler
     playingFile: null,
-    videoDuration: 0,
-    transcodeStartOffset: 0,
-    isDraggingProgress: false,
 
     apiBase: '',
 
