@@ -46,8 +46,9 @@ func (e scanExtensions) mediaType(ext string) string {
 // Each worker owns its files and ancestor mtimes. Merge only after every
 // successful walk so unrelated roots never contend for a directory lock.
 type rootScan struct {
-	files []models.MediaFile
-	dirs  map[string]time.Time
+	batches [][]models.MediaFile
+	count   int
+	dirs    map[string]time.Time
 }
 
 func (e scanExtensions) walk(ctx context.Context, roots []string) (scanIndex, error) {
@@ -70,12 +71,14 @@ func (e scanExtensions) walk(ctx context.Context, roots []string) (scanIndex, er
 
 	total := 0
 	for _, result := range results {
-		total += len(result.files)
+		total += result.count
 	}
 	files := make([]models.MediaFile, 0, total)
 	dirs := make(map[string]time.Time)
 	for _, result := range results {
-		files = append(files, result.files...)
+		for _, batch := range result.batches {
+			files = append(files, batch...)
+		}
 		maps.Copy(dirs, result.dirs)
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
@@ -115,7 +118,7 @@ func (e scanExtensions) walkRoot(ctx context.Context, root string) (rootScan, er
 				relPath = string(filepath.Separator) + relPath
 			}
 		}
-		result.files = append(result.files, models.MediaFile{
+		result.addFile(models.MediaFile{
 			Name: d.Name(), Path: path, RelativePath: relPath, Size: info.Size(),
 			ModifiedTime: info.ModTime(), MediaType: kind, Extension: ext,
 		})
@@ -128,6 +131,23 @@ func (e scanExtensions) walkRoot(ctx context.Context, root string) (rootScan, er
 		return nil
 	})
 	return result, err
+}
+
+// A walk does not know its final file count. Keep short roots small and
+// append larger ones in fixed batches, then copy each row just once into
+// the combined, exactly sized list before sorting.
+func (r *rootScan) addFile(file models.MediaFile) {
+	last := len(r.batches) - 1
+	if last < 0 || len(r.batches[last]) == cap(r.batches[last]) {
+		size := 256
+		if last < 0 {
+			size = 32
+		}
+		r.batches = append(r.batches, make([]models.MediaFile, 0, size))
+		last++
+	}
+	r.batches[last] = append(r.batches[last], file)
+	r.count++
 }
 
 // Search directories include all ancestors of media files below the root,

@@ -24,7 +24,7 @@ type scanIndex struct {
 // Filtering this list preserves path order without sorting each type again.
 func buildScanIndex(files []models.MediaFile, dirs map[string]time.Time) scanIndex {
 	idx := scanIndex{
-		cacheByDir:   make(map[string][]models.MediaFile),
+		cacheByDir:   make(map[string][]models.MediaFile, len(dirs)),
 		cacheDirs:    make([]string, 0, len(dirs)),
 		cacheDirMap:  dirs,
 		recentVideos: make([]models.MediaFile, 0, 3),
@@ -33,38 +33,92 @@ func buildScanIndex(files []models.MediaFile, dirs map[string]time.Time) scanInd
 		idx.cacheDirs = append(idx.cacheDirs, dir)
 	}
 	sort.Strings(idx.cacheDirs)
-	videos := make([]models.MediaFile, 0)
-	images := make([]models.MediaFile, 0)
-	texts := make([]models.MediaFile, 0)
-	var lastDir, dir string
-	for _, file := range files {
-		raw, _ := filepath.Split(file.Path)
-		if raw != lastDir || dir == "" {
-			lastDir, dir = raw, PathKey(raw)
+	idx.indexDirectories(files)
+	idx.indexTypes(files)
+	return idx
+}
+
+// A directory usually occupies one contiguous run in the path-ordered
+// index. Share that immutable range, clipping its capacity so a second
+// run (e.g. a parent split by a nested directory) cannot overwrite files.
+func (idx *scanIndex) indexDirectories(files []models.MediaFile) {
+	for start := 0; start < len(files); {
+		dir, _ := filepath.Split(files[start].Path)
+		end := start + 1
+		for end < len(files) {
+			next, _ := filepath.Split(files[end].Path)
+			if next != dir {
+				break
+			}
+			end++
 		}
-		idx.cacheByDir[dir] = append(idx.cacheByDir[dir], file)
-		switch file.MediaType {
-		case "video":
-			videos = append(videos, file)
-			idx.addRecentVideo(file)
-		case "image":
-			images = append(images, file)
-		case "text":
-			texts = append(texts, file)
+		key := PathKey(dir)
+		children := files[start:end:end]
+		if previous, ok := idx.cacheByDir[key]; ok {
+			children = append(previous, children...)
+		}
+		idx.cacheByDir[key] = children
+		start = end
+	}
+
+	// Case-folded directories on Windows can merge separate runs. Sort
+	// only a private copy, never the shared path-ordered backing array.
+	for dir, children := range idx.cacheByDir {
+		for i := 1; i < len(children); i++ {
+			if children[i-1].Name > children[i].Name {
+				ordered := slices.Clone(children)
+				slices.SortFunc(ordered, func(a, b models.MediaFile) int { return cmp.Compare(a.Name, b.Name) })
+				idx.cacheByDir[dir] = ordered
+				break
+			}
 		}
 	}
-	// Path order already gives name order for one directory. Case-folded
-	// directory aliases on Windows can merge separate runs, so verify once.
-	compare := func(a, b models.MediaFile) int { return cmp.Compare(a.Name, b.Name) }
-	for _, children := range idx.cacheByDir {
-		if !slices.IsSortedFunc(children, compare) {
-			slices.SortFunc(children, compare)
+}
+
+// Mixed libraries need separate path-ordered lists for pagination. Count
+// before allocating them so each list grows exactly once. A single-type
+// library can share the whole published list.
+func (idx *scanIndex) indexTypes(files []models.MediaFile) {
+	var videoCount, imageCount, textCount int
+	for i := range files {
+		switch files[i].MediaType {
+		case "video":
+			videoCount++
+			idx.addRecentVideo(files[i])
+		case "image":
+			imageCount++
+		case "text":
+			textCount++
 		}
 	}
 	idx.cache = map[string][]models.MediaFile{
-		"all": files, "video": videos, "image": images, "text": texts,
+		"all": files, "video": {}, "image": {}, "text": {},
 	}
-	return idx
+	switch {
+	case len(files) == 0:
+		return
+	case videoCount == len(files):
+		idx.cache["video"] = files
+	case imageCount == len(files):
+		idx.cache["image"] = files
+	case textCount == len(files):
+		idx.cache["text"] = files
+	default:
+		videos := make([]models.MediaFile, 0, videoCount)
+		images := make([]models.MediaFile, 0, imageCount)
+		texts := make([]models.MediaFile, 0, textCount)
+		for i := range files {
+			switch files[i].MediaType {
+			case "video":
+				videos = append(videos, files[i])
+			case "image":
+				images = append(images, files[i])
+			case "text":
+				texts = append(texts, files[i])
+			}
+		}
+		idx.cache["video"], idx.cache["image"], idx.cache["text"] = videos, images, texts
+	}
 }
 
 // Maintain a fixed-size descending list while indexing. Equal mtimes retain
