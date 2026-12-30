@@ -12,6 +12,8 @@ const path = require('node:path');
 const os = require('node:os');
 const assert = require('node:assert/strict');
 
+// With LMH_COLD_HLS=1 each sample starts its own server with no prior FFmpeg session.
+const cold = process.env.LMH_COLD_HLS === '1';
 const profile = { latency: 180, downloadThroughput: 500000, uploadThroughput: 125000 };
 const directHoldMs = 9500;
 const stallMs = 11500;
@@ -50,7 +52,7 @@ async function launch(root, binary) {
     try {
         await sleepUntil(() => fetch(origin).then(r => r.ok).catch(() => false), 'No server');
         const mkv = path.join(media, 'film.mkv');
-        for (const anchor of [12, 4, 1]) {
+        for (const anchor of cold ? [] : [12, 4, 1]) {
             const url = origin + '/api/v1/media/hls/playlist?path=' + encodeURIComponent(mkv) + '&start=' + anchor;
             await sleepUntil(async () => {
                 const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
@@ -89,7 +91,7 @@ async function measure(browser, server) {
         await route.continue().catch(() => {}); // first attempt may have timed out
     });
     // Hold the first Range request without delivering a status or body.
-    await page.route('**/api/v1/media/stream*', async route => {
+    if (!cold) await page.route('**/api/v1/media/stream*', async route => {
         if (++directAttempts === 1) await wait(directHoldMs);
         await route.continue().catch(() => {});
     });
@@ -145,12 +147,15 @@ async function measure(browser, server) {
             await page.waitForFunction(() => window.measurement.ready !== null, null, { timeout: 15000 });
             return page.evaluate(() => window.measurement.ready);
         }
-        await action('direct');
-        const directSilentMs = await ready();
-        assert(range);
-        const silentRequests = directAttempts;
-        range = false;
-        await page.click('#btn-close-video-modal');
+        let directSilentMs, silentRequests;
+        if (!cold) {
+            await action('direct');
+            directSilentMs = await ready();
+            assert(range);
+            silentRequests = directAttempts;
+            range = false;
+            await page.click('#btn-close-video-modal');
+        }
         await action('direct');
         const directMs = await ready();
         assert(range);
@@ -158,6 +163,10 @@ async function measure(browser, server) {
         await action('hls');
         const hlsMs = await ready();
         assert(delivered.has(12));
+        if (cold) {
+            assert.deepEqual(issues, []);
+            return { directMs, hlsMs, playlists: playlists[12] };
+        }
         await action('seek', 4);
         const seekMs = await ready();
         assert(delivered.has(4));
@@ -198,7 +207,8 @@ async function measure(browser, server) {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
         args: ['--autoplay-policy=no-user-gesture-required'] });
     const servers = {};
-    const results = { chromium: browser.version(), profile, directHoldMs, stallMs, offlineMs, returnDeadlineMs, samples: {} };
+    const results = { chromium: browser.version(), profile, samples: {},
+        ...(cold ? { cold: true } : { directHoldMs, stallMs, offlineMs, returnDeadlineMs }) };
     try {
         fs.mkdirSync(path.join(root, 'media'));
         const mp4 = path.join(root, 'media', 'film.mp4');
@@ -207,13 +217,14 @@ async function measure(browser, server) {
         execFileSync('ffmpeg', ['-loglevel', 'error', '-i', mp4, '-c', 'copy', path.join(root, 'media', 'film.mkv')]);
         for (const [i, binary] of process.argv.slice(2, 4).entries()) {
             const version = i ? 'after' : 'before';
-            servers[version] = await launch(root, binary);
+            servers[version] = cold ? binary : await launch(root, binary);
             results.samples[version] = [];
         }
         for (let i = 0; i < rounds; i++) {
             const entries = Object.entries(servers);
             for (const [version, server] of i % 2 ? entries.reverse() : entries) {
-                const sample = await measure(browser, server);
+                const instance = cold ? await launch(root, server) : server;
+                const sample = await measure(browser, instance).finally(() => cold && instance.stop());
                 console.error(version, JSON.stringify(sample));
                 results.samples[version].push(sample);
             }
@@ -221,7 +232,7 @@ async function measure(browser, server) {
         console.log(JSON.stringify(results, null, 2));
     } finally {
         await browser.close();
-        for (const server of Object.values(servers)) await server.stop();
+        if (!cold) for (const server of Object.values(servers)) await server.stop();
         fs.rmSync(root, { recursive: true, force: true });
     }
 })().catch(e => { console.error(e); process.exitCode = 1; });
