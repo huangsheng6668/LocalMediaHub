@@ -29,6 +29,9 @@ internal fun playbackDataSourceFactory(client: OkHttpClient, link: PlaybackLink)
     return DataSource.Factory {
         val source = upstream.createDataSource()
         object : DataSource by source {
+            // Kotlin delegation skips this Java default method (empty headers).
+            override fun getResponseHeaders() = source.responseHeaders
+
             override fun open(dataSpec: DataSpec): Long {
                 link.awaitNetwork()
                 return source.open(dataSpec)
