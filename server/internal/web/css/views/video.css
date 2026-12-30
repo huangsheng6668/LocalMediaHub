@@ -134,12 +134,13 @@
     pointer-events: none;
 }
 .custom-progress-bar {
+    --played: 0%;
     padding: 0;
     border: none;
     appearance: none;
     width: 100%;
     height: 24px;
-    background: linear-gradient(to right, #96cfaa var(--played, 0%), #ffffff44 var(--played, 0%)) center / 100% 4px no-repeat;
+    background: linear-gradient(to right, #96cfaa var(--played), #ffffff44 var(--played)) center / 100% 4px no-repeat;
     cursor: pointer;
     touch-action: pan-y;
 }
@@ -388,5 +389,12 @@
 }
 .video-status-overlay { flex-direction: column; gap: 10px; }
 .video-status-overlay.needs-action .video-status-label::before { display: none; }
-#btn-video-retry { pointer-events: auto; }
+#btn-video-retry {
+    pointer-events: auto;
+    background: #fff;
+    color: #151617;
+    min-height: 40px;
+    padding-inline: 20px;
+}
+#btn-video-retry:hover { background: #dceee3; }
 #btn-video-retry[hidden] { display: none; }

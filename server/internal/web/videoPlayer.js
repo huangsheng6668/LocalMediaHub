@@ -412,11 +412,11 @@ function stepBy(delta) {
 function seekTo(targetTime) {
     keyboardSeekTarget = targetTime;
     elements.videoProgress.value = targetTime;
-    elements.videoProgress.dispatchEvent(new Event('input'));
+    elements.videoProgress.dispatchEvent(new window.Event('input'));
     clearTimeout(keyboardSeekTimer);
     keyboardSeekTimer = setTimeout(() => {
         keyboardSeekTimer = null;
-        elements.videoProgress.dispatchEvent(new Event('change'));
+        elements.videoProgress.dispatchEvent(new window.Event('change'));
         keyboardSeekTarget = null;
     }, 250);
 }
