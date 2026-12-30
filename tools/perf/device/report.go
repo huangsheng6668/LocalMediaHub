@@ -85,6 +85,8 @@ func writeGestureTable(w io.Writer, pairs [][2]*summary, versions [2]string) {
 		fmt.Fprintln(w)
 	}
 	if len(pairs[0][0].Gestures) == 10 {
+		writeGestureTails(w, pairs, versions)
+		writeReleaseFrames(w, pairs, versions)
 		writeRounds(w, pairs, versions)
 	}
 }
@@ -92,6 +94,8 @@ func writeGestureTable(w io.Writer, pairs [][2]*summary, versions [2]string) {
 type roundDetail struct {
 	round, missing int
 	badge          frameSummary
+	release        [2]frameSummary
+	reads          [10]clientBytes
 	diagnostics    bool
 	closes         []int64
 	interruptions  int
@@ -102,6 +106,7 @@ type roundDetail struct {
 func describeRound(round int, t trace) roundDetail {
 	d := roundDetail{round: round, missing: t.Missing}
 	d.diagnostics = len(t.RangeEvents) > 0
+	d.reads = releaseReads(t)
 	var start, offset int64
 	for _, event := range t.RangeEvents {
 		at, position, code := event[0], event[1], event[3]
@@ -122,6 +127,7 @@ func describeRound(round int, t trace) roundDetail {
 	if t.Missing != 0 {
 		return d
 	}
+	d.release = releaseFrames(t)
 	j := 0
 	for i, at := range t.BadgeDrawMS {
 		if at < frameStartMS || at >= frameEndMS {
@@ -201,6 +207,7 @@ func writeRounds(w io.Writer, pairs [][2]*summary, versions [2]string) {
 	fmt.Fprintln(w, "\n客户端复用率 = 内存复用字节 ÷（网络读取字节 + 内存复用字节）。只计手机在第 18 至 27 秒内打开且采集结束前已关闭的原画区间，右端点除外。未采样或总字节为零时显示“—”。这个比例不能直接换算成流量节省量。")
 	if matched > 0 {
 		fmt.Fprintf(w, "\n按双方都有读取的 %d 组汇总字节，%s 复用率为 %s，%s 为 %s。\n", matched, versions[0], pooled[0].rate(), versions[1], pooled[1].rate())
+		writeReleaseReads(w, pairs, versions)
 	}
 	if badges {
 		writeBadgeFrames(w, pairs, versions)

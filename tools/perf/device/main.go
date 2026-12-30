@@ -342,6 +342,8 @@ func versionNames(id string) ([2]string, bool) {
 		return [2]string{"第五轮", "第六轮"}, true
 	case "r6-recovery":
 		return [2]string{"1.6.5", "1.6.6"}, true
+	case "r6-budget":
+		return [2]string{"1.6.7", "1.6.8"}, true
 	case "r6-reuse":
 		return [2]string{"1.6.6", "1.6.7"}, true
 	case "r6-followup":

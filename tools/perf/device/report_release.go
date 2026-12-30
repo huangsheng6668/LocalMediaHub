@@ -1,0 +1,166 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"slices"
+)
+
+// summarize has already validated all event and frame tuples.
+func releaseTimes(t trace) []int64 {
+	var releases []int64
+	for _, e := range t.Events {
+		if e[1] == "drag-up" {
+			at, _ := integer(e[0])
+			releases = append(releases, at)
+		}
+	}
+	return releases
+}
+
+// Match by callback order, including equal millisecond timestamps.
+func releaseFrames(t trace) (out [2]frameSummary) {
+	releases := releaseTimes(t)
+	j := 0
+	for i, at := range releases {
+		end := at + 50
+		if i+1 < len(releases) {
+			end = min(end, releases[i+1])
+		}
+		n := 0
+		for j < len(t.Frames) && t.Frames[j][0] < end {
+			f := t.Frames[j]
+			j++
+			if f[0] >= at && f[1] > 0 && n < len(out) {
+				out[n].add(f[1], f[2])
+				n++
+			}
+		}
+	}
+	return out
+}
+
+func writeReleaseFrames(w io.Writer, pairs [][2]*summary, versions [2]string) {
+	var frames [2][2]frameSummary
+	var ups int
+	for _, p := range pairs {
+		if p[0].detail.missing != 0 || p[1].detail.missing != 0 {
+			continue
+		}
+		ups += p[0].Releases
+		for side, m := range p {
+			for i, f := range m.detail.release {
+				frames[side][i].merge(f)
+			}
+		}
+	}
+	fmt.Fprintln(w, "\n### 松手后 50 毫秒内的 UI 回调")
+	fmt.Fprintln(w, "\n按手机回调时间，取松手后 [0, 50) 毫秒内、下次松手前的前两个有效回调。任一版全程有漏记时跳过该配对。每版分别统计实际收到的整帧耗时，无法据此判断手势处理或视频解码耗时。超期仅统计有系统期限的帧。")
+	if ups == 0 {
+		fmt.Fprintln(w, "\n没有双方均无漏记的配对。")
+		return
+	}
+	fmt.Fprintln(w, "\n| 回调 | 版本 | 样本 / 松手 | P50 毫秒 | P95 毫秒 | P99 毫秒 | 最长毫秒 | 超期 / 有期限 |\n|---|---|---:|---:|---:|---:|---:|---:|")
+	for i := range frames[0] {
+		for side, version := range versions {
+			f := frames[side][i]
+			f.finish()
+			fmt.Fprintf(w, "| 第 %d 个 | %s | %d/%d |", i+1, version, f.Frames, ups)
+			if f.Frames == 0 {
+				fmt.Fprintln(w, " — | — | — | — | — |")
+				continue
+			}
+			ratio := "—"
+			if f.WithBudget > 0 {
+				ratio = fmt.Sprintf("%d/%d（%.2f%%）", f.OverBudget, f.WithBudget, 100*float64(f.OverBudget)/float64(f.WithBudget))
+			}
+			fmt.Fprintf(w, " %.3f | %.3f | %.3f | %.3f | %s |\n", f.P50MS, f.P95MS, f.P99MS, f.MaxMS, ratio)
+		}
+	}
+}
+
+func writeGestureTails(w io.Writer, pairs [][2]*summary, versions [2]string) {
+	fmt.Fprintln(w, "\n### 关键定位的播放恢复时延")
+	fmt.Fprintln(w, "\n同一轮、同一次松手两版都有播放回调才计入。按松手到回调的毫秒数比较，耗时较短的一版获胜。P95 取最近秩，少于 20 对时等于最大值。")
+	fmt.Fprintf(w, "\n| 第几次 | 配对数 | %s P95 毫秒 | %s P95 毫秒 | %s 胜 | 平 | %s 胜 |\n|---:|---:|---:|---:|---:|---:|---:|\n", versions[0], versions[1], versions[0], versions[1])
+	for _, n := range []int{2, 6, 7, 8} {
+		var before, after []int64
+		var beforeWins, afterWins int
+		for _, p := range pairs {
+			a, b := p[0].Gestures[n-1].PlayingMS, p[1].Gestures[n-1].PlayingMS
+			if a == nil || b == nil {
+				continue
+			}
+			before, after = append(before, *a), append(after, *b)
+			if *a < *b {
+				beforeWins++
+			} else if *a > *b {
+				afterWins++
+			}
+		}
+		if len(before) == 0 {
+			fmt.Fprintf(w, "| %d | 0 | — | — | — | — | — |\n", n)
+			continue
+		}
+		slices.Sort(before)
+		slices.Sort(after)
+		fmt.Fprintf(w, "| %d | %d | %d | %d | %d | %d | %d |\n", n, len(before), percentile(before, .95), percentile(after, .95), beforeWins, len(before)-beforeWins-afterWins, afterWins)
+	}
+}
+
+// Attribute by phone open time only. Multiple closed reads in a window may
+// include retries. Missing records (especially the final seek) are not hits.
+func releaseReads(t trace) (out [10]clientBytes) {
+	if len(t.SourceReads) == 0 {
+		return
+	}
+	releases := releaseTimes(t)
+	if len(releases) != len(out) {
+		return
+	}
+	for i, at := range releases {
+		end := int64(frameEndMS)
+		if i+1 < len(releases) {
+			end = min(end, releases[i+1])
+		}
+		for _, read := range t.SourceReads {
+			if read[0] >= max(at, int64(frameStartMS)) && read[0] < end {
+				out[i].reused += float64(read[3])
+				out[i].total += float64(read[2]) + float64(read[3])
+			}
+		}
+	}
+	return
+}
+
+func writeReleaseReads(w io.Writer, pairs [][2]*summary, versions [2]string) {
+	fmt.Fprintln(w, "\n### 逐次松手后的客户端读取")
+	fmt.Fprintln(w, "\n按手机打开时间分组，从松手到下次松手前，范围限于交互窗口。只累计双方都记录到非零读取的配对，包含同一窗口内已关闭的重试。未关闭的区间没有计数，空缺不可当作零回源。")
+	fmt.Fprintln(w, "\n| 第几次 | 配对数 | 版本 | 网络读取（B） | 内存复用（B） | 有网络读取的组数 |\n|---:|---:|---|---:|---:|---:|")
+	for i := range pairs[0][0].detail.reads {
+		var matched int
+		var pooled [2]clientBytes
+		var fetched [2]int
+		for _, pair := range pairs {
+			if pair[0].detail.reads[i].total <= 0 || pair[1].detail.reads[i].total <= 0 {
+				continue
+			}
+			matched++
+			for side, m := range pair {
+				b := m.detail.reads[i]
+				pooled[side].total += b.total
+				pooled[side].reused += b.reused
+				if b.total > b.reused {
+					fetched[side]++
+				}
+			}
+		}
+		if matched == 0 {
+			fmt.Fprintf(w, "| %d | 0 | — | — | — | — |\n", i+1)
+			continue
+		}
+		for side, b := range pooled {
+			fmt.Fprintf(w, "| %d | %d | %s | %.0f | %.0f | %d |\n", i+1, matched, versions[side], b.total-b.reused, b.reused, fetched[side])
+		}
+	}
+}
