@@ -6,21 +6,48 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+/**
+ * One per player. A seek inside buffered media may keep its current HTTP
+ * request. Only wake a socket read if Media3 actually interrupted that
+ * loader and the captured response is still the current one.
+ */
+internal class DirectTransfer {
+    class Response(val call: Call, val owner: Thread)
+    private val current = AtomicReference<Response?>()
+
+    fun opened(call: Call) = Response(call, Thread.currentThread()).also(current::set)
+    fun closed(response: Response) {
+        current.compareAndSet(response, null)
+    }
+
+    fun snapshot(): Response? = current.get()
+
+    fun cancelInterrupted(previous: Response) {
+        if (previous === current.get() && previous.owner.isInterrupted) previous.call.cancel()
+    }
+}
 
 internal fun playbackDataSourceFactory(
     client: OkHttpClient,
     link: PlaybackLink,
     mediaVersion: () -> Long = { 0L },
+    transfer: DirectTransfer? = null,
 ): DataSource.Factory {
-    val network = playbackNetworkFactory(client, link)
+    val network = playbackNetworkFactory(client, link, transfer)
     return DataSource.Factory { SeekRangeDataSource(network.createDataSource(), mediaVersion) }
 }
 
 // The unbuffered transport is also the control in the repeated-range workload.
-internal fun playbackNetworkFactory(client: OkHttpClient, link: PlaybackLink): DataSource.Factory {
+internal fun playbackNetworkFactory(
+    client: OkHttpClient,
+    link: PlaybackLink,
+    transfer: DirectTransfer? = null,
+): DataSource.Factory {
     val okClient = client.newBuilder()
         .cache(null) // Do not use the REST disk cache for streaming ranges.
         .readTimeout(15, TimeUnit.SECONDS)
@@ -48,6 +75,7 @@ internal fun playbackNetworkFactory(client: OkHttpClient, link: PlaybackLink): D
         val source = OkHttpDataSource.Factory(calls).setUserAgent("LocalMediaHub").createDataSource()
         object : HttpDataSource by source {
             private var remaining = 0L
+            private var tracked: DirectTransfer.Response? = null
 
             // Kotlin delegation skips this Java default method (empty headers).
             override fun getResponseHeaders() = source.responseHeaders
@@ -59,7 +87,10 @@ internal fun playbackNetworkFactory(client: OkHttpClient, link: PlaybackLink): D
                     dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET && dataSpec.length == C.LENGTH_UNSET.toLong() &&
                     source.uri == dataSpec.uri && dataSpec.uri.path?.endsWith("/media/stream") == true &&
                     dataSpec.uri.getQueryParameter("transcode") != "true"
-                ) remaining = length
+                ) {
+                    remaining = length
+                    if (length > 256 * 1024) tracked = current?.let { transfer?.opened(it) }
+                }
                 return length
             }
 
@@ -71,6 +102,8 @@ internal fun playbackNetworkFactory(client: OkHttpClient, link: PlaybackLink): D
             }
 
             override fun close() {
+                tracked?.let { transfer?.closed(it) }
+                tracked = null
                 // Closing a long HTTP/1.1 body can spend 100 ms draining
                 // obsolete bytes before the loader can open the next seek.
                 // Let short tails finish normally for connection reuse.

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Build
+import android.os.Handler
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -262,6 +263,7 @@ fun VideoPlayerScreen(
         } else {
             playbackDataSourceFactory(
                 videoPlayerViewModel.provideHttpClient(), link, videoPlayerViewModel::mediaVersion,
+                loadControl.transfer,
             )
         }
 
@@ -310,8 +312,9 @@ fun VideoPlayerScreen(
             }
     }
 
+    val sessionPlayer = remember(exoPlayer) { if (local) null else SeekSessionPlayer(exoPlayer) }
     val mediaSession = remember(exoPlayer) {
-        androidx.media3.session.MediaSession.Builder(context, exoPlayer).build()
+        androidx.media3.session.MediaSession.Builder(context, sessionPlayer ?: exoPlayer).build()
     }
 
     // ---- PiP Action Listener ----
@@ -404,6 +407,7 @@ fun VideoPlayerScreen(
             if (duration > 0L && position > 0L) {
                 wrappedOnProgress(position, duration)
             }
+            sessionPlayer?.cancelPending()
             mediaSession.release()
             exoPlayer.release()
             PipControllerStore.unbind()
@@ -429,6 +433,7 @@ fun VideoPlayerScreen(
         hasRenderedFirstFrameState.value = false
         positionHolder.value = at
         transcodeEnabledState.value = transcode
+        sessionPlayer?.cancelPending()
         loadControl.onGestureSeek(direct = false)
         exoPlayer.setMediaSource(sources.create(buildPlaybackMediaItem(streamUrl, transcode)), at)
         exoPlayer.prepare()
@@ -615,6 +620,7 @@ fun VideoPlayerScreen(
         PlayerOverlayState(initialShowRestartChip = initialPositionMs > 0L)
     }
 
+    val playbackHandler = remember(exoPlayer) { Handler(exoPlayer.playbackLooper) }
     val gestureListener = rememberPlayerGestureListener(
         exoPlayer = exoPlayer,
         pausedText = pausedText,
@@ -626,8 +632,16 @@ fun VideoPlayerScreen(
             if (!gesture.isSeeking && gesture.offsetMs != 0L) {
                 val target = gesture.seekTarget(exoPlayer.duration)
                 if (exoPlayer.currentPosition != target) {
-                    loadControl.onGestureSeek(!local && !transcodeEnabledState.value, target)
+                    val direct = !local && !transcodeEnabledState.value
+                    val previous = if (direct) loadControl.transfer.snapshot() else null
+                    if (direct) sessionPlayer?.beforeGesture(target)
+                    loadControl.onGestureSeek(direct, target)
                     exoPlayer.seekTo(target)
+                    // Queue behind the internal seek. Never cancel an in-buffer
+                    // seek's live request or close the socket on the UI thread.
+                    if (previous != null) playbackHandler.post {
+                        loadControl.transfer.cancelInterrupted(previous)
+                    }
                 }
             }
         },

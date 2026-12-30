@@ -6,6 +6,8 @@ import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.SinglePeriodTimeline
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -134,6 +136,44 @@ class SeekLoadControlTest {
             }
         }
         assertEquals(listOf(null, null, 110, null, 110, null), reopen)
+    }
+
+    @Test fun continueAnOpenResponseButDoNotCreateOneForTheSameCoverage() {
+        var time = 0L
+        val control = SeekLoadControl { time }
+        repeat(3) { time = it * 900L; control.onGestureSeek(true) }
+        // 47.4 s checkpoint, target near 45 s. A 1x player has consumed
+        // ~530 ms since first playback at +70 ms. The response is open.
+        time += 600
+        assertTrue(control.deferReadAhead(1_870_000, 1f))
+        val call = OkHttpClient().newCall(Request.Builder().url("http://localhost/").build())
+        val response = control.transfer.opened(call)
+        assertFalse(control.deferReadAhead(1_870_000, 1f))
+        assertTrue(control.deferReadAhead(1_900_000, 1f))
+        assertTrue(control.deferReadAhead(2_470_000, 1f)) // 48 s checkpoint
+        control.transfer.closed(response)
+        assertTrue(control.deferReadAhead(1_870_000, 1f))
+        time += 600
+        assertFalse(control.deferReadAhead(3_000_000, 1f))
+    }
+
+    @Test fun ninthReplayCanStayInMemoryAfterOneMoreSeventhCheckpoint() {
+        // This batch's 1.6.9 positions. Compare 47.4 s to 48 s coverage,
+        // 1x and 10 ms evaluations. Neither implies a real delivery time.
+        val targets = listOf(45667, 45673, 45735, 45692, 45684, 45816)
+        val plays = listOf(90, 85, 105, 84, 94, 93)
+        fun resumes(pts: Int) = targets.indices.count { i ->
+            var time = 0L
+            val control = SeekLoadControl { time }
+            repeat(3) { time = it * 900L; control.onGestureSeek(true) }
+            (0 until 900 step 10).any { elapsed ->
+                time = 1_800L + elapsed
+                val ahead = pts - targets[i] - maxOf(0, elapsed - plays[i])
+                !control.deferReadAhead(ahead * 1000L, 1f)
+            }
+        }
+        assertEquals(6, resumes(47_400))
+        assertEquals(0, resumes(48_000))
     }
 
     @Test fun requiresFreshSustainedGrowthAndNeverInfersThroughputFromOneBurst() {

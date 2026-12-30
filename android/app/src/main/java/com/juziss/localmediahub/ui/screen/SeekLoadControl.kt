@@ -24,6 +24,7 @@ internal class SeekLoadControl(
     15_000, true,    // retain the back buffer from a keyframe
     emptyMap(),
 ) {
+    val transfer = DirectTransfer()
     private var previousMs: Long? = null
     private var previousGapMs = Long.MAX_VALUE
 
@@ -57,7 +58,12 @@ internal class SeekLoadControl(
         // Avoid starting a late request just before the predicted release.
         // If the user stops dragging we still check the 1.3 s floor on every
         // call, and hand control back to Media3 at the original deadline.
-        val lookAheadMs = if (current.sustained && speed <= 1f) {
+        // Use the full remaining horizon for a long response already in
+        // progress during regular drags. Stopping at a shorter checkpoint
+        // can abandon in-flight bytes, then fetch them again on a return.
+        // Pure replay still uses the short budget to avoid opening a suffix.
+        val filling = current.cadenceMs < 1_200L && speed == 1f && transfer.snapshot() != null
+        val lookAheadMs = if (current.sustained && speed <= 1f && !filling) {
             (current.cadenceMs - (1_200L - remainingMs)).coerceIn(0L, 450L)
         } else remainingMs
         return bufferedUs >= (1_300L + lookAheadMs) * 1_000L * speed.coerceAtLeast(1f)
