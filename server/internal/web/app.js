@@ -7,7 +7,7 @@ import { elements } from './dom.js';
 import { setupVideoPlayerListeners } from './videoPlayer.js';
 import { setupLightboxListeners } from './lightbox.js';
 import { renderDashboard, setupDashboardListeners } from './dashboard.js';
-import { loadRoots, browsePath, setupBrowserListeners } from './browserView.js';
+import { loadRoots, browsePath, setupBrowserListeners, refreshAfterDelete } from './browserView.js';
 import { renderBookmarks } from './bookmarksView.js';
 import { AUTH_REQUIRED_EVENT } from './api.js';
 import * as readerPrefs from './readerPrefs.js';
@@ -115,10 +115,10 @@ window.addEventListener('hashchange', () => {
 });
 
 // Completion can arrive after navigation or after a different video opens.
-function onDeleted(path) {
+function onDeleted(path, recursive) {
     if (state.playingFile?.path === path) elements.btnCloseVideoModal.click();
     if (state.activeTab === 'dashboard') renderDashboard();
-    if (state.activeTab === 'browser') browsePath(state.currentPath, true);
+    if (state.activeTab === 'browser') refreshAfterDelete(path, recursive);
 }
 
 // Set up Event Listeners

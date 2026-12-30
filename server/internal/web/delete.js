@@ -30,7 +30,7 @@ async function deleteEntry(entry, recursive, onDeleted) {
         return;
     }
     showToast(recursive ? '文件夹删除成功' : '文件删除成功', 'success');
-    onDeleted?.(path);
+    onDeleted?.(path, recursive);
 }
 
 export function deleteMediaFile(file, onDeleted) {

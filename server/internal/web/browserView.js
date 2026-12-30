@@ -78,10 +78,12 @@ function syncBrowserHash() {
 let navigation = null;
 let showingResults = false;
 let showingSearch = false;
+let pendingRemovals = null;
 
 export function cancelBrowserNavigation() {
     navigation?.abort();
     navigation = null;
+    pendingRemovals = null;
     cancelChunkRendering();
     resetDecorations();
     showingResults = false;
@@ -91,6 +93,7 @@ export function cancelBrowserNavigation() {
 async function requestListing(url, { loading, failure, retry, search = false }, display) {
     cancelBrowserNavigation();
     navigation = new AbortController();
+    pendingRemovals = [];
     const { signal } = navigation;
     updateCount();
     shownFiles = [];
@@ -109,9 +112,12 @@ async function requestListing(url, { loading, failure, retry, search = false }, 
         // A response may already be queued when abort() fires.
         if (signal.aborted) return;
         showingSearch = search;
-        display(data, signal);
+        const removed = pendingRemovals;
+        pendingRemovals = null;
+        display(data, signal, removed);
     } catch {
         if (signal.aborted) return;
+        pendingRemovals = null;
         showingResults = false;
         note.className = 'browser-empty-grid';
         note.textContent = failure;
@@ -223,10 +229,35 @@ function redrawResults() {
     if (showingResults) renderBrowserList();
 }
 
-function showResults(data, signal) {
+// A delete response may arrive while a later search or navigation is in
+// flight. Suppress the removed rows without canceling that newer request.
+function withoutRemoved(entries, removed) {
+    if (!removed.length) return entries;
+    return entries.filter(entry => !removed.some(({ path, recursive }) =>
+        entry.path === path || (recursive && (entry.path.startsWith(path + '/') || entry.path.startsWith(path + '\\'))),
+    ));
+}
+
+export function refreshAfterDelete(path, recursive) {
+    const removal = { path, recursive };
+    if (pendingRemovals) {
+        pendingRemovals.push(removal);
+        return;
+    }
+    if (!showingResults) return;
+    const files = withoutRemoved(state.currentFiles, [removal]);
+    const folders = withoutRemoved(state.currentFolders, [removal]);
+    if (files.length === state.currentFiles.length && folders.length === state.currentFolders.length) return;
+    if (!showingSearch && !elements.browserSearchInput?.value) return browsePath(state.currentPath, true);
+    state.currentFiles = files;
+    state.currentFolders = folders;
+    redrawResults();
+}
+
+function showResults(data, signal, removed) {
     if (!Array.isArray(data?.folders) || !Array.isArray(data?.files)) throw new Error('Invalid listing');
-    state.currentFolders = data.folders;
-    state.currentFiles = data.files;
+    state.currentFolders = withoutRemoved(data.folders, removed);
+    state.currentFiles = withoutRemoved(data.files, removed);
     showingResults = true;
     renderBrowserList();
     // Fetch once per navigation, even if a filter initially hides every card.

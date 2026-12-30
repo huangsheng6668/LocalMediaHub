@@ -19,7 +19,7 @@ document.body.innerHTML = `
 const { elements } = await import('./dom.js');
 const { state } = await import('./state.js');
 const { loadConfig, renderSettings, setupSettingsListeners } = await import('./settings.js');
-const { loadRoots, loadSystemDrives, browsePath, cancelBrowserNavigation, setupBrowserListeners } = await import('./browserView.js');
+const { loadRoots, loadSystemDrives, browsePath, cancelBrowserNavigation, refreshAfterDelete, setupBrowserListeners } = await import('./browserView.js');
 setupSettingsListeners(elements);
 setupBrowserListeners(elements);
 beforeEach(() => {
@@ -161,4 +161,42 @@ test('a failed directory retains its exact parent breadcrumb and retries the sam
     await browsePath('D:/media/movies');
     const parts = [...elements.browserBreadcrumbs.querySelectorAll('[data-path]')];
     assert.deepEqual(parts.map(part => part.dataset.path), ['D:/', 'D:/media']);
+});
+
+test('late deletes preserve an in-flight search and never erase a new query', async t => {
+    let search;
+    t.mock.method(global, 'fetch', (url, { signal }) => {
+        if (url.includes('decorations')) return Promise.resolve(Response.json({}));
+        return new Promise(resolve => { search = { signal, resolve }; });
+    });
+    elements.browserSearchInput.value = 'book';
+    elements.btnBrowserSearch.click();
+    refreshAfterDelete('/old', true);
+    assert.equal(search.signal.aborted, false);
+    search.resolve(Response.json({
+        folders: [],
+        files: ['/old/book.txt', '/older/book.txt', '/book.txt'].map(path => listing(path).files[0]),
+    }));
+    await flush();
+    assert.deepEqual(state.currentFiles.map(f => f.path), ['/older/book.txt', '/book.txt']);
+    elements.browserSearchInput.value = 'next query';
+    refreshAfterDelete('/book.txt', false);
+    assert.equal(elements.browserSearchInput.value, 'next query');
+    assert.match(elements.browserBreadcrumbs.textContent, /book/);
+    assert.deepEqual(state.currentFiles.map(f => f.path), ['/older/book.txt']);
+});
+
+test('a deleted item refreshes the same active directory bypassing its old HTTP entry', async t => {
+    const calls = [];
+    t.mock.method(global, 'fetch', async url => {
+        if (url.includes('decorations')) return Response.json({});
+        calls.push(url);
+        return Response.json(calls.length === 1 ? listing('/old.txt') : { files: [], folders: [] });
+    });
+    await browsePath('/media');
+    refreshAfterDelete('/unrelated.txt', false);
+    assert.equal(calls.length, 1);
+    await refreshAfterDelete('/old.txt', false);
+    assert.match(calls[1], /browse\?_t=/);
+    assert.deepEqual(state.currentFiles, []);
 });
