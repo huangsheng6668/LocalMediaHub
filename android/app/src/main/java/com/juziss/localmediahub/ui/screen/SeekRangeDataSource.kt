@@ -9,13 +9,10 @@ import androidx.media3.datasource.HttpDataSource
 import java.io.IOException
 import java.io.InterruptedIOException
 
-private const val BLOCK_SIZE = 64 * 1024
-private const val PREFIX_LIMIT = 24 * BLOCK_SIZE
 // After a validated retry, retain at least a third of a slot before
 // the cut. Limit forward movement to two loading checks per continuation.
-private const val RETRY_HISTORY = PREFIX_LIMIT / 3
+private const val RETRY_HISTORY = SEEK_RANGE_BYTES / 3
 private const val RETRY_ADVANCE = 2 * DIRECT_LOAD_CHECK_BYTES
-private const val RETENTION_MS = 12_000L
 
 /**
  * One progressive MediaPeriod reopens the same DataSource on seeks. Keep the
@@ -29,76 +26,17 @@ internal class SeekRangeDataSource(
     private val mediaVersion: () -> Long,
     private val now: () -> Long = SystemClock::elapsedRealtime,
 ) : DataSource by upstream {
-    private class Prefix(var spec: DataSpec, val modified: String, val length: Long, val created: Long) {
-        private val blocks = ArrayList<ByteArray>()
-        private var validatedAt = created
-        // Replaying bytes must never keep them alive indefinitely. Even with
-        // a matching (second-resolution) server timestamp, cap age at 24 s.
-        fun expired(time: Long) = time - validatedAt >= RETENTION_MS || time - created >= 2 * RETENTION_MS
-
-        fun revalidate(time: Long) {
-            if (!expired(time)) validatedAt = time
-        }
-
-        var count = 0
-            private set
-
-        val end: Long get() = spec.position + count
-
-        // Slide two contiguous full slots as one window. A block moving
-        // into the older slot inherits its earlier expiry, never a new TTL.
-        private fun rotate(first: ByteArray): ByteArray {
-            spec = spec.subrange(BLOCK_SIZE.toLong())
-            val old = blocks.removeAt(0)
-            blocks.add(first)
-            return old
-        }
-
-        fun append(
-            buffer: ByteArray, offset: Int, size: Int, keepFrom: Long = spec.position,
-            retryHead: Prefix? = null,
-        ) {
-            var copied = 0
-            while (copied < size) {
-                // A later seek can start deep inside a full interval. Recycle
-                // only whole blocks preceding that seek, only as new verified
-                // bytes arrive. Sequential playback cannot move its own start.
-                if (count == PREFIX_LIMIT) {
-                    if (keepFrom - spec.position < BLOCK_SIZE) break
-                    val spare = retryHead?.rotate(blocks.first()) ?: blocks.first()
-                    rotate(spare)
-                    count -= BLOCK_SIZE
-                } else if (count % BLOCK_SIZE == 0) {
-                    blocks.add(ByteArray(BLOCK_SIZE))
-                }
-                val index = count % BLOCK_SIZE
-                val n = minOf(size - copied, BLOCK_SIZE - index)
-                buffer.copyInto(blocks.last(), index, offset + copied, offset + copied + n)
-                count += n
-                copied += n
-            }
-        }
-
-        fun read(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-            val index = (position - spec.position).toInt()
-            val start = index % BLOCK_SIZE
-            val n = minOf(size, count - index, BLOCK_SIZE - start)
-            blocks[index / BLOCK_SIZE].copyInto(buffer, offset, start, start + n)
-            return n
-        }
-    }
-
-    private val recent = ArrayList<Prefix>(2)
+    private val recent = ArrayList<SeekRangePrefix>(2)
     private var generation = -1L
-    private var active: Prefix? = null
+    private var active: SeekRangePrefix? = null
     private var keepFrom = 0L
-    private var retryHead: Prefix? = null
+    private var retryHead: SeekRangePrefix? = null
     private var position = 0L
     private var fetching = false
-    private var replayHeaders: Map<String, List<String>> = emptyMap()
+    private var headers: Map<String, List<String>>? = null
 
     override fun getUri(): Uri? = if (fetching) upstream.uri else active?.spec?.uri
-    override fun getResponseHeaders() = if (fetching) upstream.responseHeaders else replayHeaders
+    override fun getResponseHeaders() = headers ?: if (fetching) upstream.responseHeaders else emptyMap()
 
     override fun open(dataSpec: DataSpec): Long {
         val version = mediaVersion()
@@ -108,62 +46,70 @@ internal class SeekRangeDataSource(
         keepFrom = 0L
         retryHead = null
         position = dataSpec.position
-        if (eligible) {
-            val time = now()
-            recent.removeAll { it.expired(time) || !it.spec.sameMedia(dataSpec) }
-            val hit = recent.lastOrNull { position - it.spec.position in 0L until it.count.toLong() }
-            if (hit != null) {
-                keepFrom = position
-                recent.remove(hit)
-                recent.add(hit)
-                active = hit
-                replayHeaders = mapOf(
-                    "Content-Range" to listOf("bytes $position-${hit.length - 1}/${hit.length}"),
-                    "Content-Length" to listOf((hit.length - position).toString()),
-                    "Last-Modified" to listOf(hit.modified),
-                )
-                return hit.length - position
-            }
+        if (!eligible) return start(dataSpec)
+
+        val time = now()
+        recent.removeAll { it.expired(time) || !it.spec.sameMedia(dataSpec) }
+        val hit = recent.lastOrNull { it.covers(position) }
+        if (hit != null) {
+            // A short backward seek can overlap a longer, older range.
+            val best = recent.first().takeIf { it.end > hit.end && it.covers(position) } ?: hit
+            keepFrom = position
+            activate(best)
+            headers = mapOf(
+                "Content-Range" to listOf("bytes $position-${best.length - 1}/${best.length}"),
+                "Content-Length" to listOf((best.length - position).toString()),
+                "Last-Modified" to listOf(best.modified),
+            )
+            return best.length - position
         }
-        // Media3 can reopen at the first unread byte after an outage. This
-        // needs the same validator as a continuation during replay.
+
+        // Reopening exactly at the cut is a conditional continuation too.
         val previous = recent.lastOrNull { it.count > 0 && it.end == position }
-        val length = if (previous == null) start(dataSpec) else resume(dataSpec, previous)
-        if (length <= 0 || position > Long.MAX_VALUE - length) {
-            recent.clear()
-        } else if (eligible) {
-            val modified = upstream.header("Last-Modified")
-            val total = position + length
-            if (modified != null && upstream.validRange(dataSpec, total, modified)) {
-                recent.removeAll { it.length != total || it.modified != modified }
-                // A retry at the first unread byte continues the same interval.
-                // Keep both sides of the cut available to a later demuxer seek.
-                if (previous != null && previous.count < PREFIX_LIMIT) {
-                    recent.remove(previous)
-                    recent.add(previous)
-                    active = previous
-                    // A validated retry at the unread byte can fill the second
-                    // slot well before the next seek. Only slide a contiguous
-                    // pair, and only as verified overflow actually arrives.
-                    val head = recent.first()
-                    if (head.count == PREFIX_LIMIT && head.end == previous.spec.position &&
-                        head.created <= previous.created && previous.count > RETRY_HISTORY
-                    ) {
-                        retryHead = head
-                        keepFrom = minOf(position - RETRY_HISTORY, previous.spec.position + RETRY_ADVANCE)
-                    }
-                } else {
-                    if (recent.size == 2) recent.removeAt(0)
-                    active = Prefix(dataSpec, modified, total, now()).also(recent::add)
-                }
+        if (previous != null) {
+            val length = resume(dataSpec, previous)
+            if (previous.count == SEEK_RANGE_BYTES) {
+                addPrefix(dataSpec, previous.modified, previous.length)
             } else {
-                recent.clear()
+                activate(previous)
+                // Only slide a contiguous pair as verified overflow arrives.
+                val head = recent.first()
+                if (head.count == SEEK_RANGE_BYTES && head.end == previous.spec.position &&
+                    head.created <= previous.created && previous.count > RETRY_HISTORY
+                ) {
+                    retryHead = head
+                    keepFrom = minOf(position - RETRY_HISTORY, previous.spec.position + RETRY_ADVANCE)
+                }
             }
+            return length
+        }
+
+        val length = start(dataSpec)
+        val total = if (length > 0 && position <= Long.MAX_VALUE - length) position + length else -1L
+        val modified = if (total > 0) validatedModified(dataSpec, total) else null
+        if (modified == null) {
+            recent.clear()
+        } else {
+            recent.removeAll { it.length != total || it.modified != modified }
+            addPrefix(dataSpec, modified, total)
         }
         return length
     }
 
+    private fun activate(prefix: SeekRangePrefix) {
+        recent.remove(prefix)
+        recent.add(prefix)
+        active = prefix
+    }
+
+    private fun addPrefix(spec: DataSpec, modified: String, total: Long) {
+        // Transfer storage only after the resource and generation match.
+        val evicted = if (recent.size == 2) recent.removeAt(0) else null
+        active = SeekRangePrefix(spec, modified, total, now(), evicted).also(recent::add)
+    }
+
     private fun start(spec: DataSpec): Long {
+        headers = null
         fetching = true
         return try {
             upstream.open(spec)
@@ -183,25 +129,49 @@ internal class SeekRangeDataSource(
         }
     }
 
-    private fun resume(spec: DataSpec, prefix: Prefix): Long {
+    private fun resume(spec: DataSpec, prefix: SeekRangePrefix): Long {
         val next = spec.withAdditionalHeaders(mapOf("If-Unmodified-Since" to prefix.modified))
         val remaining = start(next)
-        if (remaining != prefix.length - position || mediaVersion() != generation ||
-            !upstream.validRange(next, prefix.length, prefix.modified)
+        if (remaining != prefix.length - position ||
+            validatedModified(next, prefix.length) != prefix.modified
         ) {
             recent.clear()
             close()
             throw IOException("Media range changed during seek")
         }
-        // Only a successful conditional continuation confirms the resource
-        // for both recent ranges. No renewal on cache hits or transient 503s.
+        // Both slots are for the same resource. Only conditional success can
+        // renew them, and revalidate never resurrects an expired interval.
         val time = now()
-        for (entry in recent) {
-            if (entry.length == prefix.length && entry.modified == prefix.modified &&
-                entry.spec.sameMedia(prefix.spec)
-            ) entry.revalidate(time)
-        }
+        recent.forEach { it.revalidate(time) }
         return remaining
+    }
+
+    private fun validatedModified(spec: DataSpec, total: Long): String? {
+        if (mediaVersion() != generation || upstream.uri != spec.uri ||
+            (upstream is HttpDataSource && upstream.responseCode != 206)
+        ) return null
+        // Media3's OkHttpDataSource builds a fresh multimap on each call.
+        val snapshot = upstream.responseHeaders
+        headers = snapshot
+        var modified: String? = null
+        var hasRange = false
+        for ((key, values) in snapshot) {
+            when {
+                key.equals("Last-Modified", true) -> {
+                    if (modified != null) return null
+                    modified = values.singleOrNull()?.takeIf { it.isNotBlank() } ?: return null
+                }
+                key.equals("Content-Range", true) -> {
+                    if (hasRange || values.singleOrNull() != "bytes ${spec.position}-${total - 1}/$total") return null
+                    hasRange = true
+                }
+                key.equals("Content-Encoding", true) -> return null
+                key.equals("Cache-Control", true) && values.any {
+                    it.contains("no-store", true) || it.contains("no-cache", true)
+                } -> return null
+            }
+        }
+        return if (hasRange) modified else null
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -220,10 +190,12 @@ internal class SeekRangeDataSource(
                 position += n
                 return n
             }
-            // A single extractor read may straddle the two retained blocks.
-            val adjacent = recent.firstOrNull { it !== prefix && it.spec.position == position && it.count > 0 }
-            if (adjacent != null) {
-                active = adjacent
+            // Cross an overlap or an exact boundary, never a gap. covers()
+            // requires a strictly later end, so each handoff makes progress.
+            val next = recent.firstOrNull { it !== prefix && it.covers(position) && !it.expired(now()) }
+            if (next != null) {
+                keepFrom = next.spec.position
+                active = next
                 return read(buffer, offset, length)
             }
             // Never join bytes from a replacement file to an old GOP.
@@ -240,8 +212,8 @@ internal class SeekRangeDataSource(
             position += n
             // Fill a spare slot once, never churn allocations on a long stream
             // and never evict a second active seek target for read-ahead.
-            if (recent.size == 1 && position > prefix.end && prefix.count == PREFIX_LIMIT) {
-                val tail = Prefix(prefix.spec.subrange(PREFIX_LIMIT.toLong()), prefix.modified, prefix.length, now())
+            if (recent.size == 1 && position > prefix.end && prefix.count == SEEK_RANGE_BYTES) {
+                val tail = SeekRangePrefix(prefix.spec.subrange(SEEK_RANGE_BYTES.toLong()), prefix.modified, prefix.length, now())
                 val excess = (position - prefix.end).toInt()
                 tail.append(buffer, offset + n - excess, excess)
                 recent.add(tail)
@@ -254,7 +226,7 @@ internal class SeekRangeDataSource(
     override fun close() {
         active = null
         retryHead = null
-        replayHeaders = emptyMap()
+        headers = null
         if (fetching) {
             fetching = false
             upstream.close()
@@ -263,22 +235,9 @@ internal class SeekRangeDataSource(
 }
 
 private fun DataSpec.canReplay(): Boolean =
-    httpMethod == DataSpec.HTTP_METHOD_GET && httpBody == null && position > 0 &&
-        length == C.LENGTH_UNSET.toLong() && uri.path?.endsWith("/media/stream") == true &&
-        uri.getQueryParameter("transcode") != "true" && !isFlagSet(DataSpec.FLAG_ALLOW_GZIP) &&
+    isOpenDirectRange() && httpBody == null && !isFlagSet(DataSpec.FLAG_ALLOW_GZIP) &&
         httpRequestHeaders.keys.all { it.equals("Icy-MetaData", ignoreCase = true) }
 
 private fun DataSpec.sameMedia(other: DataSpec) =
     uri == other.uri && uriPositionOffset == other.uriPositionOffset && key == other.key &&
         flags == other.flags && httpRequestHeaders == other.httpRequestHeaders
-
-private fun DataSource.header(name: String) =
-    responseHeaders.entries.firstOrNull { it.key.equals(name, true) }?.value?.singleOrNull()
-
-private fun DataSource.validRange(spec: DataSpec, total: Long, modified: String): Boolean =
-    (this !is HttpDataSource || responseCode == 206) &&
-        uri == spec.uri && header("Last-Modified") == modified && modified.isNotBlank() &&
-        header("Content-Range") == "bytes ${spec.position}-${total - 1}/$total" &&
-        responseHeaders.keys.none { it.equals("Content-Encoding", true) } &&
-        responseHeaders.none { (key, values) -> key.equals("Cache-Control", true) &&
-            values.any { it.contains("no-store", true) || it.contains("no-cache", true) } }

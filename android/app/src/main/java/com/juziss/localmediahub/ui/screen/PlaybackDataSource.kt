@@ -11,6 +11,10 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+internal fun DataSpec.isOpenDirectRange(): Boolean =
+    httpMethod == DataSpec.HTTP_METHOD_GET && position > 0 && length == C.LENGTH_UNSET.toLong() &&
+        uri.path?.endsWith("/media/stream") == true && uri.getQueryParameter("transcode") != "true"
+
 /**
  * One per player. A seek inside buffered media may keep its current HTTP
  * request. Only wake a socket read if Media3 actually interrupted that
@@ -83,11 +87,7 @@ internal fun playbackNetworkFactory(
             override fun open(dataSpec: DataSpec): Long {
                 link.awaitNetwork()
                 val length = source.open(dataSpec)
-                if (source.responseCode == 206 && dataSpec.position > 0 &&
-                    dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET && dataSpec.length == C.LENGTH_UNSET.toLong() &&
-                    source.uri == dataSpec.uri && dataSpec.uri.path?.endsWith("/media/stream") == true &&
-                    dataSpec.uri.getQueryParameter("transcode") != "true"
-                ) {
+                if (source.responseCode == 206 && source.uri == dataSpec.uri && dataSpec.isOpenDirectRange()) {
                     remaining = length
                     if (length > 256 * 1024) tracked = current?.let { transfer?.opened(it) }
                 }

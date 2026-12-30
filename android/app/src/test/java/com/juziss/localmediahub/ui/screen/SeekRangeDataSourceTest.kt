@@ -29,6 +29,7 @@ private class RangeUpstream : DataSource {
     var networkBytes = 0L
     var failure: IOException? = null
     var closes = 0
+    var headerReads = 0
     var size = 5L shl 30
     var extra = emptyMap<String, List<String>>()
     var redirect = false
@@ -70,7 +71,7 @@ private class RangeUpstream : DataSource {
         return n
     }
 
-    override fun getResponseHeaders() = headers
+    override fun getResponseHeaders() = headers.also { headerReads++ }
     override fun getUri() = current
     override fun addTransferListener(transferListener: TransferListener) = Unit
     override fun close() {
@@ -132,6 +133,98 @@ class SeekRangeDataSourceTest {
         assertNull(source.uri)
     }
 
+    @Test fun oneHeaderSnapshotPerResponseAcrossReplayAndReopenAtTheCut() {
+        val at = spec()
+        source.open(at)
+        val headers = source.responseHeaders
+        assertSame(headers, source.responseHeaders)
+        verifyBytes(at.position, 8)
+        source.close()
+        assertEquals(1, network.headerReads)
+
+        fetch(at.subrange(2), 12) // replay six, then validate the suffix
+        assertEquals(2, network.headerReads)
+        fetch(at.subrange(14), 8) // exact retry at the first missing byte
+        assertEquals(3, network.headerReads)
+        assertEquals(listOf(17L, 25L, 31L), network.requests.map { it.position })
+        network.requests.drop(1).forEach {
+            assertEquals(MODIFIED, it.httpRequestHeaders["If-Unmodified-Since"])
+        }
+    }
+
+    @Test fun overlappingIntervalsReplayTheirUnionAndOnlyValidateBeyondIt() {
+        fetch(spec(1_000_000), 8 * BLOCK)
+        fetch(spec(900_000), 3 * BLOCK)
+        val networkBefore = network.networkBytes
+        fetch(spec(950_000), 4 * BLOCK)
+        fetch(spec(1_020_000), 4 * BLOCK)
+        assertEquals(networkBefore, network.networkBytes)
+        assertEquals(2, network.requests.size)
+
+        val end = 1_000_000L + 8 * BLOCK
+        fetch(spec(950_000), (end - 950_000).toInt() + 1)
+        assertEquals(networkBefore + 1, network.networkBytes)
+        assertEquals(end, network.requests.last().position)
+        assertEquals(MODIFIED, network.requests.last().httpRequestHeaders["If-Unmodified-Since"])
+    }
+
+    @Test fun handoffPreservesLongPrefixAndAnOverlapHitKeepsTheFarthestEnd() {
+        val long = spec(1_000_000)
+        val short = spec(900_000)
+        fetch(long, 24 * BLOCK)
+        fetch(short, 6 * BLOCK)
+        // Start before the full slot, cross into it and demand one more
+        // byte. The handoff offset must not become a new eviction boundary.
+        fetch(short.subrange(50_000), 50_000 + 24 * BLOCK + 1)
+        assertEquals(long.position + 24 * BLOCK, network.requests.last().position)
+        fetch(long.subrange(2L * BLOCK), 1) // both slots cover this position
+        fetch(spec(4_000_000), 1) // evict the shorter slot
+        fetch(long, 1)
+        assertEquals(4, network.requests.size)
+    }
+
+    @Test fun handoffDoesNotBridgeAGapOrUseAnExpiredOrReplacedRange() {
+        fetch(spec(201), 100)
+        fetch(spec(100), 100)
+        fetch(spec(150), 60)
+        assertEquals(200L, network.requests.last().position)
+
+        for (rotate in listOf(false, true)) {
+            version++
+            time = 0
+            fetch(spec(180), 100)
+            time = 11_000
+            fetch(spec(100), 100)
+            source.open(spec(150))
+            verifyBytes(150, 50)
+            if (rotate) {
+                version++
+                assertThrows(IOException::class.java) { source.read(ByteArray(1), 0, 1) }
+            } else {
+                time = 12_000
+                verifyBytes(200, 1)
+                assertEquals(200L, network.requests.last().position)
+            }
+            source.close()
+        }
+    }
+
+    @Test fun evictedStorageOnlyExposesOverwrittenBytesAcrossUnevenBlockBoundaries() {
+        fetch(spec(17), 24 * BLOCK)
+        fetch(spec(3_000_000), BLOCK - 1)
+        val at = spec(5_000_000)
+        fetch(at, BLOCK + 7)
+        val before = network.networkBytes
+        fetch(at, BLOCK + 7)
+        assertEquals(before, network.networkBytes)
+        fetch(at.subrange(BLOCK - 1L), BLOCK + 19)
+        assertEquals(at.position + BLOCK + 7, network.requests.last().position)
+        assertEquals(before + BLOCK + 11, network.networkBytes)
+        val reads = network.requests.size
+        fetch(at, 2 * BLOCK + 18)
+        assertEquals(reads, network.requests.size)
+    }
+
     @Test fun expiresFromCreationAndSeparatesSourceAndCredentialIdentity() {
         val first = spec()
         fetch(first)
@@ -176,6 +269,9 @@ class SeekRangeDataSourceTest {
         for (headers in listOf(
             mapOf("last-modified" to emptyList<String>()),
             mapOf("last-modified" to listOf(" ")),
+            mapOf("Last-Modified" to listOf(MODIFIED)), // duplicate, different case
+            mapOf("last-modified" to listOf(MODIFIED, MODIFIED)),
+            mapOf("Content-Range" to listOf("bytes 17-${network.size - 1}/${network.size}")),
             mapOf("content-range" to listOf("bytes 0-5/6")),
             mapOf("Content-Encoding" to listOf("gzip", "br")),
             mapOf("cache-control" to listOf("private", "No-Store")),
