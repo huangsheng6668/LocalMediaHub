@@ -1,40 +1,53 @@
 package com.juziss.localmediahub.data
 
 /**
- * 滚动阅读模式的整体进度：把「首个可见 item 索引 + item 内偏移」映射为
- * 全书百分比。每个章节占用 `blocks.size + 2` 个列表项（章节头 + 正文 + 底部）。
- *
- * 纯函数，供 [com.juziss.localmediahub.ui.screen.TextReaderScreen] 在
- * `derivedStateOf` 内调用，避免组合期读取 `LazyListState.layoutInfo`。
+ * Built once per loaded chapter window. Every chapter contributes a title,
+ * its blocks and a separator. Chapter numbers need not start at zero.
  */
-internal fun computeOverallPercent(
-    firstVisibleIndex: Int,
-    firstVisibleScrollOffset: Int,
-    firstVisibleItemHeight: Int,
-    scrollChapters: List<ScrollModeChapter>,
-    totalChaptersCount: Int,
-    fallbackChapterIndex: Int,
-): Int {
-    if (scrollChapters.isEmpty() || totalChaptersCount <= 0) return 0
+internal class ReaderScrollIndex(chapters: List<ScrollModeChapter>) {
+    private val starts = IntArray(chapters.size + 1)
+    private val numbers = IntArray(chapters.size)
 
-    var accumulatedItems = 0
-    var currentChIdx = fallbackChapterIndex
-    var chFraction = 0f
-
-    for (ch in scrollChapters) {
-        val itemsInCh = ch.blocks.size + 2
-        if (firstVisibleIndex < accumulatedItems + itemsInCh) {
-            currentChIdx = ch.chapterIndex
-            val itemInCh = firstVisibleIndex - accumulatedItems
-            val subItemFrac = (
-                firstVisibleScrollOffset.toFloat() / firstVisibleItemHeight.coerceAtLeast(1)
-                ).coerceIn(0f, 1f)
-            chFraction = (itemInCh.toFloat() + subItemFrac) / itemsInCh.coerceAtLeast(1)
-            break
+    init {
+        chapters.forEachIndexed { i, chapter ->
+            numbers[i] = chapter.chapterIndex
+            starts[i + 1] = starts[i] + chapter.blocks.size + 2
         }
-        accumulatedItems += itemsInCh
     }
 
-    val continuousBookPos = currentChIdx.toFloat() + chFraction.coerceIn(0f, 1f)
-    return ((continuousBookPos / totalChaptersCount.coerceAtLeast(1)) * 100).toInt().coerceIn(0, 100)
+    private fun slot(itemIndex: Int): Int {
+        if (itemIndex !in 0 until starts.last()) return -1
+        val found = starts.binarySearch(itemIndex)
+        return if (found >= 0) found else -found - 2
+    }
+
+    fun chapterAt(itemIndex: Int): Int? = numbers.getOrNull(slot(itemIndex))
+
+    data class Position(val chapter: Int, val block: Int, val blockCount: Int)
+
+    fun position(itemIndex: Int): Position? {
+        val i = slot(itemIndex)
+        if (i < 0) return null
+        val count = starts[i + 1] - starts[i] - 2
+        val block = (itemIndex - starts[i] - 1).coerceIn(0, (count - 1).coerceAtLeast(0))
+        return Position(numbers[i], block, count)
+    }
+
+    fun computeOverallPercent(
+        firstVisibleIndex: Int,
+        firstVisibleScrollOffset: Int,
+        firstVisibleItemHeight: Int,
+        totalChaptersCount: Int,
+        fallbackChapterIndex: Int,
+    ): Int {
+        if (numbers.isEmpty() || totalChaptersCount <= 0) return 0
+        val i = slot(firstVisibleIndex)
+        val bookPosition = if (i < 0) fallbackChapterIndex.toFloat() else {
+            val subItem = (firstVisibleScrollOffset.toFloat() / firstVisibleItemHeight.coerceAtLeast(1))
+                .coerceIn(0f, 1f)
+            val fraction = (firstVisibleIndex - starts[i] + subItem) / (starts[i + 1] - starts[i])
+            numbers[i] + fraction
+        }
+        return (bookPosition / totalChaptersCount * 100).toInt().coerceIn(0, 100)
+    }
 }

@@ -33,19 +33,7 @@ object ReaderListLayout {
 
     /** 滚动模式：全局 item 索引 → (章, 章内 block)。超出已加载范围返回 (-1, -1)。 */
     fun scrollChapterBlock(chapters: List<ScrollModeChapter>, itemIndex: Int): Pair<Int, Int> {
-        var base = 0
-        for (ch in chapters) {
-            val size = ch.blocks.size + 2
-            if (itemIndex < base + size) {
-                val local = itemIndex - base
-                return when {
-                    local == 0 -> ch.chapterIndex to 0                                  // 章标题
-                    local <= ch.blocks.size -> ch.chapterIndex to (local - 1)           // 段落
-                    else -> ch.chapterIndex to (ch.blocks.size - 1).coerceAtLeast(0)    // 分隔符 → 末段
-                }
-            }
-            base += size
-        }
-        return -1 to -1
+        val position = ReaderScrollIndex(chapters).position(itemIndex) ?: return -1 to -1
+        return position.chapter to position.block
     }
 }

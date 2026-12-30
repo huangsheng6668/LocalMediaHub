@@ -61,7 +61,7 @@ import com.juziss.localmediahub.data.PageTurnStyle
 import com.juziss.localmediahub.data.ReaderListLayout
 import com.juziss.localmediahub.data.ReadingMode
 import com.juziss.localmediahub.data.ScrollModeChapter
-import com.juziss.localmediahub.data.computeOverallPercent
+import com.juziss.localmediahub.data.ReaderScrollIndex
 import com.juziss.localmediahub.ui.component.ScrollFabGroup
 import com.juziss.localmediahub.ui.component.calculateScrollFabVisibility
 import com.juziss.localmediahub.ui.component.reader.PageTurnController
@@ -104,6 +104,7 @@ fun TextReaderScreen(
     val book by viewModel.book.collectAsState()
     val blocks by viewModel.chapterBlocks.collectAsState()
     val scrollChapters by viewModel.scrollChapters.collectAsState()
+    val scrollIndex = remember(scrollChapters) { ReaderScrollIndex(scrollChapters) }
     val idx by viewModel.currentIndex.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isScrollLoadingMore by viewModel.isScrollLoadingMore.collectAsState()
@@ -284,16 +285,12 @@ fun TextReaderScreen(
     // 节流保存阅读进度（停止滚动 1s 后写入）。把 listState 的全局 item 索引映射为
     // (章, 章内 block)，使记录与已加载章节数解耦、跨会话可恢复。
     // key 含 isScrollMode：手动切模式后（idx 不变）重启以捕获新分支，防陈旧闭包写错章/段。
-    LaunchedEffect(listState, idx, isScrollMode) {
+    LaunchedEffect(listState, idx, isScrollMode, scrollIndex) {
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .debounce(1000)
             .collect { (itemIdx, offset) ->
                 if (isScrollMode) {
-                    val (chIdx, blockIdx) = ReaderListLayout.scrollChapterBlock(
-                        viewModel.scrollChapters.value, itemIdx,
-                    )
-                    if (chIdx >= 0) {
-                        val cnt = viewModel.scrollChapters.value.getOrNull(chIdx)?.blocks?.size ?: 0
+                    scrollIndex.position(itemIdx)?.let { (chIdx, blockIdx, cnt) ->
                         val atEnd = cnt > 0 && blockIdx >= cnt - 1
                         viewModel.persistScrollProgress(chIdx, blockIdx, offset, cnt, atEnd)
                     }
@@ -378,20 +375,10 @@ fun TextReaderScreen(
 
     // ---------- 滚动模式：根据当前可见项更新 currentIndex ----------
     // 每章在 LazyColumn 中占 (1 标题 + blocks.size 段落 + 1 分隔符) 个 item
-    LaunchedEffect(listState, isScrollMode, scrollChapters) {
+    LaunchedEffect(listState, isScrollMode, scrollIndex) {
         if (!isScrollMode || scrollChapters.isEmpty()) return@LaunchedEffect
-        snapshotFlow { listState.firstVisibleItemIndex }
-            .collect { firstIdx ->
-                var offset = 0
-                for (ch in scrollChapters) {
-                    val itemsInChapter = ch.blocks.size + 2 // 标题 + blocks + 分隔符
-                    if (firstIdx < offset + itemsInChapter) {
-                        viewModel.updateCurrentIndex(ch.chapterIndex)
-                        break
-                    }
-                    offset += itemsInChapter
-                }
-            }
+        snapshotFlow { scrollIndex.chapterAt(listState.firstVisibleItemIndex) }
+            .collect { chapter -> if (chapter != null) viewModel.updateCurrentIndex(chapter) }
     }
 
     ReaderThemeWrapper(
@@ -450,14 +437,13 @@ fun TextReaderScreen(
 
             // 滚动模式：全书连续进度。按首个可见 item 匹配章节与章内位置。
             // 布局状态只在 derivedStateOf 内读取：百分比整数不变时不触发重组。
-            val overallPercent by remember(idx, totalChaptersCount, scrollChapters, isScrollMode) {
+            val overallPercent by remember(idx, totalChaptersCount, scrollIndex, isScrollMode) {
                 derivedStateOf {
                     if (isScrollMode) {
-                        computeOverallPercent(
+                        scrollIndex.computeOverallPercent(
                             firstVisibleIndex = listState.firstVisibleItemIndex,
                             firstVisibleScrollOffset = listState.firstVisibleItemScrollOffset,
                             firstVisibleItemHeight = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 1,
-                            scrollChapters = scrollChapters,
                             totalChaptersCount = totalChaptersCount,
                             fallbackChapterIndex = idx,
                         )

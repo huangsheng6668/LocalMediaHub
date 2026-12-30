@@ -7,7 +7,7 @@ import com.juziss.localmediahub.data.MediaFile
 import com.juziss.localmediahub.data.ReadingStatus
 import com.juziss.localmediahub.data.ScrollModeChapter
 import com.juziss.localmediahub.data.Tag
-import com.juziss.localmediahub.data.computeOverallPercent
+import com.juziss.localmediahub.data.ReaderScrollIndex
 import com.juziss.localmediahub.viewmodel.BrowseState
 import com.juziss.localmediahub.viewmodel.visibleBrowseItems
 import kotlin.system.measureNanoTime
@@ -68,14 +68,17 @@ class MediaStressTest {
             chapters.reads = 0
             sum = 0L
             val nanos = measureNanoTime {
+                val index = ReaderScrollIndex(chapters)
                 repeat(samples) { offset ->
                     // 100,000 lazy items including the title and separator of every chapter.
                     val item = (offset * 16) % 100_000
-                    sum += computeOverallPercent(item, offset % 100, 100, chapters, chapters.size, 0)
+                    sum += index.computeOverallPercent(item, offset % 100, 100, chapters.size, 0)
                 }
             }
             if (sample >= 2) timings += nanos
         }
+        assertEquals(284_976L, sum)
+        assertEquals(chapters.size, chapters.reads)
         reportWorkload("reader", "chapters" to chapters.size, "positions" to samples, "chapterReads" to chapters.reads,
             "percentChecksum" to sum, "nanoseconds" to timings)
     }
