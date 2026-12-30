@@ -275,8 +275,8 @@ fun VideoPlayerScreen(
         // Decoder fallback: when the hardware decoder cannot be initialized
         // for a track, let ExoPlayer retry with the next (software) decoder
         // instead of failing playback outright.
-        val renderersFactory = DefaultRenderersFactory(context)
-            .setEnableDecoderFallback(true)
+        val renderersFactory = if (local) DefaultRenderersFactory(context) else SeekRendererFactory(context, loadControl)
+        renderersFactory.setEnableDecoderFallback(true)
         // Decode the reference chain but avoid dequeuing output buffers
         // before the exact target. Media3 protects the final sample. The
         // renderer belongs to this player, including later source switches.

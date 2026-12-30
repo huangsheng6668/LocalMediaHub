@@ -31,6 +31,10 @@ internal class SeekLoadControl(
     private data class Window(val releasedMs: Long, val gapMs: Long)
     @Volatile private var window: Window? = null
 
+    // Both the renderer lifecycle and loading decisions run on the playback thread.
+    internal var video: SeekRenderer? = null
+    private var lastWake: Window? = null
+
     fun onGestureSeek(direct: Boolean) {
         val time = now()
         val gap = previousMs?.let { time - it }
@@ -56,9 +60,23 @@ internal class SeekLoadControl(
         return bufferedUs >= (RESERVE_MS + lookAhead) * 1000L * speed.coerceAtLeast(1f)
     }
 
-    override fun shouldContinueLoading(parameters: LoadControl.Parameters) =
-        !deferReadAhead(parameters.bufferedDurationUs, parameters.playbackSpeed) &&
+    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
+        val current = window
+        if (current != null && current !== lastWake && transfer.hitWindow === current &&
+            parameters.playWhenReady && !parameters.rebuffering &&
+            now() - current.releasedMs in 0L until WINDOW_MS
+        ) {
+            // Pre-roll samples can be available while bufferedDurationUs is
+            // still zero. Only nudge a waiting renderer with a readable stream.
+            val wakeup = video?.pendingWakeup()
+            if (wakeup != null && transfer.replayWindow === current && transfer.hitWindow === current) {
+                lastWake = current
+                wakeup.onWakeup()
+            }
+        }
+        return !deferReadAhead(parameters.bufferedDurationUs, parameters.playbackSpeed) &&
             super.shouldContinueLoading(parameters)
+    }
 
     private companion object {
         const val WINDOW_MS = 1_200L
