@@ -13,7 +13,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.juziss.localmediahub.ui.component.VerticalScrollbar
 import org.junit.Assert.assertTrue
@@ -58,9 +62,28 @@ class GalleryRenderTest {
         }
         compose.runOnIdle {
             assertTrue(state.firstVisibleItemIndex > 0)
+            assertTrue("unexpected repeated scrollbar measurements: $measures", measures <= 1)
+            assertTrue("unexpected repeated scrollbar placements: $placements", placements <= 1)
             reportWorkload("gallery-render", "scrollSteps" to 120, "index" to state.firstVisibleItemIndex,
                 "offset" to state.firstVisibleItemScrollOffset, "measures" to measures,
                 "placements" to placements, "updates" to updates)
         }
+    }
+
+    @Test fun quickTapStillSeeksAfterRelease() {
+        lateinit var state: LazyListState
+        compose.setContent {
+            state = rememberLazyListState()
+            Box(Modifier.size(300.dp, 460.dp)) {
+                LazyColumn(state = state) {
+                    items(200) { Box(Modifier.height(120.dp)) }
+                }
+                VerticalScrollbar(
+                    state, 200, Modifier.align(Alignment.CenterEnd).fillMaxHeight().testTag("track"),
+                )
+            }
+        }
+        compose.onNodeWithTag("track").performTouchInput { click(center) }
+        compose.runOnIdle { assertTrue(state.firstVisibleItemIndex in 98..100) }
     }
 }
