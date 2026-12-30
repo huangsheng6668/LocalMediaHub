@@ -286,6 +286,7 @@ func TestHlsReaperKillsIdleAndEvictsOverCap(t *testing.T) {
 	s.hlsSessions["idle"] = idle
 
 	completed := completedHlsFixture(t, s.hlsDir, "1234567890abcdef")
+	completed.lastAccess = time.Now().Add(-time.Hour)
 	s.hlsSessions[completed.key] = completed
 
 	s.reapHlsSessions()

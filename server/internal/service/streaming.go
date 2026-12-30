@@ -112,6 +112,8 @@ type StreamingService struct {
 	hlsWorkers    sync.WaitGroup
 	hlsSessions   map[string]*hlsSession
 	hlsReaperOnce sync.Once
+	hlsCompleted  chan struct{}
+	hlsEvictions  uint64 // protected by hlsMu, invalidates racing disk restores
 	hlsStop       chan struct{}
 	hlsDiskCap    int64
 }
@@ -137,6 +139,7 @@ func NewStreamingService(ffmpegPath string, encoderPreference []string, maxSessi
 		hlsDir:                DefaultHlsCacheDir,
 		hlsSessions:           make(map[string]*hlsSession),
 		hlsStop:               make(chan struct{}),
+		hlsCompleted:          make(chan struct{}, 1),
 		hlsDiskCap:            DefaultHlsDiskCapBytes,
 	}
 }

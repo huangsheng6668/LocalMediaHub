@@ -185,3 +185,41 @@ func TestHlsConcurrentDiskAdmissionAndShutdown(t *testing.T) {
 	_, err = s.GetOrCreateHlsSession(src, mt, 0)
 	require.ErrorIs(t, err, ErrTranscodeSlotUnavailable)
 }
+
+func TestHlsOverBudgetProtectsActiveClientsThenEvicts(t *testing.T) {
+	s := NewStreamingService("", nil, 1)
+	s.hlsDir = t.TempDir()
+	defer s.CloseHLS()
+	sess := completedHlsFixture(t, s.hlsDir, "0123456789abcdef")
+	s.hlsDiskCap = sess.size - 1
+	s.hlsSessions[sess.key] = sess
+
+	// Rechecking the grace period cannot delete a recently served playlist.
+	// A segment touch extends protection without creating another timer.
+	sess.lastAccess = time.Now().Add(-hlsPlaybackGrace / 2)
+	first := s.reapHlsSessions()
+	require.Equal(t, sess.LastAccess().Add(hlsPlaybackGrace), first)
+	sess.Touch()
+	second := s.reapHlsSessions()
+	require.True(t, second.After(first))
+	require.FileExists(t, sess.playlist)
+	sess.lastAccess = time.Now().Add(-hlsPlaybackGrace - time.Second)
+	require.True(t, s.reapHlsSessions().IsZero())
+	require.NoDirExists(t, sess.dir)
+}
+
+func TestHlsReaperWakesAfterGraceWithoutAnotherCompletion(t *testing.T) {
+	s := NewStreamingService("", nil, 1)
+	s.hlsDir = t.TempDir()
+	defer s.CloseHLS()
+	sess := completedHlsFixture(t, s.hlsDir, "0123456789abcdef")
+	s.hlsDiskCap = sess.size - 1
+	sess.lastAccess = time.Now().Add(-hlsPlaybackGrace + 150*time.Millisecond)
+	s.hlsSessions[sess.key] = sess
+	s.startHlsReaper()
+	require.Eventually(t, func() bool {
+		_, total := s.HlsStatus()
+		return total == 0
+	}, 3*time.Second, 10*time.Millisecond)
+	require.NoDirExists(t, sess.dir)
+}

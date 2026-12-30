@@ -207,6 +207,7 @@ func (s *StreamingService) hlsSession(ctx context.Context, path string, modTime 
 
 func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string, startSec int64, enc resolvedEncoder, allowStart bool) (*hlsSession, error) {
 	var candidate *hlsSession
+	var evictions uint64
 	var restored, occupied bool
 	for {
 		s.hlsMu.Lock()
@@ -220,10 +221,13 @@ func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string,
 		default:
 		}
 		current := s.hlsSessions[key]
-		if current == nil && candidate != nil {
+		if current == nil && candidate != nil && evictions == s.hlsEvictions {
 			break // commit admission under the same lock as CloseHLS
 		}
 		if current == nil {
+			// The background reaper can index and remove this key while
+			// restore reads the directory without holding the registry lock.
+			evictions = s.hlsEvictions
 			s.hlsMu.Unlock()
 			candidate = newHlsSession(s.hlsDir, key)
 			candidate.srcPath, candidate.startSec, candidate.encoder = src, startSec, enc
@@ -444,6 +448,7 @@ func (s *StreamingService) startHlsFFmpeg(sess *hlsSession) error {
 		}
 		sess.mu.Lock()
 		sess.size = size
+		sess.lastAccess = time.Now()
 		sess.running = false
 		sess.err = waitErr
 		sess.mu.Unlock()
@@ -452,6 +457,12 @@ func (s *StreamingService) startHlsFFmpeg(sess *hlsSession) error {
 			s.dropHlsSession(sess)
 			slog.Warn("hls transcode session failed, dropped", "key", sess.key, "error", waitErr)
 			return
+		}
+		// The reaper owns deletion. A burst of completions needs just
+		// one sweep and never blocks the encoder or an HTTP response.
+		select {
+		case s.hlsCompleted <- struct{}{}:
+		default:
 		}
 		slog.Info("hls transcode session complete", "key", sess.key, "bytes", size)
 	})
@@ -503,16 +514,23 @@ func (s *StreamingService) startHlsReaper() {
 	s.hlsReaperOnce.Do(func() {
 		s.hlsWorkers.Go(func() {
 			s.indexHlsCache()
-			s.reapHlsSessions()
-			ticker := time.NewTicker(time.Minute)
-			defer ticker.Stop()
+			timer := time.NewTimer(0)
+			defer timer.Stop()
 			for {
 				select {
 				case <-s.hlsStop:
 					return
-				case <-ticker.C:
-					s.reapHlsSessions()
+				case <-s.hlsCompleted:
+				case <-timer.C:
 				}
+				// Keep idle detection on a minute cadence at most. If all
+				// remaining victims are recent, wake when the oldest ages out.
+				next := s.reapHlsSessions()
+				delay := time.Minute
+				if !next.IsZero() {
+					delay = min(delay, time.Until(next))
+				}
+				timer.Reset(delay)
 			}
 		})
 	})

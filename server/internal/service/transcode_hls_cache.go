@@ -197,9 +197,14 @@ func (s *StreamingService) indexHlsCache() {
 	}
 }
 
+// Allow a player two nominal 4-second HLS intervals to fetch another
+// segment. This is a soft disk budget: a newly finished video must not
+// disappear between its initial playlist and the first segment request.
+const hlsPlaybackGrace = 8 * time.Second
+
 // Sort a snapshot off-lock. Reserve only a victim's key during removal;
 // unrelated playlists, status calls and CloseHLS never queue behind disk I/O.
-func (s *StreamingService) reapHlsSessions() {
+func (s *StreamingService) reapHlsSessions() time.Time {
 	type victim struct {
 		sess *hlsSession
 		last time.Time
@@ -224,14 +229,18 @@ func (s *StreamingService) reapHlsSessions() {
 	cap := s.hlsDiskCap
 	s.hlsMu.Unlock()
 	if total <= cap {
-		return
+		return time.Time{}
 	}
 	sort.Slice(completed, func(i, j int) bool { return completed[i].last.Before(completed[j].last) })
 	for _, item := range completed {
 		select {
 		case <-s.hlsStop:
-			return
+			return time.Time{}
 		default:
+		}
+		eligible := item.last.Add(hlsPlaybackGrace)
+		if eligible.After(now) {
+			return eligible
 		}
 		sess := item.sess
 		s.hlsMu.Lock()
@@ -244,13 +253,15 @@ func (s *StreamingService) reapHlsSessions() {
 		err := sess.removeArtifacts(true, s.hlsStop)
 		s.hlsMu.Lock()
 		delete(s.hlsSessions, sess.key)
+		s.hlsEvictions++
 		close(sess.evicting)
 		s.hlsMu.Unlock()
 		if err == nil {
 			total -= sess.size
 		}
 		if total <= cap {
-			return
+			return time.Time{}
 		}
 	}
+	return time.Time{}
 }
