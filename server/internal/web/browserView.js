@@ -18,11 +18,8 @@ let shownFiles = [];
 
 const NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-// Large directories (spec 2026-10-30-web-large-dir-render): all card HTML is
-// built up front (data stays fully in memory so filters/sort/search keep
-// working on the complete arrays), but only the first chunk is injected
-// synchronously — the remainder is appended in idle ticks so the first paint
-// is not blocked by a multi-thousand-card innerHTML parse.
+// Keep complete data for sorting and filtering. Only generate markup and
+// resolve thumbnail URLs when a batch is ready to enter the document.
 const RENDER_FIRST_CHUNK = 120;
 const RENDER_CHUNK_SIZE = 400;
 const RENDER_CHUNK_DELAY_MS = 16;
@@ -416,36 +413,19 @@ function buildFileCardHtml(file, index) {
     // Keyword consumed by the thumbnail error handler below (maps to the
     // SVG vocabulary — never interpolated raw into the DOM).
     const fallbackIcon = isVideo ? 'video' : 'image';
-    let previewHtml = '';
-    let playOverlay = '';
-
-    let thumbUrl = withMediaAuthToken(`${state.apiBase}/api/v1/images/${encodeRoutePath(file.path)}/thumbnail`);
-    if (state.isSystemBrowse) {
-        thumbUrl = withMediaAuthToken(`${state.apiBase}/api/v1/system/thumbnail?path=${encodeURIComponent(file.path)}`);
-    }
-
-    if (isVideo) {
-        const videoThumbUrl = withMediaAuthToken(`${state.apiBase}/api/v1/videos/${encodeRoutePath(file.path)}/thumbnail`);
-        const videoUrl = state.isSystemBrowse ? thumbUrl : videoThumbUrl;
-        // loading=lazy + decoding=async: off-screen cards defer their
-        // thumbnail fetch/decode instead of storming the server with one
-        // request per card the moment the grid is injected.
-        previewHtml = `<img src="${escapeHtml(videoUrl)}" class="card-thumb" alt="${escapeHtml(file.name)}" loading="lazy" decoding="async">`;
-        playOverlay = `
-                <div class="play-overlay">
-                    <div class="play-button-circle">${ICONS.play()}</div>
-                </div>
-            `;
-    } else {
-        previewHtml = `<img src="${escapeHtml(thumbUrl)}" class="card-thumb" alt="${escapeHtml(file.name)}" loading="lazy" decoding="async">`;
-    }
-
-    const cardClass = 'media-card';
     const safeName = escapeHtml(file.name);
+    const thumbUrl = withMediaAuthToken(state.isSystemBrowse
+        ? `${state.apiBase}/api/v1/system/thumbnail?path=${encodeURIComponent(file.path)}`
+        : `${state.apiBase}/api/v1/${isVideo ? 'videos' : 'images'}/${encodeRoutePath(file.path)}/thumbnail`);
+    const previewHtml = `<img src="${escapeHtml(thumbUrl)}" class="card-thumb" alt="${safeName}" loading="lazy" decoding="async">`;
+    const playOverlay = isVideo ? `
+        <div class="play-overlay">
+            <div class="play-button-circle">${ICONS.play()}</div>
+        </div>` : '';
     const safeExt = escapeHtml(file.extension);
 
     return `
-            <div class="${escapeHtml(cardClass)}" data-action="open" data-path="${escapeHtml(file.path)}" data-media-type="${isVideo ? 'video' : 'image'}" data-index="${index}"
+            <div class="media-card" data-action="open" data-path="${escapeHtml(file.path)}" data-media-type="${isVideo ? 'video' : 'image'}" data-index="${index}"
                  role="button" tabindex="0" aria-label="${isVideo ? '播放' : '查看'} ${safeName}">
                 <div class="card-preview" data-fallback-icon="${fallbackIcon}">
                     ${previewHtml}
@@ -466,24 +446,41 @@ function buildFileCardHtml(file, index) {
         `;
 }
 
-// Appends the remaining cards in RENDER_CHUNK_SIZE batches, one per idle tick.
-// Every batch is decorated immediately so favourites/reading badges appear as
-// cards arrive. The generation check drops the chain when a newer render (or a
-// navigation that replaced the grid) has superseded this one.
-function scheduleChunkAppend(cards, nextIndex, generation) {
+function findAnchorIndex(path) {
+    if (!path) return -1;
+    // Folder card data-path uses slashes. File paths retain the server form.
+    const folder = shownFolders.findIndex(f => f.path.replace(/\\/g, '/') === path);
+    if (folder >= 0) return folder;
+    const file = shownFiles.findIndex(f => f.path === path);
+    return file < 0 ? -1 : shownFolders.length + file;
+}
+
+function renderBatch(start, end) {
+    const html = [];
+    for (let i = start; i < end; i++) {
+        const fileIndex = i - shownFolders.length;
+        html.push(fileIndex < 0
+            ? buildFolderCardHtml(shownFolders[i], i)
+            : buildFileCardHtml(shownFiles[fileIndex], fileIndex));
+    }
+
+    // Decorate only the new nodes. A full patch still runs when server
+    // decorations arrive or the user changes a favorite or reading status.
+    const batch = document.createElement('template');
+    batch.innerHTML = html.join(''); // XSS-SAFE: both card builders escape dynamic fields.
+    decorateBrowserList(batch.content);
+    if (start === 0) elements.browserList.replaceChildren(batch.content);
+    else elements.browserList.append(batch.content);
+}
+
+function scheduleChunkAppend(nextIndex, total, generation) {
     renderChunkTimer = setTimeout(() => {
         renderChunkTimer = 0;
         if (generation !== renderGeneration) return;
-        const end = Math.min(cards.length, nextIndex + RENDER_CHUNK_SIZE);
-        const chunk = cards.slice(nextIndex, end).map(c => c.html).join('');
-        // XSS-SAFE: card HTML comes from build*CardHtml, which escapeHtml-wraps every dynamic field.
-        elements.browserList.insertAdjacentHTML('beforeend', chunk);
-        decorateBrowserList(elements.browserList);
-        if (end < cards.length) {
-            scheduleChunkAppend(cards, end, generation);
-        } else {
-            restoreScrollMemory(document.querySelector('.view-container'), state.currentPath);
-        }
+        const end = Math.min(total, nextIndex + RENDER_CHUNK_SIZE);
+        renderBatch(nextIndex, end);
+        if (end < total) scheduleChunkAppend(end, total, generation);
+        else restoreScrollMemory(document.querySelector('.view-container'), state.currentPath);
     }, RENDER_CHUNK_DELAY_MS);
 }
 
@@ -507,34 +504,12 @@ export function renderBrowserList() {
         return;
     }
 
-    // Folder cards carry a forward-slash path in data-path (pre-existing
-    // rendering contract), so the anchor key must mirror the DOM value —
-    // scroll memory captures el.dataset.path.
-    const cards = [];
-    shownFolders.forEach((folder, index) => {
-        cards.push({ path: folder.path.replace(/\\/g, '/'), html: buildFolderCardHtml(folder, index) });
-    });
-    shownFiles.forEach((file, index) => {
-        cards.push({ path: file.path, html: buildFileCardHtml(file, index) });
-    });
-
-    // A remembered scroll anchor below the first chunk extends the synchronous
-    // batch: restoreScrollMemory resolves the anchor by selector and silently
-    // gives up when its card is not in the DOM yet.
-    const anchor = recallScroll(state.currentPath);
-    const anchorIndex = anchor && anchor.anchorPath
-        ? cards.findIndex(c => c.path === anchor.anchorPath)
-        : -1;
-    const initialCount = computeInitialRenderCount(cards.length, RENDER_FIRST_CHUNK, anchorIndex);
-
-    // XSS-SAFE: card HTML comes from build*CardHtml, which escapeHtml-wraps every dynamic field.
-    elements.browserList.innerHTML = cards.slice(0, initialCount).map(c => c.html).join('');
-    decorateBrowserList(elements.browserList);
+    const total = shownFolders.length + shownFiles.length;
+    const anchorIndex = findAnchorIndex(recallScroll(state.currentPath)?.anchorPath);
+    const initialCount = computeInitialRenderCount(total, RENDER_FIRST_CHUNK, anchorIndex);
+    renderBatch(0, initialCount);
     restoreScrollMemory(document.querySelector('.view-container'), state.currentPath);
-
-    if (initialCount < cards.length) {
-        scheduleChunkAppend(cards, initialCount, generation);
-    }
+    if (initialCount < total) scheduleChunkAppend(initialCount, total, generation);
 }
 
 // Delegated click dispatcher for breadcrumbs

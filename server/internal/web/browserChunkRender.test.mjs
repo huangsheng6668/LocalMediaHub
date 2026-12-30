@@ -21,13 +21,18 @@ function makeFiles(n, dir = '/m/big') {
 
 const cardCount = (list) => list.querySelectorAll('.media-card').length;
 
-async function waitForCards(list, expected, timeoutMs = 5000) {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-        if (cardCount(list) >= expected) return;
-        await new Promise(r => setTimeout(r, 20));
+// Bound the wait for a missing batch. Parsing 2,000 cards in jsdom can
+// occupy the event loop for seconds on a busy machine.
+async function waitForCards(list, expected) {
+    let count = cardCount(list);
+    let lastChange = Date.now();
+    while (count < expected) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const next = cardCount(list);
+        if (next > count) lastChange = Date.now();
+        assert.ok(Date.now() - lastChange < 5000, `stalled at ${next} of ${expected} cards`);
+        count = next;
     }
-    throw new Error(`cards did not reach ${expected}: got ${cardCount(list)}`);
 }
 
 async function setupBrowserList() {
@@ -98,6 +103,35 @@ test('renderBrowserList: a newer render cancels the previous chunk chain', async
 
         await new Promise(r => setTimeout(r, 200));
         assert.equal(cardCount(elements.browserList), 5, 'stale chunks were dropped by the generation guard');
+    } finally {
+        teardownBrowserList(elements, renderBrowserList);
+    }
+});
+
+test('large listings defer card construction, preserve file indexes and only decorate appended cards', async () => {
+    const { elements, renderBrowserList } = await setupBrowserList();
+    try {
+        state.currentPath = '/m/partial';
+        state.currentFolders = [{ path: '/m/partial/child', name: 'child' }];
+        const files = makeFiles(FIRST_CHUNK, state.currentPath);
+        const last = files.at(-1);
+        let sizeReads = 0;
+        Object.defineProperty(last, 'size', { get() { sizeReads++; return 123; } });
+        state.currentFiles = files;
+        setDecorationsForTest({ states: {}, favorites: [last.path] });
+        renderBrowserList();
+        assert.equal(sizeReads, 0, 'an offscreen item is not formatted up front');
+        const first = elements.browserList.querySelector('.media-card');
+        const original = first.querySelector.bind(first);
+        let firstVisits = 0;
+        first.querySelector = (...args) => { firstVisits++; return original(...args); };
+        await waitForCards(elements.browserList, FIRST_CHUNK + 1);
+        assert.equal(firstVisits, 0, 'the initial batch is not revisited');
+        const appended = elements.browserList.lastElementChild;
+        assert.equal(appended.dataset.index, String(FIRST_CHUNK - 1));
+        assert.equal(appended.dataset.path, last.path);
+        assert.ok(appended.querySelector('.fav-btn.active'));
+        assert.ok(sizeReads > 0);
     } finally {
         teardownBrowserList(elements, renderBrowserList);
     }
