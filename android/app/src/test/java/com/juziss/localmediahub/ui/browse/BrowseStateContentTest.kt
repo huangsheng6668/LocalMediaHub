@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import com.juziss.localmediahub.R
 import com.juziss.localmediahub.ui.component.browse.BrowseContentState
 import com.juziss.localmediahub.ui.component.browse.BrowseStateContent
+import com.juziss.localmediahub.viewmodel.BrowseItems
 import com.juziss.localmediahub.viewmodel.BrowseState
 import com.juziss.localmediahub.viewmodel.SortOrder
 import org.junit.Assert.assertTrue
@@ -21,12 +22,17 @@ class BrowseStateContentTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
-    @Test
-    fun error_state_retry_button_invokes_onRetry() {
-        var retried = false
+    private fun show(
+        state: BrowseState,
+        items: BrowseItems = BrowseItems(),
+        onResetFilters: () -> Unit = {},
+        onRetry: () -> Unit = {},
+    ) {
         composeRule.setContent {
             BrowseStateContent(
-                browseState = BrowseState.Error("boom"),
+                browseState = state,
+                items = items,
+                onResetFilters = onResetFilters,
                 state = BrowseContentState(SortOrder.NAME_ASC, SortOrder.NAME_ASC, "", null),
                 isSystemBrowse = false,
                 tags = emptyList(),
@@ -34,7 +40,7 @@ class BrowseStateContentTest {
                 onVideoClick = {}, onImageClick = { _, _ -> }, onTextClick = {},
                 onToggleFavorite = {}, isFavorite = { false },
                 onFileLongClick = {}, onFolderLongClick = {},
-                onRetry = { retried = true },
+                onRetry = onRetry,
                 onBrowseFolder = { _, _ -> },
                 onBrowseSystemPath = { _, _ -> },
                 onActiveTagFilterChange = {},
@@ -45,6 +51,21 @@ class BrowseStateContentTest {
                 innerPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
             )
         }
+    }
+
+    @Test
+    fun emptyFavoritesOfferAFilterReset() {
+        var reset = false
+        show(BrowseState.RootFolders(emptyList()), BrowseItems(filtered = true), onResetFilters = { reset = true })
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.browse_no_matches)).assertExists()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.browse_filter_reset)).performClick()
+        assertTrue(reset)
+    }
+
+    @Test
+    fun error_state_retry_button_invokes_onRetry() {
+        var retried = false
+        show(BrowseState.Error("boom"), onRetry = { retried = true })
         val retry = composeRule.activity.getString(R.string.browse_retry)
         composeRule.onNodeWithText(retry).performClick()
         assertTrue(retried)
