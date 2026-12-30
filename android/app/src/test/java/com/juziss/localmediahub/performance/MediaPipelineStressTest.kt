@@ -15,6 +15,7 @@ import coil3.request.Options
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.juziss.localmediahub.data.BatchThumbnailFetcherFactory
+import com.juziss.localmediahub.network.ServerConfig
 import com.juziss.localmediahub.ui.component.rememberPlayerGestureListener
 import java.lang.reflect.Proxy
 import java.util.Base64
@@ -31,6 +32,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,7 +71,7 @@ class MediaPipelineStressTest {
         val context = compose.activity
         val loader = ImageLoader.Builder(context)
             .components {
-                add(BatchThumbnailFetcherFactory(client) { origin })
+                add(BatchThumbnailFetcherFactory(client, ServerConfig().apply { setBaseUrl(origin) }))
                 add(OkHttpNetworkFetcherFactory(callFactory = { client }))
             }
             .build()
@@ -96,6 +98,10 @@ class MediaPipelineStressTest {
                     }
                 }
             }
+            assertEquals(0, gets.get())
+            // The 40ms window can split on a heavily loaded JVM.
+            assertTrue(posts.get() in 3..24)
+            assertTrue(entries.get() in 144..192)
             reportWorkload("images", "consumers" to 288, "uniquePaths" to 144, "gets" to gets.get(),
                 "posts" to posts.get(), "serverEntries" to entries.get())
         } finally {

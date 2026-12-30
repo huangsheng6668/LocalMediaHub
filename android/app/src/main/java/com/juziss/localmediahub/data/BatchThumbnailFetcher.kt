@@ -1,157 +1,177 @@
 package com.juziss.localmediahub.data
 
 import coil3.ImageLoader
+import coil3.Uri
 import coil3.decode.DataSource
 import coil3.decode.ImageSource
+import coil3.disk.DiskCache
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
-import com.google.gson.Gson
-import com.google.gson.JsonParser
+import com.juziss.localmediahub.network.MediaHttp
+import com.juziss.localmediahub.network.NetworkResult
+import com.juziss.localmediahub.network.ServerConfig
+import java.io.IOException
+import java.util.Base64
+import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
 import okio.FileSystem
-import java.io.IOException
-import java.net.URLDecoder
+
+private const val MAX_BATCH = 64 // server/internal/server/handler/media.go
+private const val TIMEOUT_MS = 10_000L
 
 /**
- * Coil fetcher that collapses the grid's N+1 thumbnail requests into batched
- * POSTs to /api/v1/media/thumbnails. Each visible card previously fired its
- * own HTTP request; with this fetcher, requests that arrive within a short
- * debounce window are coalesced into ONE batch round-trip and each pending
- * image receives its bytes from the shared response.
- *
- * Only URLs pointing at the server's /api/v1/media/thumbnail endpoint are
- * intercepted — everything else falls through to the next factory in the
- * ImageLoader component chain (the OkHttp network fetcher).
- *
- * Failure behavior: a failed batch resolves every pending image to null, and
- * the fetcher returns [FetchResult.Error] so Coil's error fallbacks (the
- * neutral tint blocks) render exactly as they would for a single failed
- * request.
+ * Coil maps URL strings to Uri before selecting fetchers. Intercept only this
+ * server's thumbnail route and preserve the URL revision (mtime) in cache keys.
  */
 class BatchThumbnailFetcherFactory(
-    private val client: OkHttpClient,
-    private val getBaseUrl: () -> String,
-) : Fetcher.Factory<String> {
+    client: OkHttpClient,
+    private val config: ServerConfig,
+) : Fetcher.Factory<Uri> {
+    private val http = MediaHttp(client, config, maxJsonBytes = 24L * 1024 * 1024)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val permits = Semaphore(2)
+    private val session = UUID.randomUUID()
+    private val flights = LinkedHashMap<Key, Flight>()
+    private var scheduled = false
 
-    override fun create(data: String, options: Options, imageLoader: ImageLoader): Fetcher? {
-        val base = getBaseUrl()
-        if (base.isEmpty()) return null
-        val prefix = "$base/api/v1/media/thumbnail"
-        if (!data.startsWith(prefix)) return null
-        return BatchThumbnailFetcher(client, base, data)
+    private data class Key(val version: Long, val url: String, val path: String)
+    private class Flight(val key: Key) {
+        val result = CompletableDeferred<ByteArray?>()
+        var consumers = 0
+        var dispatched = false
     }
-}
 
-private val batchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-private val batchMutex = Mutex()
-private val pendingBatch = LinkedHashMap<String, CompletableDeferred<ByteArray?>>()
-private var drainScheduled = false
-
-/** Debounce window: requests in the same scroll frame coalesce into one POST. */
-private const val BATCH_DEBOUNCE_MS = 40L
-private const val BATCH_TIMEOUT_MS = 10_000L
-
-private class BatchThumbnailFetcher(
-    private val client: OkHttpClient,
-    private val baseUrl: String,
-    private val url: String,
-) : Fetcher {
-
-    override suspend fun fetch(): coil3.fetch.FetchResult {
-        val bytes = fetchBatchedThumbnail(baseUrl, client, url)
-            ?: throw IOException("batch thumbnail fetch failed: $url")
-        val source = ImageSource(Buffer().write(bytes), FileSystem.SYSTEM)
-        return SourceFetchResult(source, "image/jpeg", DataSource.NETWORK)
-    }
-}
-
-/** Extracts the decoded `path` query parameter from a thumbnail URL. */
-private fun pathFromThumbnailUrl(url: String): String =
-    URLDecoder.decode(url.substringAfter("path=").substringBefore('&'), "UTF-8")
-
-private suspend fun fetchBatchedThumbnail(baseUrl: String, client: OkHttpClient, url: String): ByteArray? {
-    val deferred = CompletableDeferred<ByteArray?>()
-    var trigger = false
-    batchMutex.withLock {
-        if (pendingBatch.put(url, deferred) == null) {
-            // Fresh entry: schedule the drain if none is pending.
-            if (!drainScheduled) {
-                drainScheduled = true
-                trigger = true
+    override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
+        val url = data.toString()
+        val version = config.mediaVersion
+        val base = config.getBaseUrl()
+        if (base.isEmpty() || !url.startsWith("$base/api/v1/media/thumbnail?")) return null
+        val path = url.toHttpUrlOrNull()?.queryParameter("path")?.takeIf { it.isNotBlank() } ?: return null
+        val key = Key(version, url, path)
+        // Never persist a bearer token. Private entries can only be reused
+        // within the same loader and connection generation.
+        val namespace = if (config.getTokenSnapshot().isEmpty()) "public" else "$session-$version"
+        val diskKey = "thumbnail-$namespace-$url"
+        return Fetcher {
+            checkCurrent(version)
+            val disk = imageLoader.diskCache
+            if (options.diskCachePolicy.readEnabled) {
+                val snapshot = try { disk?.openSnapshot(diskKey) } catch (_: IOException) { null }
+                if (snapshot != null && disk != null) {
+                    if (config.mediaVersion != version) {
+                        snapshot.close()
+                        throw IOException("thumbnail connection changed")
+                    }
+                    val source = ImageSource(snapshot.data, disk.fileSystem, diskKey, snapshot)
+                    return@Fetcher SourceFetchResult(source, "image/jpeg", DataSource.DISK)
+                }
             }
-        }
-    }
-    if (trigger) {
-        batchScope.launch {
-            delay(BATCH_DEBOUNCE_MS)
-            drainBatch(baseUrl, client)
-        }
-    }
-    return withTimeoutOrNull(BATCH_TIMEOUT_MS) { deferred.await() }
-}
-
-private suspend fun drainBatch(baseUrl: String, client: OkHttpClient) {
-    val batch: LinkedHashMap<String, CompletableDeferred<ByteArray?>> = batchMutex.withLock {
-        drainScheduled = false
-        val snapshot = LinkedHashMap(pendingBatch)
-        pendingBatch.clear()
-        snapshot
-    }
-    if (batch.isEmpty()) return
-
-    val paths = batch.keys.map { pathFromThumbnailUrl(it) }
-    val jsonMedia = "application/json; charset=utf-8".toMediaType()
-    val body = Gson().toJson(mapOf("paths" to paths)).toRequestBody(jsonMedia)
-
-    // Always settle every deferred — a crash mid-parse must not leave Coil
-    // hanging (the 10s timeout would eventually rescue it, but settle-fast is
-    // cheaper).
-    val settle = { result: Map<String, ByteArray?> ->
-        batch.forEach { (u, d) ->
-            if (!d.isCompleted) d.complete(result[pathFromThumbnailUrl(u)])
+            if (!options.networkCachePolicy.readEnabled) throw IOException("thumbnail unavailable offline")
+            val bytes = awaitThumbnail(key) ?: throw IOException("thumbnail unavailable")
+            checkCurrent(version)
+            if (options.diskCachePolicy.writeEnabled) disk?.writeThumbnail(diskKey, bytes)
+            SourceFetchResult(ImageSource(Buffer().write(bytes), FileSystem.SYSTEM), "image/jpeg", DataSource.NETWORK)
         }
     }
 
-    try {
-        val request = Request.Builder()
-            .url("$baseUrl/api/v1/media/thumbnails")
-            .post(body)
-            .build()
-        client.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                settle(emptyMap())
-                return
+    private fun checkCurrent(version: Long) {
+        if (version != config.mediaVersion) throw IOException("thumbnail connection changed")
+    }
+
+    private fun DiskCache.writeThumbnail(key: String, bytes: ByteArray) {
+        try {
+            val editor = openEditor(key) ?: return
+            try {
+                fileSystem.write(editor.data) { write(bytes) }
+                editor.commit()
+            } catch (e: IOException) {
+                editor.abort()
             }
-            val text = resp.body?.string()
-            if (text == null) {
-                settle(emptyMap())
-                return
-            }
-            val items = JsonParser.parseString(text).asJsonObject.getAsJsonArray("items")
-            val result = HashMap<String, ByteArray?>(items.size())
-            items.forEach { el ->
-                val obj = el.asJsonObject
-                val path = obj.get("path").asString
-                val b64 = obj.get("thumbnail")?.takeIf { !it.isJsonNull }?.asString
-                result[path] = b64?.let { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }
-            }
-            settle(result)
+        } catch (_: IOException) {
+            // A full disk should not discard a successful response.
         }
-    } catch (e: Exception) {
-        settle(emptyMap())
+    }
+
+    private suspend fun awaitThumbnail(key: Key): ByteArray? {
+        val flight = synchronized(flights) {
+            val entry = flights.getOrPut(key) { Flight(key) }
+            entry.consumers++
+            if (!entry.dispatched && !scheduled) {
+                scheduled = true
+                scope.launch {
+                    delay(40)
+                    drain()
+                }
+            }
+            entry
+        }
+        try {
+            return withTimeoutOrNull(TIMEOUT_MS) { flight.result.await() }
+        } finally {
+            synchronized(flights) {
+                if (--flight.consumers == 0) flights.remove(key)
+            }
+        }
+    }
+
+    private fun drain() {
+        val queued = synchronized(flights) {
+            scheduled = false
+            flights.values.filterNot { it.dispatched }.onEach { it.dispatched = true }
+        }
+        for ((version, entries) in queued.groupBy { it.key.version }) {
+            for (batch in entries.chunked(MAX_BATCH)) scope.launch {
+                var results = emptyMap<String, ByteArray>()
+                try {
+                    permits.withPermit {
+                        val paths = synchronized(flights) {
+                            batch.filter { it.consumers > 0 }.map { it.key.path }.distinct()
+                        }
+                        if (version == config.mediaVersion && paths.isNotEmpty()) {
+                            results = withTimeoutOrNull(TIMEOUT_MS) { fetch(paths, version) }.orEmpty()
+                        }
+                    }
+                } finally {
+                    // Every live caller must finish, including missing and invalid items.
+                    batch.forEach { it.result.complete(results[it.key.path]) }
+                }
+            }
+        }
+    }
+
+    private class Envelope(val items: List<Item?>?)
+    private class Item(val path: String?, val thumbnail: String?)
+
+    private suspend fun fetch(paths: List<String>, version: Long): Map<String, ByteArray> {
+        val response = http.post<Envelope>(
+            "media/thumbnails", mapOf("paths" to paths), Envelope::class.java,
+            expectedServerVersion = version,
+        )
+        if (response !is NetworkResult.Success) return emptyMap()
+        val requested = paths.toHashSet()
+        return buildMap {
+            for (item in response.data.items.orEmpty()) {
+                val path = item?.path ?: continue
+                val encoded = item.thumbnail ?: continue
+                if (path !in requested || encoded.isEmpty()) continue
+                try {
+                    put(path, Base64.getDecoder().decode(encoded))
+                } catch (_: IllegalArgumentException) {
+                    // Isolate invalid Base64 to just this item.
+                }
+            }
+        }
     }
 }

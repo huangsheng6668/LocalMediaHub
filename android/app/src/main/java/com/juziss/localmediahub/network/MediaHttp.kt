@@ -61,9 +61,18 @@ internal class MediaHttp(
         return execute(builder.build()) { it.decode(type) }
     }
 
-    suspend fun <T> post(route: String, payload: Any, type: Type): NetworkResult<T> = networkResult {
+    suspend fun <T> post(
+        route: String,
+        payload: Any,
+        type: Type,
+        expectedServerVersion: Long? = null,
+    ): NetworkResult<T> = networkResult {
         val builder = Request.Builder().url(url(route))
         val body = withContext(Dispatchers.Default) { gson.toJson(payload).toRequestBody(jsonMedia) }
+        // A debounced batch must not send paths from the old library to a newly paired server.
+        if (expectedServerVersion != null && serverVersion != expectedServerVersion) {
+            throw IOException("media connection changed")
+        }
         execute(builder.post(body).build()) { it.decode<T>(type) }
     }
 

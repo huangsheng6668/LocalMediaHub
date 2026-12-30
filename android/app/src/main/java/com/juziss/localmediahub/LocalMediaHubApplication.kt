@@ -161,7 +161,7 @@ class LocalMediaHubApplication : Application(), SingletonImageLoader.Factory {
                 // requests into one POST /api/v1/media/thumbnails per scroll
                 // frame. Registered BEFORE the OkHttp network fetcher so our
                 // thumbnail URLs never fall through to a per-image request.
-                add(BatchThumbnailFetcherFactory(okHttpClient) { serverConfig.getBaseUrl() })
+                add(BatchThumbnailFetcherFactory(okHttpClient, serverConfig))
                 // coil-network-okhttp: register the OkHttp-backed network
                 // fetcher, wired to the Hilt-managed OkHttpClient so Coil
                 // shares the same connection pool as the rest of the app.
