@@ -1,5 +1,7 @@
 package com.juziss.localmediahub.ble
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -70,6 +72,17 @@ class BleControllerTest {
         fun fireAdvertisingStarted(success: Boolean) {
             onAdvertisingStarted?.invoke(success)
         }
+    }
+
+    @Test fun disconnectReleasesWaitingExchangeImmediately() = runTest {
+        val fallback = BleTransportFallback()
+        val controller = newController(FakePeripheralManager(), fallback = fallback)
+        val transfer = async(start = CoroutineStart.UNDISPATCHED) {
+            fallback.fetchJson(BleProtocol.ENDPOINT_FOLDERS)
+        }
+        controller.markDisconnected()
+        assertNull(transfer.await())
+        assertEquals(0L, testScheduler.currentTime)
     }
 
     private val authKey: ByteArray by lazy { BleProtocol.deriveBleAuthKey("sekrit") }

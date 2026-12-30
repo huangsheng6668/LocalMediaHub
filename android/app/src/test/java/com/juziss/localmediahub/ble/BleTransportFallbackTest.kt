@@ -1,5 +1,9 @@
 package com.juziss.localmediahub.ble
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -343,5 +347,45 @@ class BleTransportFallbackTest {
         )
         assertNull(res)
         assertEquals("accumulated over-cap must clear the buffer", 0, t.bufferedByteCount())
+    }
+
+    @Test fun overlappingExchangesQueueWithoutReplacingTheActiveResult() = runTest {
+        val engine = BleTransportFallback()
+        val sent = mutableListOf<String>()
+        fun start(key: String) = async(start = CoroutineStart.UNDISPATCHED) {
+            engine.fetchJson(BleProtocol.ENDPOINT_BOOK_CHAPTER) {
+                sent += key
+                if (key == "second") engine.onFrameReceived(chunkFrame(1, 0, 1, "two".toByteArray()))
+            }
+        }
+        val first = start("first")
+        val second = start("second")
+        assertEquals(listOf("first"), sent)
+        engine.onFrameReceived(chunkFrame(1, 0, 1, "one".toByteArray()))
+        assertEquals("one", first.await())
+        assertEquals("two", second.await())
+        assertEquals(listOf("first", "second"), sent)
+        assertEquals(0, engine.bufferedByteCount())
+    }
+
+    @Test fun cancellationReleasesPartialBufferAndAllowsTheNextDispatch() = runTest {
+        val engine = BleTransportFallback()
+        val active = async(start = CoroutineStart.UNDISPATCHED) {
+            engine.fetchJson(BleProtocol.ENDPOINT_BOOK_CHAPTER) {
+                engine.onFrameReceived(chunkFrame(2, 0, 1, "partial".toByteArray()))
+            }
+        }
+        assertTrue(engine.bufferedByteCount() > 0)
+        active.cancelAndJoin()
+        assertEquals(0, engine.bufferedByteCount())
+        assertEquals("ok", engine.fetchJson(BleProtocol.ENDPOINT_BOOK_CHAPTER) {
+            engine.onFrameReceived(chunkFrame(1, 0, 1, "ok".toByteArray()))
+        })
+        try {
+            engine.fetchJson(BleProtocol.ENDPOINT_BOOK_CHAPTER) { throw CancellationException() }
+            throw AssertionError("Cancellation must propagate")
+        } catch (_: CancellationException) {
+            // Deliberate dispatch cancellation must reach the caller.
+        }
     }
 }

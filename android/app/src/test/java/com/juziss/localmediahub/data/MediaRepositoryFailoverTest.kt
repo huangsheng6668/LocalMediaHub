@@ -12,9 +12,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -341,17 +342,21 @@ class MediaRepositoryFailoverTest {
             expectedEndpoint = BleProtocol.ENDPOINT_BOOK_CHAPTER_SEGMENT,
         )
         val appended = mutableListOf<String>()
+        val completeAppend = CompletableDeferred<Unit>()
         val result = repo.getBookChapter(
             path = "/book.txt", index = 0,
-            onAppend = { more -> more.forEach { appended.add(it.value ?: "") } },
+            onAppend = { more ->
+                more.forEach { appended.add(it.value ?: "") }
+                completeAppend.complete(Unit)
+            },
             appendScope = this,
         )
         assertTrue("expected Success from segmented BLE failover, got $result",
             result is NetworkResult.Success)
         assertEquals("part1", (result as NetworkResult.Success).data.blocks.single().value)
         assertTrue(result.data.partial)
-        // Let the background continuation loop deliver segment 1.
-        advanceUntilIdle()
+        // Decoding runs off the test dispatcher. Wait for the actual delivery.
+        completeAppend.await()
         assertEquals(listOf("part2"), appended)
         assertTrue(repo.isBleDegraded.value)
         val complete = repo.getBookChapter(path = "/book.txt", index = 0)
@@ -649,5 +654,22 @@ class MediaRepositoryFailoverTest {
             result is NetworkResult.Error)
         assertFalse("isBleDegraded must stay false when failover did not fire",
             repo.isBleDegraded.value)
+    }
+
+    @Test fun authenticationErrorsDoNotOpenTheBreakerOrReadFromBle() = runTest {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(401).message("Unauthorized").body("{}".toResponseBody()).build()
+        }.build()
+        val repo = repoWithBle(
+            this, MutableStateFlow(BleConnState.CONNECTED),
+            listOf(chunkPayload(1, 0, 1, "[]".toByteArray())), http = client,
+        )
+        val state = com.juziss.localmediahub.ble.BleDegradedState
+        state.httpBlockedUntilMs = 0L
+        val result = repo.getBookChapter("/book.txt", 0)
+        assertEquals(401, (result as NetworkResult.Error).code)
+        assertEquals(0L, state.httpBlockedUntilMs)
+        assertFalse(repo.isBleDegraded.value)
     }
 }

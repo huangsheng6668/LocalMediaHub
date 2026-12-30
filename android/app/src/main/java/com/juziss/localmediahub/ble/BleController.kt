@@ -581,6 +581,9 @@ class BleController @Inject constructor(
         nextTxSeq = 0uL
         maxRxSeq = 0uL
         haveRxSeq = false
+        // In-flight requests belong to the previous peer. Release their
+        // buffers and waiters without waiting for the full exchange timeout.
+        bleTransportFallback.reset()
     }
 
     companion object {

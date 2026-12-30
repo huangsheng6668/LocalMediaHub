@@ -11,6 +11,12 @@ import com.juziss.localmediahub.network.NetworkResult
 import com.juziss.localmediahub.network.asNetworkError
 import java.io.IOException
 import java.lang.reflect.Type
+import java.net.ProtocolException
+import javax.net.ssl.SSLException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -55,6 +61,7 @@ internal class MediaFailover(
         onHttp: (T) -> Unit = {},
         viaBle: suspend () -> T?,
     ): NetworkResult<T> {
+        val version = http.serverVersion
         val error = if (connected && !BleDegradedState.httpAllowed(System.currentTimeMillis())) {
             cached()?.let { return NetworkResult.Success(it) }
             NetworkResult.Error("HTTP fast path blocked (no Wi-Fi / breaker open) and BLE transfer failed")
@@ -62,11 +69,16 @@ internal class MediaFailover(
             val result = try {
                 http.getOrThrow<T>(route, type, forceNetwork)
             } catch (e: IOException) {
+                currentCoroutineContext().ensureActive()
+                if (e is SSLException || e is ProtocolException || version != http.serverVersion) {
+                    return e.asNetworkError()
+                }
                 BleDegradedState.httpBlockedUntilMs = System.currentTimeMillis() + BleDegradedState.HTTP_BACKOFF_MS
                 return recover(e.asNetworkError(), viaBle)
             } catch (e: Exception) {
                 return e.asNetworkError()
             }
+            if (version != http.serverVersion) return NetworkResult.Error("Server changed.")
             BleDegradedState.httpBlockedUntilMs = 0L
             recordDelivery(false)
             onHttp(result)
@@ -83,14 +95,23 @@ internal class MediaFailover(
     }
 
     suspend fun <T> fetch(endpoint: Byte, path: String, index: Int, type: Type, offset: Int? = null): T? {
+        val server = http.serverVersion
+        val link = controller.linkVersion
+        fun active() = connected && server == http.serverVersion && link == controller.linkVersion
+        if (index !in 0..0xFFFF || (offset ?: 0) !in 0..0xFFFF) return null
         val json = fallback.fetchJson(endpoint, path, index) {
-            if (offset == null) controller.requestApi(endpoint, path, index)
-            else controller.requestApi(endpoint, path, index, offset)
+            // Recheck after waiting for the shared GATT transfer slot.
+            if (!active() || !controller.requestApi(endpoint, path, index, offset ?: 0)) {
+                throw IOException("BLE dispatch failed")
+            }
         } ?: return null
-        return try {
-            gson.fromJson<T>(json, type)
-        } catch (_: JsonParseException) {
-            null
+        val decoded = withContext(Dispatchers.Default) {
+            try {
+                gson.fromJson<T>(json, type)
+            } catch (_: JsonParseException) {
+                null
+            }
         }
+        return decoded.takeIf { active() }
     }
 }
