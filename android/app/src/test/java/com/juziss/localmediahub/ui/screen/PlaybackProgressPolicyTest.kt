@@ -1,6 +1,7 @@
 package com.juziss.localmediahub.ui.screen
 
 import androidx.compose.runtime.saveable.SaverScope
+import androidx.media3.common.Player
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,6 +12,15 @@ class PlaybackProgressPolicyTest {
 
     private val scope = object : SaverScope {
         override fun canBeSaved(value: Any): Boolean = true
+    }
+
+    @Test fun onlyActualStopsFlushDuringASeek() {
+        assertFalse(shouldFlushPlaybackStop(false, true, Player.STATE_BUFFERING))
+        assertFalse(shouldFlushPlaybackStop(true, true, Player.STATE_READY))
+        assertTrue(shouldFlushPlaybackStop(false, false, Player.STATE_BUFFERING))
+        assertTrue(shouldFlushPlaybackStop(false, false, Player.STATE_READY))
+        assertTrue(shouldFlushPlaybackStop(false, true, Player.STATE_IDLE))
+        assertFalse(shouldFlushPlaybackStop(false, false, Player.STATE_ENDED))
     }
 
     @Test

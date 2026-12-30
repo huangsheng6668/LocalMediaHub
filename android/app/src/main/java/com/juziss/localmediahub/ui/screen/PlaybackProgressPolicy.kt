@@ -1,6 +1,7 @@
 package com.juziss.localmediahub.ui.screen
 
 import androidx.compose.runtime.saveable.Saver
+import androidx.media3.common.Player
 import kotlin.math.abs
 
 /**
@@ -41,3 +42,8 @@ internal fun shouldPersistPlaybackProgress(
     if (positionMs <= 0L) return false
     return abs(positionMs - lastPersistedPositionMs) >= PROGRESS_PERSIST_MIN_DELTA_MS
 }
+
+// The discontinuity callback keeps the current in-memory target. Transient
+// buffering must not flush every intermediate position to DataStore.
+internal fun shouldFlushPlaybackStop(isPlaying: Boolean, playWhenReady: Boolean, state: Int): Boolean =
+    !isPlaying && state != Player.STATE_ENDED && !(playWhenReady && state == Player.STATE_BUFFERING)

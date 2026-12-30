@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -31,9 +30,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -255,7 +251,7 @@ fun VideoPlayerScreen(
     }
     val retryPolicy = remember(link) { PlaybackRetryPolicy(local, link) }
     val loadControl = remember(streamUrl) { SeekLoadControl() }
-    val exoPlayer = remember(streamUrl) {
+    val sources = remember(streamUrl) {
         // 离线下载的视频以 file://（本地文件）地址进入 —— OkHttpDataSource 只
         // 支持 http/https，遇到 file:// 会报 unsupported scheme 直接无法播放。
         // 本地 URI 改用 DefaultDataSource（原生支持 file:// / content://），
@@ -268,10 +264,9 @@ fun VideoPlayerScreen(
             )
         }
 
-        val mediaSource = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context)
-            .setDataSourceFactory(dataSourceFactory)
-            .setLoadErrorHandlingPolicy(retryPolicy)
-
+        PlaybackSources(context, dataSourceFactory, retryPolicy)
+    }
+    val exoPlayer = remember(streamUrl) {
         // HLS era: a transcode=true URL is normalized to the HLS playlist
         // form; both direct and HLS streams restore position via plain
         // seekTo below (HLS supports random access natively).
@@ -284,12 +279,12 @@ fun VideoPlayerScreen(
         ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
             .setLoadControl(loadControl)
-            .setMediaSourceFactory(mediaSource)
+            .setMediaSourceFactory(sources.standard)
             .setSeekBackIncrementMs(10_000L)
             .setSeekForwardIncrementMs(10_000L)
             .build().apply {
                 setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
-                setMediaItem(buildPlaybackMediaItem(streamUrl, transcodeEnabledState.value))
+                setMediaSource(sources.create(buildPlaybackMediaItem(streamUrl, transcodeEnabledState.value)))
                 // Sync seek before prepare — valid for direct streams AND
                 // HLS playlists (ExoPlayer clamps to the seekable range
                 // once the manifest loads).
@@ -428,7 +423,7 @@ fun VideoPlayerScreen(
         positionHolder.value = at
         transcodeEnabledState.value = transcode
         loadControl.onGestureSeek(direct = false)
-        exoPlayer.setMediaItem(buildPlaybackMediaItem(streamUrl, transcode), at)
+        exoPlayer.setMediaSource(sources.create(buildPlaybackMediaItem(streamUrl, transcode)), at)
         exoPlayer.prepare()
     }
 
@@ -491,12 +486,13 @@ fun VideoPlayerScreen(
                 positionHolder.value = exoPlayer.currentPosition
             }
 
-            // Pausing is the moment a user most often leaves the player, so
-            // persist the exact stop point instead of waiting for the next
-            // tick. STATE_ENDED already persisted the duration above.
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) return
-                if (exoPlayer.playbackState == Player.STATE_ENDED) return
+            // A seek can stop rendering several times without a user pause.
+            // Coalesce both callbacks, including a pause while already buffering.
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (!events.contains(Player.EVENT_IS_PLAYING_CHANGED) &&
+                    !events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED)
+                ) return
+                if (!shouldFlushPlaybackStop(player.isPlaying, player.playWhenReady, player.playbackState)) return
                 val duration = exoPlayer.duration
                 if (duration <= 0L) return
                 val position = exoPlayer.currentPosition
@@ -781,7 +777,12 @@ private fun BoxScope.PlayerOverlays(
     VolumeBrightnessPill(overlay)
     DoubleTapRipples(overlay)
     RestartChip(overlay, onRestart)
-    BufferingIndicator(isBuffering, retryPolicy)
+    // Both badges are centered. Give the live target exclusive priority and
+    // let the next short recovery finish before showing a spinner again.
+    val needsBadge = remember(isBuffering, overlay) {
+        derivedStateOf { isBuffering.value && !overlay.seekState.value.isSeeking }
+    }
+    BufferingIndicator(needsBadge, retryPolicy)
 }
 
 @Composable
@@ -934,30 +935,6 @@ private fun BoxScope.RestartChip(overlay: PlayerOverlayState, onRestart: () -> U
 
 @Composable
 private fun BoxScope.BufferingIndicator(isBuffering: State<Boolean>, retryPolicy: PlaybackRetryPolicy) {
-    val reconnecting by retryPolicy.reconnecting.collectAsState(initial = false)
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(isBuffering.value) {
-        if (isBuffering.value) delay(300)
-        visible = isBuffering.value
-    }
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(),
-        exit = fadeOut(),
-        modifier = Modifier.align(Alignment.Center),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite },
-        ) {
-            CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
-            Text(
-                stringResource(if (reconnecting) R.string.player_reconnecting else R.string.player_buffering),
-                color = Color.White,
-            )
-        }
-    }
+    val reconnecting = retryPolicy.reconnecting.collectAsState(initial = false)
+    BufferingBadge(isBuffering, reconnecting, Modifier.align(Alignment.Center))
 }

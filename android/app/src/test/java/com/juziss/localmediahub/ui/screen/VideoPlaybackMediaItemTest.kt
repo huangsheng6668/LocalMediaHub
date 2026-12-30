@@ -5,6 +5,9 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.util.ReflectionHelpers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -18,6 +21,19 @@ class VideoPlaybackMediaItemTest {
 
     private val directUrl = "http://192.168.1.2:8000/api/v1/media/stream?path=D%3A%5Cvideo.mp4"
     private val hlsUrl = "http://192.168.1.2:8000/api/v1/media/hls/playlist?path=D%3A%5Cvideo.mp4"
+
+    @Test fun onlyDirectRemotePlaybackUsesShorterLoadChecks() {
+        val sources = PlaybackSources(RuntimeEnvironment.getApplication(), DefaultHttpDataSource.Factory(),
+            PlaybackRetryPolicy(false))
+        fun interval(url: String): Int {
+            val source = sources.create(buildPlaybackMediaItem(url, false)) as ProgressiveMediaSource
+            return ReflectionHelpers.getField(source, "continueLoadingCheckIntervalBytes")
+        }
+        assertEquals(128 * 1024, interval(directUrl))
+        assertEquals(ProgressiveMediaSource.DEFAULT_LOADING_CHECK_INTERVAL_BYTES, interval("file:///media/stream"))
+        assertEquals(ProgressiveMediaSource.DEFAULT_LOADING_CHECK_INTERVAL_BYTES, interval("https://example.test/video.mp4"))
+        assertTrue(sources.create(buildPlaybackMediaItem(directUrl, true)) is HlsMediaSource)
+    }
 
     @Test
     fun hlsMimeItemProducesHlsMediaSource() {
