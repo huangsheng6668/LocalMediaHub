@@ -70,9 +70,6 @@ func New(cfg *config.Config) (*Server, error) {
 	// results persist to .data/scan_snapshot.json and hydrate back at boot,
 	// so the first browse after a restart walks nothing.
 	scanner := service.NewScannerWithSnapshot(cfg.Scan.VideoExtensions, cfg.Scan.ImageExtensions, cfg.Scan.TextExtensions, service.DefaultScanSnapshotPath)
-	if err := scanner.StartWatching(cfg.Scan.GetRoots()); err != nil {
-		fmt.Printf("Warning: failed to start filesystem watcher: %v\n", err)
-	}
 	tagsService, err := service.NewTagsService(".data")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create tags service: %w", err)
@@ -126,6 +123,11 @@ func New(cfg *config.Config) (*Server, error) {
 		scanRoots := cfg.Scan.GetRoots()
 
 		s.Thumbnail.PreGenerateThumbnails(files, ctx, hotDirs, scanRoots)
+	}
+
+	// Install the completion handler before filesystem events can trigger a walk.
+	if err := scanner.StartWatching(cfg.Scan.GetRoots()); err != nil {
+		fmt.Printf("Warning: failed to start filesystem watcher: %v\n", err)
 	}
 
 	// books: BookService wired in Task 8 — drives /api/v1/books/info|chapter.

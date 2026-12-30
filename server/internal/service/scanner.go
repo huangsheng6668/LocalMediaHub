@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fsnotify/fsnotify"
 	"github.com/localmediahub/server/internal/models"
 )
 
@@ -26,9 +25,7 @@ type Scanner struct {
 	closed    bool
 	workers   sync.WaitGroup
 
-	watcher      *fsnotify.Watcher
-	watchRoots   []string
-	watchedCount int
+	watcher *scanWatch
 
 	snapshotPath  string
 	snapshotEpoch uint64
@@ -44,6 +41,7 @@ type scanRun struct {
 	done       chan struct{}
 	readers    int
 	background bool
+	rescan     bool
 	index      scanIndex
 	err        error
 }
@@ -165,6 +163,9 @@ func (s *Scanner) finish(run *scanRun, index scanIndex, err error) {
 		s.cacheTime = time.Now()
 		s.writeSnapshotLocked()
 	}
+	if run.rescan {
+		s.startLocked().background = true
+	}
 	close(run.done)
 	s.mu.Unlock()
 
@@ -203,14 +204,6 @@ func (s *Scanner) invalidateLocked() {
 	s.lastSnapWrite = time.Time{}
 }
 
-// A burst of filesystem writes keeps the current index readable. The next
-// reader gets that snapshot immediately and schedules one shared refresh.
-func (s *Scanner) softInvalidate() {
-	s.mu.Lock()
-	s.cacheTime = time.Time{}
-	s.mu.Unlock()
-}
-
 func (s *Scanner) Shutdown() {
 	s.mu.Lock()
 	s.closed = true
@@ -219,7 +212,7 @@ func (s *Scanner) Shutdown() {
 	s.watcher = nil
 	s.mu.Unlock()
 	if watcher != nil {
-		_ = watcher.Close()
+		watcher.cancel()
 	}
 	s.workers.Wait()
 	s.snapshotWG.Wait()

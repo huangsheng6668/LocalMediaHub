@@ -2,28 +2,197 @@ package service
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 )
 
-// maxWatchedDirs caps the number of fsnotify directory watches. See the
-// StartWatching comment for the rationale.
-const maxWatchedDirs = 4096
+const (
+	maxWatchedDirs = 4096
+	watchDebounce  = 2 * time.Second
+)
 
-// findOwnerRoot 返回 path 所属的 watch root；找不到时返回第一个 root（降级）。
-// 路径分隔符由 filepath.Clean 统一处理。
-// 用途：watchEvents 根据 event.Name 找到所属 root，做 per-root 独立防抖。
+// Each subscription owns one backend and one event loop. A replacement
+// cancels both pending debounce work and ongoing directory registration.
+type scanWatch struct {
+	backend *fsnotify.Watcher
+	cancel  context.CancelFunc
+	roots   []string
+	watched int
+}
+
+func (s *Scanner) StartWatching(roots []string) error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return context.Canceled
+	}
+	if s.watcher != nil {
+		s.watcher.cancel()
+		s.watcher = nil
+	}
+	s.selectRootsLocked(roots)
+	backend, err := fsnotify.NewWatcher()
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	w := &scanWatch{backend: backend, cancel: cancel, roots: s.roots}
+	s.watcher = w
+	s.workers.Add(1)
+	s.mu.Unlock()
+
+	// Register before hydration so changes arriving during restore are seen.
+	// The recursive walk must not hold the lock used by every API reader.
+	for _, root := range w.roots {
+		if w.watched >= maxWatchedDirs || ctx.Err() != nil {
+			break
+		}
+		w.addTree(ctx, root)
+	}
+	s.mu.Lock()
+	if s.watcher == w && s.cache == nil && s.active == nil && slices.Equal(w.roots, s.roots) {
+		s.hydrateFromSnapshotLocked(w.roots)
+	}
+	s.mu.Unlock()
+
+	go func() {
+		defer s.workers.Done()
+		defer backend.Close()
+		defer cancel()
+		w.listen(ctx, func(refresh bool) { s.watchChanged(w, refresh) })
+	}()
+	return ctx.Err()
+}
+
+func (s *Scanner) watchChanged(w *scanWatch, refresh bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.watcher != w || !slices.Equal(w.roots, s.roots) {
+		return
+	}
+	s.cacheTime = time.Time{}
+	if refresh {
+		// A walk that began before the final event may have already visited
+		// its directory. Queue at most one follow-up without canceling readers.
+		if s.active != nil {
+			s.active.rescan = true
+		}
+		s.startLocked().background = true
+	}
+}
+
+func (w *scanWatch) addTree(ctx context.Context, root string) {
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil || w.watched >= maxWatchedDirs {
+			return filepath.SkipAll
+		}
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		if IsLinkEntry(d.Type()) {
+			return filepath.SkipDir
+		}
+		if w.backend.Add(path) == nil {
+			w.watched++
+			if w.watched >= maxWatchedDirs {
+				return filepath.SkipAll
+			}
+		}
+		return nil
+	})
+}
+
+func (w *scanWatch) addCreated(ctx context.Context, path string) {
+	// fsnotify reports a path from an earlier filesystem state. Check its
+	// parents too in case the original directory was replaced with a link.
+	dir, err := ResolveBrowsePath(path, w.roots)
+	if err != nil {
+		return
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || IsLinkEntry(info.Mode()) {
+		return
+	}
+	if w.watched >= maxWatchedDirs {
+		// inotify can remove deleted directory watches automatically.
+		w.watched = len(w.backend.WatchList())
+	}
+	if w.watched < maxWatchedDirs {
+		w.addTree(ctx, dir)
+	}
+}
+
+// Keep one deadline per root but use one timer, serviced entirely inside
+// the loop. No AfterFunc callback can outlive a closed or replaced watcher.
+func (w *scanWatch) listen(ctx context.Context, notify func(refresh bool)) {
+	timer := time.NewTimer(watchDebounce)
+	timer.Stop()
+	defer timer.Stop()
+	pending := make(map[string]time.Time)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case event, ok := <-w.backend.Events:
+			if !ok {
+				return
+			}
+			if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename) == 0 {
+				continue
+			}
+			notify(false)
+			if len(pending) == 0 {
+				timer.Reset(watchDebounce)
+			}
+			pending[findOwnerRoot(event.Name, w.roots)] = time.Now().Add(watchDebounce)
+			if event.Has(fsnotify.Create) {
+				w.addCreated(ctx, event.Name)
+			}
+		case <-timer.C:
+			now := time.Now()
+			var next time.Time
+			due := false
+			for root, deadline := range pending {
+				if !deadline.After(now) {
+					delete(pending, root)
+					due = true
+				} else if next.IsZero() || deadline.Before(next) {
+					next = deadline
+				}
+			}
+			if !next.IsZero() {
+				timer.Reset(time.Until(next))
+			}
+			if due {
+				notify(true)
+			}
+		case err, ok := <-w.backend.Errors:
+			if !ok {
+				return
+			}
+			if errors.Is(err, fsnotify.ErrEventOverflow) {
+				notify(true)
+			}
+		}
+	}
+}
+
+// Debounce roots independently so one continuously changing directory
+// cannot delay indexing a different library.
 func findOwnerRoot(path string, roots []string) string {
-	cleanPath := filepath.Clean(path)
+	cleanPath := PathKey(path)
 	for _, root := range roots {
-		cleanRoot := filepath.Clean(root)
-		if cleanPath == cleanRoot || strings.HasPrefix(cleanPath, cleanRoot+string(filepath.Separator)) {
+		cleanRoot := PathKey(root)
+		if cleanPath == cleanRoot || strings.HasPrefix(cleanPath, cleanRoot) &&
+			(os.IsPathSeparator(cleanRoot[len(cleanRoot)-1]) || os.IsPathSeparator(cleanPath[len(cleanRoot)])) {
 			return root
 		}
 	}
@@ -31,141 +200,4 @@ func findOwnerRoot(path string, roots []string) string {
 		return roots[0]
 	}
 	return ""
-}
-
-// StartWatching initializes the fsnotify watcher, registers all roots recursively,
-// and spawns a background event-listening loop.
-func (s *Scanner) StartWatching(roots []string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.closed {
-		return context.Canceled
-	}
-	if s.watcher != nil {
-		s.watcher.Close()
-	}
-
-	watcher, err := fsnotify.NewWatcher()
-	if err != nil {
-		return err
-	}
-	s.watcher = watcher
-	s.selectRootsLocked(roots)
-	s.watchRoots = s.roots
-
-	// Watch all directories recursively, capped at maxWatchedDirs in total.
-	// A very deep tree otherwise registers one OS watch per directory
-	// (Windows: one ReadDirectoryChangesW each, Linux: inotify watches), and
-	// the watcher only ever reacts with a full-cache invalidation + full
-	// rescan — so per-directory precision beyond the cap has no upside.
-	watched := 0
-	for _, root := range roots {
-		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() && watched < maxWatchedDirs {
-				if watcher.Add(path) == nil {
-					watched++
-				}
-			}
-			return nil
-		})
-	}
-	// Caller already holds s.mu (deferred unlock above) — assign directly.
-	s.watchedCount = watched
-
-	// Hydrate the in-memory cache from the persisted snapshot (spec 3.3).
-	// Runs after the watcher is live so post-hydrate file changes are seen.
-	// The caller still holds s.mu (deferred unlock) — use the Locked variant.
-	s.hydrateFromSnapshotLocked(roots)
-
-	// Start listening to events
-	go s.watchEvents(watcher)
-
-	return nil
-}
-
-func (s *Scanner) watchEvents(watcher *fsnotify.Watcher) {
-	if watcher == nil {
-		return
-	}
-	// A3: per-root 独立防抖。
-	// 当前实现是全局单 scanTimer，任何事件都重置同一个 2s timer——
-	// 一个 root 持续产生事件会不断重置 timer，导致其他 root 的扫描被延迟。
-	// A3 改为每 root 一个独立 timer：root1 持续事件不影响 root2 的 timer fire。
-	// 防抖 timer fire 后仍扫所有 roots（保证 cache 完整性），TriggerScan 内的
-	// bgCancel + singleflight 自动合并同一时刻 fire 的多次扫描。
-	type pendingRoot struct {
-		timer *time.Timer
-	}
-	var (
-		pending   = make(map[string]*pendingRoot)
-		pendingMu sync.Mutex
-	)
-
-	const debounceDuration = 2 * time.Second
-
-	for {
-		select {
-		case event, ok := <-watcher.Events:
-			if !ok {
-				return
-			}
-
-			if event.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename) == 0 {
-				continue
-			}
-
-			// 软失效：只标记 stale，保留缓存内容。读请求走 stale-while-revalidate
-			// 立即返回（最多旧 2 秒），由下面的防抖 timer 合并成一次后台重扫。
-			// 硬清空会让事件风暴期间（如拷贝大文件）的每个请求都退化为同步全盘扫描。
-			s.softInvalidate()
-
-			if event.Op&fsnotify.Create == fsnotify.Create {
-				if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
-					s.mu.Lock()
-					if s.watcher == watcher && s.watchedCount < maxWatchedDirs {
-						if watcher.Add(event.Name) == nil {
-							s.watchedCount++
-						}
-					}
-					s.mu.Unlock()
-				}
-			}
-
-			s.mu.RLock()
-			roots := s.watchRoots
-			s.mu.RUnlock()
-
-			ownerRoot := findOwnerRoot(event.Name, roots)
-
-			pendingMu.Lock()
-			if p, ok := pending[ownerRoot]; ok {
-				p.timer.Stop()
-			}
-			pending[ownerRoot] = &pendingRoot{}
-			pending[ownerRoot].timer = time.AfterFunc(debounceDuration, func() {
-				pendingMu.Lock()
-				delete(pending, ownerRoot)
-				pendingMu.Unlock()
-
-				// A3：始终扫所有 roots 保证缓存完整性。
-				// 独立防抖的核心收益：root1 高频事件不会重置 root2 的
-				// 2s 窗口，减少总重扫次数。singleflight 会自动合并
-				// 同一时刻 fire 的多个 root 的扫描为一次。
-				s.mu.RLock()
-				allRoots := s.watchRoots
-				s.mu.RUnlock()
-				s.TriggerScan(allRoots)
-			})
-			pendingMu.Unlock()
-
-		case _, ok := <-watcher.Errors:
-			if !ok {
-				return
-			}
-		}
-	}
 }

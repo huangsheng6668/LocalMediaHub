@@ -592,12 +592,6 @@ func TestFindOwnerRoot(t *testing.T) {
 	assert.Equal(t, "", findOwnerRoot("/anywhere", []string{}))
 }
 
-// TestWatchEvents_PerRootIndependentDebounce 是 A3 的端到端集成测试。
-// 需要真实的 fsnotify 事件 + 时间敏感断言，单测环境不稳定，标 Skip 由手动 smoke test 覆盖。
-func TestWatchEvents_PerRootIndependentDebounce(t *testing.T) {
-	t.Skip("requires fsnotify real file events + timing-sensitive assertions; covered by manual smoke test")
-}
-
 // BenchmarkFindOwnerRoot 验证 A3 helper 在热路径（每事件）零分配。
 func BenchmarkFindOwnerRoot(b *testing.B) {
 	roots := []string{"D:/Media", "E:/Videos", "F:/Movies", "/home/user/music"}
@@ -857,7 +851,7 @@ func TestScannerSnapshotWriteThrottle(t *testing.T) {
 // depends on. A hard wipe (InvalidateCache) makes cachedIndex report
 // ok=false, which sends GetCached into its synchronous scan branch — during an
 // event storm (copying a large file into the library) that blocks every browse
-// request on a full-tree walk. softInvalidate must therefore mark the cache
+// request on a full-tree walk. A watch event must therefore mark the cache
 // stale while keeping every structure readable, so readers take the
 // stale-while-revalidate path instead.
 func TestSoftInvalidateKeepsCacheReadable(t *testing.T) {
@@ -873,7 +867,8 @@ func TestSoftInvalidateKeepsCacheReadable(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, files, 1)
 
-	sc.softInvalidate()
+	require.NoError(t, sc.StartWatching([]string{media}))
+	sc.watchChanged(sc.watcher, false)
 
 	index, fresh := sc.cachedIndex([]string{media})
 	files, ok := index.cache["all"]
