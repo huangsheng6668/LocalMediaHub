@@ -103,4 +103,4 @@ python3 tools/perf/seek-device-study.py "$TRACE"
 python3 tools/perf/seek-checkpoints.py "$TRACE" "$MOVIE"
 ```
 
-1.6.5 尚无真机数据。本页只将第五轮与第六轮的同机结果用于评价实际播放和帧耗时。
+本页只用第五轮与第六轮的同机结果评价实际播放和帧耗时。后续实测见 [1.6.4 与 1.6.5 连续定位复盘](round6-recovery.md)。
