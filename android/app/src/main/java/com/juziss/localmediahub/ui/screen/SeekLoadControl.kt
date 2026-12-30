@@ -8,8 +8,8 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator
 
 /**
  * Direct playback only. A single seek uses the ordinary forward target. During
- * repeated drags, defer speculative reads while we still have 2.5 seconds of
- * playable media. Buffer starvation always wins over the gesture hint.
+ * repeated drags, defer speculative reads only if we can play through the
+ * remaining pause with a reserve for the next network read.
  */
 internal class SeekLoadControl(
     private val now: () -> Long = SystemClock::elapsedRealtime,
@@ -35,8 +35,15 @@ internal class SeekLoadControl(
         untilMs = if (direct && previous != null && time - previous <= 1_500) time + 1_200 else 0L
     }
 
-    internal fun deferReadAhead(bufferedUs: Long, speed: Float): Boolean =
-        bufferedUs >= 2_500_000L * speed.coerceAtLeast(1f) && now() < untilMs
+    internal fun deferReadAhead(bufferedUs: Long, speed: Float): Boolean {
+        val until = untilMs
+        if (until == 0L) return false
+        val remainingMs = until - now()
+        if (remainingMs !in 1L..1_200L) return false
+        // At release the requirement is still 2.5 s. Charging the full 1.2 s
+        // again at every check would reopen a suffix just before the next seek.
+        return bufferedUs >= (1_300L + remainingMs) * 1_000L * speed.coerceAtLeast(1f)
+    }
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
         !deferReadAhead(parameters.bufferedDurationUs, parameters.playbackSpeed) &&

@@ -8,6 +8,21 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class SeekLoadControlTest {
+    @Test fun doNotReopenWhileRemainingDeferralIsCovered() {
+        var time = 15_000L
+        val control = SeekLoadControl { time }
+        control.onGestureSeek(true)
+        time += 900
+        control.onGestureSeek(true)
+        time += 800
+        assertTrue(control.deferReadAhead(1_700_000L, 1f))
+        assertFalse(control.deferReadAhead(1_699_999L, 1f))
+        assertFalse(control.deferReadAhead(1_700_000L, 2f))
+        assertTrue(control.deferReadAhead(3_400_000L, 2f))
+        time += 400
+        assertFalse(control.deferReadAhead(4_000_000L, 1f))
+    }
+
     @Test fun limitOnlySpeculativeReadsDuringBursts() {
         var time = 0L
         val control = SeekLoadControl { time }
