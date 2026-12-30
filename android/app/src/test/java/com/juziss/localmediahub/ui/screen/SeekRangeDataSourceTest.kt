@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.HttpDataSource
 import java.io.IOException
 import java.io.InterruptedIOException
 import org.junit.Assert.assertArrayEquals
@@ -28,6 +29,7 @@ private class RangeUpstream : DataSource {
     var size = 5L shl 30
     var extra = emptyMap<String, List<String>>()
     var redirect = false
+    var status = 0
     var reject = false
     var unknownLength = false
     private var current: Uri? = null
@@ -39,6 +41,9 @@ private class RangeUpstream : DataSource {
         check(current == null)
         requests += dataSpec
         current = if (redirect) Uri.parse("$URL&redirect=1") else dataSpec.uri
+        if (status != 0) throw HttpDataSource.InvalidResponseCodeException(
+            status, null, null, emptyMap(), dataSpec, byteArrayOf(),
+        )
         if (reject) throw IOException("precondition failed")
         cursor = dataSpec.position
         end = if (dataSpec.length == C.LENGTH_UNSET.toLong()) size else cursor + dataSpec.length
@@ -216,9 +221,55 @@ class SeekRangeDataSourceTest {
         val limit = 24 * BLOCK
         fetch(spec(), limit + 5)
         fetch(spec(17L + limit - 1), 2)
-        assertEquals(listOf(17L, 17L + limit), network.requests.map { it.position })
+        assertEquals(listOf(17L), network.requests.map { it.position })
         for (offset in listOf(3L, 0L, 4L, 0L, 3L)) fetch(spec(17L + (offset shl 20)))
-        assertEquals(listOf(3L, 4L, 3L), network.requests.drop(2).map { (it.position - 17) shr 20 })
+        assertEquals(listOf(3L, 4L, 3L), network.requests.drop(1).map { (it.position - 17) shr 20 })
+    }
+
+    @Test fun spareSlotHasAHardLimitAndRemainsContiguousAcrossTheBoundary() {
+        val limit = BLOCK * 24
+        fetch(spec(), 2 * limit + 5)
+        fetch(spec(17L + limit - 2), limit + 4)
+        assertEquals(listOf(17L, 17L + 2 * limit), network.requests.map { it.position })
+    }
+
+    @Test fun aTemporaryOutagePreservesValidatedDataButAuthenticationFailureClearsIt() {
+        for (status in listOf(503, 401, 403)) {
+            val first = spec(980L)
+            fetch(first)
+            network.status = status
+            assertThrows(IOException::class.java) { fetch(first.subrange(4)) }
+            network.status = 0
+            val count = network.requests.size
+            fetch(first)
+            assertEquals(count + (if (status == 503) 0 else 1), network.requests.size)
+        }
+    }
+
+    @Test fun returnToPreviousKeyframeAfterRetryDoesNotRefetchItsBytes() {
+        // R6 recording, trial 1. Read in blocks to mirror a continuous loader.
+        val initial = 9_651_853L
+        val retry = 12_043_917L
+        time = 6_200
+        source.open(spec(initial))
+        verifyBytes(initial, 24 * BLOCK)
+        time = 9_500
+        verifyBytes(initial + 24 * BLOCK, (retry - initial).toInt() - 24 * BLOCK)
+        source.close()
+        time = 11_300
+        network.status = 503
+        assertThrows(IOException::class.java) { fetch(spec(retry)) }
+        network.status = 0
+        time = 13_520
+        fetch(spec(retry), 2_336 * 1024)
+        time = 18_500
+        fetch(spec(8_451_055), 336 * 1024)
+        time = 19_400
+        fetch(spec(11_656_797), 416 * 1024)
+        assertEquals(listOf(initial, retry, retry, 8_451_055L), network.requests.map { it.position })
+        time = 21_500
+        fetch(spec(11_656_797))
+        assertEquals(5, network.requests.size)
     }
 
     @Test fun rejectedOrReplacedSuffixNeverSuppliesBytesAndInvalidatesPrefix() {

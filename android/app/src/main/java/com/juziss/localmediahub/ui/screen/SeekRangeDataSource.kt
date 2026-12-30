@@ -15,8 +15,9 @@ private const val RETENTION_MS = 12_000L
 
 /**
  * One progressive MediaPeriod reopens the same DataSource on seeks. Keep the
- * beginnings of its two most recent ranges (at most 3 MiB), including bytes
- * delivered before cancellation. No shared cache, read-ahead task or disk IO.
+ * two recent range prefixes (at most 3 MiB), including bytes delivered
+ * before cancellation. One long range can use the spare slot until a new
+ * seek replaces the older half. No shared cache, read-ahead task or disk IO.
  * A read beyond a replayed prefix opens the suffix only when requested.
  */
 internal class SeekRangeDataSource(
@@ -28,6 +29,8 @@ internal class SeekRangeDataSource(
         private val blocks = ArrayList<ByteArray>()
         var count = 0
             private set
+
+        val end: Long get() = spec.position + count
 
         fun append(buffer: ByteArray, offset: Int, size: Int) {
             var copied = 0
@@ -90,8 +93,17 @@ internal class SeekRangeDataSource(
             val total = position + length
             if (modified != null && upstream.validRange(dataSpec, total, modified)) {
                 recent.removeAll { it.length != total || it.modified != modified }
-                if (recent.size == 2) recent.removeAt(0)
-                active = Prefix(dataSpec, modified, total, now()).also(recent::add)
+                // A retry at the first unread byte continues the same interval.
+                // Keep both sides of the cut available to a later demuxer seek.
+                val previous = recent.lastOrNull { it.end == position && it.count < PREFIX_LIMIT }
+                if (previous != null) {
+                    recent.remove(previous)
+                    recent.add(previous)
+                    active = previous
+                } else {
+                    if (recent.size == 2) recent.removeAt(0)
+                    active = Prefix(dataSpec, modified, total, now()).also(recent::add)
+                }
             } else {
                 recent.clear()
             }
@@ -104,7 +116,11 @@ internal class SeekRangeDataSource(
         return try {
             upstream.open(spec)
         } catch (failure: IOException) {
-            recent.clear()
+            // A temporary 503 carries no replacement media. Retain only
+            // previously validated bytes. Retry timing still belongs to Media3.
+            if (failure !is HttpDataSource.InvalidResponseCodeException || failure.responseCode != 503) {
+                recent.clear()
+            }
             throw failure
         }
     }
@@ -125,6 +141,12 @@ internal class SeekRangeDataSource(
                 position += n
                 return n
             }
+            // A single extractor read may straddle the two retained blocks.
+            val adjacent = recent.firstOrNull { it !== prefix && it.spec.position == position && it.count > 0 }
+            if (adjacent != null) {
+                active = adjacent
+                return read(buffer, offset, length)
+            }
             // Never join bytes from a replacement file to an old GOP.
             val next = prefix.spec.subrange(index)
                 .withAdditionalHeaders(mapOf("If-Unmodified-Since" to prefix.modified))
@@ -141,6 +163,15 @@ internal class SeekRangeDataSource(
         if (n > 0) {
             prefix.append(buffer, offset, n)
             position += n
+            // Fill a spare slot once, never churn allocations on a long stream
+            // and never evict a second active seek target for read-ahead.
+            if (recent.size == 1 && position > prefix.end && prefix.count == PREFIX_LIMIT) {
+                val tail = Prefix(prefix.spec.subrange(PREFIX_LIMIT.toLong()), prefix.modified, prefix.length, now())
+                val excess = (position - prefix.end).toInt()
+                tail.append(buffer, offset + n - excess, excess)
+                recent.add(tail)
+                active = tail
+            }
         }
         return n
     }
