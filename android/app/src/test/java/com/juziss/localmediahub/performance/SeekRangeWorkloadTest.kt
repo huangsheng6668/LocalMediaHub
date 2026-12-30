@@ -44,7 +44,7 @@ class SeekRangeWorkloadTest {
                     .apply {
                         if (fixture != null) {
                             setHeadersDelay(180, TimeUnit.MILLISECONDS)
-                            throttleBody(16 * 1024, 33, TimeUnit.MILLISECONDS)
+                            throttleBody(16 * 1024L, 33, TimeUnit.MILLISECONDS)
                         }
                     }
             }

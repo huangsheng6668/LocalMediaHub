@@ -17,6 +17,7 @@ import com.google.gson.JsonParser
 import com.juziss.localmediahub.data.BatchThumbnailFetcherFactory
 import com.juziss.localmediahub.network.ServerConfig
 import com.juziss.localmediahub.ui.component.rememberPlayerGestureListener
+import com.juziss.localmediahub.ui.screen.seekTarget
 import java.lang.reflect.Proxy
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
@@ -107,6 +108,52 @@ class MediaPipelineStressTest {
         } finally {
             loader.shutdown()
             server.shutdown()
+        }
+    }
+
+    @Test fun immediateDragsUseTheCurrentPlayerTargetAndIgnoreCancel() {
+        var position = 59_600L
+        val player = Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { self, method, args ->
+            when (method.name) {
+                "getDuration" -> 84_000L
+                "getCurrentPosition" -> position
+                "getPlaybackState" -> Player.STATE_BUFFERING
+                "hashCode" -> System.identityHashCode(self)
+                "equals" -> self === args?.get(0)
+                "toString" -> "SeekGestureProbe"
+                else -> error(method.name)
+            }
+        } as Player
+        val targets = mutableListOf<Long>()
+        lateinit var listener: View.OnTouchListener
+        compose.setContent {
+            listener = rememberPlayerGestureListener(
+                player, "暂停", "播放",
+                onSeekStateChange = {
+                    if (!it.isSeeking && it.offsetMs != 0L) targets += it.seekTarget(player.duration)
+                },
+                onBrightnessIndicatorChange = {}, onVolumeIndicatorChange = {}, onPlayPauseIndicatorChange = {},
+            )
+        }
+        compose.runOnIdle {
+            val view = View(compose.activity).apply { layout(0, 0, 1080, 1920) }
+            fun drag(start: Long, deltaDp: Int, cancel: Boolean = false) {
+                val x = 540f + deltaDp * view.resources.displayMetrics.density
+                fun send(step: Long, action: Int, point: Float) {
+                    val event = MotionEvent.obtain(start, start + step, action, point, 480f, 0)
+                    try { listener.onTouch(view, event) } finally { event.recycle() }
+                }
+                send(0, MotionEvent.ACTION_DOWN, 540f)
+                send(1, MotionEvent.ACTION_MOVE, x)
+                send(2, if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, x)
+            }
+            // No Compose frame between the three gestures. A media controller
+            // changed the masked target while the stream was still buffering.
+            drag(0, -42)
+            position = 65_000L
+            drag(4, 42)
+            drag(8, -42, cancel = true)
+            assertEquals(listOf(43_600L, 81_000L), targets)
         }
     }
 
