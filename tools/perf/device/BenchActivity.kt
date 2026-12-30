@@ -42,12 +42,22 @@ object BenchProbe {
         fun elapsed() = SystemClock.elapsedRealtime() - start
         val events = JSONArray()
         val frames = JSONArray()
+        val stages = JSONArray()
+        val dragHz = JSONArray()
         var missing = 0
         val handler = Window.OnFrameMetricsAvailableListener { _, metrics, lost ->
             missing += lost
             val total = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
             val deadline = if (Build.VERSION.SDK_INT >= 31) metrics.getMetric(FrameMetrics.DEADLINE) else -1L
-            if (total > 0L) frames.put(JSONArray().put(elapsed()).put(total).put(deadline))
+            if (total > 0L) {
+                frames.put(JSONArray().put(elapsed()).put(total).put(deadline))
+                // Parallel array preserves the original three-column frame schema.
+                stages.put(JSONArray()
+                    .put(metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION))
+                    .put(metrics.getMetric(FrameMetrics.DRAW_DURATION))
+                    .put(metrics.getMetric(FrameMetrics.SYNC_DURATION))
+                    .put(if (Build.VERSION.SDK_INT >= 31) metrics.getMetric(FrameMetrics.GPU_DURATION) else -1L))
+            }
         }
         window.addOnFrameMetricsAvailableListener(handler, background)
         fun record(kind: String, expected: Long? = null) {
@@ -71,6 +81,7 @@ object BenchProbe {
             if (!view.hasWindowFocus()) return
             // Fixed distance across screen sizes, alternate to stay away
             // from the end of the clip even on tablets.
+            dragHz.put(view.display?.refreshRate?.toDouble() ?: 0.0)
             val delta = view.resources.displayMetrics.density * (if (index % 2 == 0) -42f else 42f)
             val down = SystemClock.uptimeMillis()
             var base: Long? = null
@@ -113,11 +124,12 @@ object BenchProbe {
             counters?.ensureUpdated()
             val result = JSONObject().put("events", events).put("refreshHz", view.display?.refreshRate?.toDouble())
                 .put("rendered", counters?.renderedOutputBufferCount).put("dropped", counters?.droppedBufferCount)
+                .put("dragHz", dragHz)
                 .put("api", Build.VERSION.SDK_INT).put("package", context.packageName)
             background.post {
                 val output = File(activity.filesDir, "frames.json")
                 val temp = File(activity.filesDir, "frames.tmp")
-                temp.writeText(result.put("frames", frames).put("missing", missing).toString())
+                temp.writeText(result.put("frames", frames).put("frameStages", stages).put("missing", missing).toString())
                 temp.renameTo(output)
                 worker.quitSafely()
             }

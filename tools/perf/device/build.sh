@@ -3,14 +3,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 root=$PWD
+case "${LMH_COMPARE:-r5-r6}" in
+    r5-r6) out="$root/.cache/r6"; baseline=ceae000; candidate=5cc492a ;;
+    r6-followup) out="$root/.cache/r6b"; baseline=5cc492a; candidate=f97be9c ;;
+    *) echo 'Unknown LMH_COMPARE' >&2; exit 2 ;;
+esac
 variant=${1:-}
 case "$variant" in
-    before) rev=ceae000 ;;
-    after) rev=${2:-HEAD} ;;
+    before) rev=$baseline ;;
+    after) rev=${2:-$candidate} ;;
     *) echo 'usage: bash tools/perf/device/build.sh before|after [revision]' >&2; exit 2 ;;
 esac
-mkdir -p "$root/.cache/r6"
-dest=$(mktemp -d "$root/.cache/r6/device-$variant.XXXXXXXX")
+mkdir -p "$out"
+dest=$(mktemp -d "$out/device-$variant.XXXXXXXX")
 echo "Building $variant from $(git rev-parse "$rev") in $dest"
 git archive "$rev" android docs/sbom | tar -x -C "$dest"
 cd "$dest/android"
@@ -38,4 +43,4 @@ if [[ -x "$root/android/build/verify/run-media-checks.sh" || -f "$root/android/b
 else
     bash gradlew assembleDebug
 fi
-cp app/build/outputs/apk/debug/app-debug.apk "$root/.cache/r6/$variant.apk"
+cp app/build/outputs/apk/debug/app-debug.apk "$out/$variant.apk"

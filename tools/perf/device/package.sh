@@ -2,14 +2,19 @@
 # Package only named files. Never include device traces, serials or debug keys.
 set -euo pipefail
 cd "$(dirname "$0")"
-out="$PWD/../../../.cache/r6"
+export LMH_COMPARE=${LMH_COMPARE:-r5-r6}
+case "$LMH_COMPARE" in
+    r5-r6) out="$PWD/../../../.cache/r6" ;;
+    r6-followup) out="$PWD/../../../.cache/r6b" ;;
+    *) echo 'Unknown LMH_COMPARE' >&2; exit 2 ;;
+esac
 kit="$out/device-kit"
 mkdir -p "$kit"
 cp "$out"/{before,after}.apk run.sh README.md "$kit/"
 sed 's/\r*$/\r/' run.cmd > "$kit/run.cmd"
 export CGO_ENABLED=0
 build() {
-    GOOS=$1 GOARCH=$2 go build -trimpath -ldflags="-s -w" -o "$kit/$3" .
+    GOOS=$1 GOARCH=$2 go build -trimpath -ldflags="-s -w -X main.comparisonID=$LMH_COMPARE" -o "$kit/$3" .
 }
 build windows amd64 device-test.exe
 build linux amd64 device-test-linux
@@ -21,12 +26,15 @@ ffmpeg -nostdin -loglevel error -y -f lavfi -i 'testsrc2=duration=84:size=960x54
     -bufsize 3200k -movflags +faststart -an movie.mp4
 python3 - <<'PY'
 import hashlib
+import os
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 files = ['README.md', 'run.cmd', 'run.sh', 'device-test.exe', 'device-test-linux',
          'device-test-macos', 'device-test-macos-arm64', 'movie.mp4', 'before.apk', 'after.apk']
 # Refuse stale probes and production APKs, even if an APK was renamed.
-for variant, version in (('before', '1.6.3'), ('after', '1.6.4')):
+followup = os.environ["LMH_COMPARE"] == "r6-followup"
+versions = ("1.6.4", "1.6.5") if followup else ("1.6.3", "1.6.4")
+for variant, version in zip(("before", "after"), versions):
     with ZipFile(variant + '.apk') as apk:
         app = 'com.juziss.localmediahub.measure.' + variant
         manifest = apk.read('AndroidManifest.xml')
@@ -34,8 +42,12 @@ for variant, version in (('before', '1.6.3'), ('after', '1.6.4')):
             if not any(marker.encode(codec) in manifest for codec in ('utf-8', 'utf-16-le')):
                 raise SystemExit('Wrong APK for ' + variant + ', expected ' + marker)
         markers = {b'seek-applied', b'drag-up'}
-        if variant == 'after':
+        if followup:
+            markers.update({b'frameStages', b'dragHz'})
+        if version != '1.6.3':
             markers.add(b'SeekRangeDataSource;')
+        if version == '1.6.5':
+            markers.add(b'PlaybackSources;')
         for item in apk.namelist():
             if item.endswith('.dex'):
                 data = apk.read(item)
@@ -44,11 +56,15 @@ for variant, version in (('before', '1.6.3'), ('after', '1.6.4')):
             raise SystemExit('Stale ' + variant + ' APK, missing ' + str(markers))
 def checksum(name):
     return hashlib.sha256(Path(name).read_bytes()).hexdigest() + '  ' + name + '\n'
+readme = Path("README.md")
+readme.write_text("**本包版本**  before " + versions[0] + " → after " + versions[1] +
+                  "\n\n" + readme.read_text(encoding="utf-8"), encoding="utf-8")
 Path('SHA256SUMS').write_text(''.join(map(checksum, files)))
-name = '../LocalMediaHub-Android-R5-R6.zip'
+folder = 'LocalMediaHub-Android-' + ('1.6.4-1.6.5' if followup else 'R5-R6')
+name = '../' + folder + '.zip'
 with ZipFile(name, 'w', ZIP_DEFLATED, compresslevel=2) as z:
     for item in files + ['SHA256SUMS']:
-        z.write(item, 'LocalMediaHub-Android-R5-R6/' + item)
+        z.write(item, folder + '/' + item)
 with ZipFile(name) as z:
     assert z.testzip() is None
 print(checksum(name))

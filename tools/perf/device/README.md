@@ -1,6 +1,6 @@
-# Android 第五轮与第六轮同机对比
+# Android 同机对比
 
-整包包含第五轮 1.6.3（before）、第六轮 1.6.4（after）两个独立调试 APK，84 秒无声合成视频及电脑端程序。仅供本地测试，请勿对外分发。无需编译、配置媒体库或另装 FFmpeg。
+每个压缩包包含两个独立调试 APK、84 秒无声合成视频及电脑端程序。第五轮与第六轮包比较 1.6.3 → 1.6.4。后续复测包比较 1.6.4 → 1.6.5。before 为旧版，after 为新版。仅供本地测试，请勿对外分发。无需编译、配置媒体库或另装 FFmpeg。
 
 ## 一键运行
 
@@ -23,7 +23,13 @@
 - 每轮在首次 prepare 前计时。first 为第 6 秒前的首次渲染回调。第 6 秒跳至 48 秒，initial seek READY 取到第 18 秒前目标附近（±100 ms）的首次就绪事件。
 - 第 18 秒起每隔 900 ms 在播放器窗口交替左右拖动 42 dp，历时约 480 ms，第 29 秒导出。UI 统计 [18, 27) 秒窗口的 FrameMetrics.TOTAL_DURATION，Android 12 起优先用每帧 DEADLINE，缺失时按刷新周期估算。Missing 是统计回调丢失，视频解码器 Dropped、Rendered 单独报告。
 - 优先读配对结果。相同编号、同一探针格式的两版都需要有效起播、单跳和交互帧、10 次准确定位、末次恢复播放或持续播放、无播放器错误和有效尖峰窗口数据。按指标再选双方都有观测值的组。每版各自取最近秩 P50、P95，小样本 P95 通常就是最大值。关注失败、缺失及配对数量，调试包结果只宜同机对照。
-- ADB 反向转发提供同一 H.264 MP4（960×540、30 fps）。响应前延迟 180 ms，每条连接约 500000 B/s。电脑从首个请求起第 11 到 13 秒中断传输，新请求返回 503。两版均采用与正式直连路径一致的 Last-Modified 和 Range 语义，旧工具使用 no-store。请在新工具中重测两版。电脑和手机时间不能直接相减。实验不切换真实 Wi-Fi。
+- ADB 反向转发提供同一 H.264 MP4（960×540、30 fps）。响应前延迟 180 ms，每条连接约 500000 B/s。电脑从首个请求起第 11 到 13 秒中断传输，新请求返回 503。两版均采用与正式直连路径一致的 Last-Modified 和 Range 语义，旧工具使用 no-store。请在同一个工具包中重测两版。电脑和手机时间不能直接相减。实验不切换真实 Wi-Fi。
+
+## 复测时还要关注的指标
+
+- 逐次恢复统计每次定位提交到下一次松手之间的播放事件，末次截止到测试结束。命中目标不保证播放已经恢复。对比缓冲窗口 [300, 450) ms 与手势窗口，前者以进入 BUFFERING 为起点，可能包含已经恢复后的帧。
+- 新探针将各次按下时的刷新率快照记入 DragHz，RefreshHz 为末尾快照。建议在相同的电源、温度、屏幕刷新率模式下对照，保留原始 JSON，勿将一次快照当作全程的实际频率。
+- FrameStages 按 Frames 相同顺序记录布局测量、绘制、同步和 GPU 四个分项的纳秒耗时。负值表示不可用。不要将四项相加当作总耗时。UI 窗口帧与解码器渲染的视频帧分开统计。
 
 ## 隔离和故障排查
 
@@ -33,10 +39,13 @@
 
 ## 从仓库重建
 
-需要项目的 Android、Rust 和 NDK 构建环境，另需 Bash、Go 1.22+、Python 3 和带 libx264 的 FFmpeg。脚本从 Git 归档取出隔离工程，基线固定 ceae000，仅对临时工程插入采样代码。产物为 `.cache/r6/LocalMediaHub-Android-R5-R6.zip`。
+需要项目的 Android、Rust 和 NDK 构建环境，另需 Bash、Go 1.22+、Python 3 和带 libx264 的 FFmpeg。脚本从 Git 归档取出隔离工程，仅对临时工程插入采样代码。以下命令产生 `.cache/r6b/LocalMediaHub-Android-1.6.4-1.6.5.zip`。两版播放器分别取自 5cc492a 和 f97be9c，需要本地保留这两个提交。
 
 ```sh
+export LMH_COMPARE=r6-followup
 bash tools/perf/device/build.sh before
-bash tools/perf/device/build.sh after HEAD
+bash tools/perf/device/build.sh after
 bash tools/perf/device/package.sh
 ```
+
+将首行改为 `export LMH_COMPARE=r5-r6` 可用同一新版探针复建 1.6.3 与 1.6.4 的对照包，版本分别固定在 ceae000 与 5cc492a。产物在 `.cache/r6/LocalMediaHub-Android-R5-R6.zip`。
