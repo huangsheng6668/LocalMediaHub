@@ -83,6 +83,9 @@ export const elements = {
 
     // Custom controls
     videoControlsOverlay: document.getElementById('video-controls-overlay'),
+    videoSeekPreview: document.getElementById('video-seek-preview'),
+    btnVideoBack: document.getElementById('btn-video-back'),
+    btnVideoForward: document.getElementById('btn-video-forward'),
     videoProgress: document.getElementById('video-progress'),
     btnVideoPlayPause: document.getElementById('btn-video-play-pause'),
     videoTimeDisplay: document.getElementById('video-time-display'),

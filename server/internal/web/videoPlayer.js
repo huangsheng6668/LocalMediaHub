@@ -322,6 +322,12 @@ async function reanchorHls(file, targetTime) {
 }
 
 // 更新倍速菜单高亮项（按当前 playbackRate）
+function setSpeedMenu(open) {
+    elements.videoSpeedMenu.hidden = !open;
+    elements.btnVideoSpeed.setAttribute('aria-expanded', String(open));
+    resetControlsTimer();
+}
+
 function updateSpeedMenuActive(rate) {
     elements.videoSpeedMenu.querySelectorAll('.video-speed-item').forEach(item => {
         item.classList.toggle('video-speed-item--active', parseFloat(item.dataset.speed) === rate);
@@ -350,12 +356,29 @@ function togglePlayPause() {
 
 // Helper for seeking via keyboard hotkeys: updates UI instantly and debounces
 // commits so rapid keypresses do not flood restarts or stall playback.
+function updateTime(position) {
+    const label = formatTime(position);
+    const duration = state.videoDuration;
+    const progress = elements.videoProgress;
+    progress.value = position;
+    progress.setAttribute('aria-valuetext', label);
+    progress.style.setProperty('--played', (duration > 0 ? Math.min(100, position * 100 / duration) : 0) + '%');
+    elements.videoTimeDisplay.textContent = label + ' / ' + (duration > 0 ? formatTime(duration) : '加载中…');
+}
+
+function stepBy(delta) {
+    if (!state.playingFile || state.videoDuration <= 0) return;
+    const base = keyboardSeekTarget ?? (state.transcodeStartOffset + elements.videoPlayer.currentTime);
+    seekTo(Math.max(0, Math.min(state.videoDuration, base + delta)));
+}
+
 function seekTo(targetTime) {
     keyboardSeekTarget = targetTime;
     elements.videoProgress.value = targetTime;
     elements.videoProgress.dispatchEvent(new Event('input'));
     clearTimeout(keyboardSeekTimer);
     keyboardSeekTimer = setTimeout(() => {
+        keyboardSeekTimer = null;
         elements.videoProgress.dispatchEvent(new Event('change'));
         keyboardSeekTarget = null;
     }, 250);
@@ -366,7 +389,7 @@ function resetControlsTimer() {
     elements.videoControlsOverlay.classList.add('active');
     clearTimeout(controlsTimeout);
     controlsTimeout = setTimeout(() => {
-        if (!elements.videoPlayer.paused) {
+        if (!elements.videoPlayer.paused && elements.videoSpeedMenu.hidden && !state.isDraggingProgress) {
             elements.videoControlsOverlay.classList.remove('active');
         }
     }, 2000);
@@ -403,7 +426,9 @@ export async function openVideoPlayer(file) {
     elements.videoVolume.value = elements.videoPlayer.volume;
     elements.videoProgress.value = 0;
     elements.videoProgress.max = 100;
-    elements.videoTimeDisplay.textContent = '00:00 / 加载中...';
+    updateTime(0);
+    elements.videoSeekPreview.hidden = true;
+    resetControlsTimer();
 
     elements.videoModalTitle.textContent = file.name;
     elements.btnVideoDelete.style.display = state.enableDelete ? 'block' : 'none';
@@ -429,12 +454,13 @@ export async function openVideoPlayer(file) {
     // 重置倍速到 1x + 关闭菜单 + 高亮 1x（每次打开新视频）
     elements.videoPlayer.playbackRate = 1;
     elements.btnVideoSpeed.textContent = '1x';
-    elements.videoSpeedMenu.hidden = true;
+    setSpeedMenu(false);
     updateSpeedMenuActive(1);
 
     // 显示模态框 + 焦点移入 + 冻结背景（详见 modalFocus.js）。初始焦点给
     // 播放/暂停按钮；Space 的默认激活会被下方 document keydown 的
     // preventDefault 拦住，所以不会与全局播放/暂停快捷键重复触发。
+    updateTime(startSec);
     openModalFocus(elements.modalVideoPlayer, '#btn-video-play-pause');
 
     // 播放源选择（spec 2026-10-30）：浏览器原生容器优先原画直连（HTTP Range，
@@ -454,7 +480,7 @@ export async function openVideoPlayer(file) {
                 state.videoDuration = data.duration;
                 elements.videoProgress.max = state.videoDuration;
                 const cur = state.transcodeStartOffset + elements.videoPlayer.currentTime;
-                elements.videoTimeDisplay.textContent = `${formatTime(cur)} / ${formatTime(state.videoDuration)}`;
+                if (!state.isDraggingProgress) updateTime(cur);
             }
         })
         .catch(e => {
@@ -491,6 +517,7 @@ export function setupVideoPlayerListeners(elements) {
     elements.btnCloseVideoModal.addEventListener('click', () => {
         elements.videoPlayer.pause();
         clearTimeout(keyboardSeekTimer);
+        clearTimeout(controlsTimeout);
         keyboardSeekTimer = null;
         keyboardSeekTarget = null;
         destroyHls();
@@ -534,7 +561,13 @@ export function setupVideoPlayerListeners(elements) {
 
     // Custom controls: Play / Pause toggle
     elements.btnVideoPlayPause.addEventListener('click', togglePlayPause);
-    elements.videoPlayer.addEventListener('click', togglePlayPause);
+    elements.btnVideoBack.addEventListener('click', () => stepBy(-10));
+    elements.btnVideoForward.addEventListener('click', () => stepBy(10));
+    elements.videoPlayer.addEventListener('click', () => {
+        const hidden = !elements.videoControlsOverlay.classList.contains('active');
+        resetControlsTimer();
+        if (!hidden || elements.videoPlayer.paused) togglePlayPause();
+    });
 
     // Sync play/pause state to button icon
     elements.videoPlayer.addEventListener('play', () => {
@@ -606,15 +639,24 @@ export function setupVideoPlayerListeners(elements) {
     // Custom controls: Progress Bar Seek (Update timeline text while dragging)
     elements.videoProgress.addEventListener('input', (e) => {
         state.isDraggingProgress = true;
+        resetControlsTimer();
         const targetTime = parseFloat(e.target.value);
-        elements.videoTimeDisplay.textContent = `${formatTime(targetTime)} / ${formatTime(state.videoDuration)}`;
+        updateTime(targetTime);
+        const preview = elements.videoSeekPreview;
+        preview.textContent = formatTime(targetTime);
+        preview.style.left = 'clamp(48px, ' + (100 * targetTime / e.target.max) + '%, 100% - 48px)';
+        preview.hidden = false;
     });
 
     // Custom controls: Progress Bar Seek Release (Perform seek on release)
     elements.videoProgress.addEventListener('change', (e) => {
         const targetTime = parseFloat(e.target.value);
         state.isDraggingProgress = false;
+        elements.videoSeekPreview.hidden = true;
+        clearTimeout(keyboardSeekTimer);
+        keyboardSeekTarget = null;
         if (!state.playingFile) return;
+        resetControlsTimer();
         if (!state.useTranscode) {
             // Direct playback: the browser owns seeking over HTTP Range.
             elements.videoPlayer.currentTime = Math.max(0, targetTime);
@@ -658,12 +700,7 @@ export function setupVideoPlayerListeners(elements) {
         const currentAbsoluteTime = state.transcodeStartOffset + elements.videoPlayer.currentTime;
 
         // Update progress bar value (unless user is dragging it)
-        if (!state.isDraggingProgress) {
-            elements.videoProgress.value = currentAbsoluteTime;
-        }
-
-        // Update time display text
-        elements.videoTimeDisplay.textContent = `${formatTime(currentAbsoluteTime)} / ${formatTime(state.videoDuration)}`;
+        if (!state.isDraggingProgress) updateTime(currentAbsoluteTime);
 
         // 节流写进度：每 5s 存一次绝对位置
         const now = Date.now();
@@ -683,7 +720,7 @@ export function setupVideoPlayerListeners(elements) {
             elements.videoProgress.max = state.videoDuration;
             if (!state.isDraggingProgress) {
                 const currentAbsoluteTime = elements.videoPlayer.currentTime;
-                elements.videoTimeDisplay.textContent = `${formatTime(currentAbsoluteTime)} / ${formatTime(state.videoDuration)}`;
+                updateTime(currentAbsoluteTime);
             }
         }
     });
@@ -711,7 +748,10 @@ export function setupVideoPlayerListeners(elements) {
     // Custom controls: Fullscreen Button
     elements.btnVideoFullscreen.addEventListener('click', () => {
         const container = elements.videoPlayer.parentElement; // .video-player-wrapper
-        if (!document.fullscreenElement) {
+        if (!document.fullscreenElement && !container.requestFullscreen) {
+            if (elements.videoPlayer.webkitEnterFullscreen) elements.videoPlayer.webkitEnterFullscreen();
+            else showToast('当前浏览器不支持全屏', 'info');
+        } else if (!document.fullscreenElement) {
             container.requestFullscreen().catch(err => {
                 showToast('无法进入全屏模式', 'error');
             });
@@ -723,7 +763,7 @@ export function setupVideoPlayerListeners(elements) {
     // 倍速按钮：toggle 菜单（stopPropagation 防冒泡到 document 立即关闭）
     elements.btnVideoSpeed.addEventListener('click', (e) => {
         e.stopPropagation();
-        elements.videoSpeedMenu.hidden = !elements.videoSpeedMenu.hidden;
+        setSpeedMenu(elements.videoSpeedMenu.hidden);
     });
     // 菜单项 click 委托：设速 + 高亮 + 关闭
     elements.videoSpeedMenu.addEventListener('click', (e) => {
@@ -734,12 +774,13 @@ export function setupVideoPlayerListeners(elements) {
         elements.videoPlayer.playbackRate = rate;
         elements.btnVideoSpeed.textContent = item.textContent;
         updateSpeedMenuActive(rate);
-        elements.videoSpeedMenu.hidden = true;
+        setSpeedMenu(false);
+        elements.btnVideoSpeed.focus();
     });
     // 点菜单外部关闭
     document.addEventListener('click', (e) => {
         if (!elements.videoSpeedMenu.hidden && !e.target.closest('.video-speed-wrap')) {
-            elements.videoSpeedMenu.hidden = true;
+            setSpeedMenu(false);
         }
     });
 
@@ -747,6 +788,16 @@ export function setupVideoPlayerListeners(elements) {
     document.addEventListener('keydown', (e) => {
         if (!elements.modalVideoPlayer.classList.contains('active')) return;
 
+        if (e.key === 'Escape') {
+            if (!elements.videoSpeedMenu.hidden) {
+                setSpeedMenu(false);
+                elements.btnVideoSpeed.focus();
+            } else if (!document.fullscreenElement) elements.btnCloseVideoModal.click();
+            return;
+        }
+        if (e.altKey || e.ctrlKey || e.metaKey || e.target.matches?.('input, select, textarea')) return;
+        // Leave the native spacebar activation of focused buttons intact.
+        if (e.key === ' ' && e.target.closest?.('button')) return;
         // Spacebar: Play/Pause
         if (e.key === ' ' || e.code === 'Space') {
             e.preventDefault();
@@ -755,20 +806,12 @@ export function setupVideoPlayerListeners(elements) {
         // ArrowLeft: Quick seek backward (5 seconds)
         else if (e.key === 'ArrowLeft') {
             e.preventDefault();
-            const baseTime = keyboardSeekTarget !== null
-                ? keyboardSeekTarget
-                : (state.transcodeStartOffset + elements.videoPlayer.currentTime);
-            const targetTime = Math.max(0, baseTime - 5);
-            seekTo(targetTime);
+            stepBy(-5);
         }
         // ArrowRight: Quick seek forward (5 seconds)
         else if (e.key === 'ArrowRight') {
             e.preventDefault();
-            const baseTime = keyboardSeekTarget !== null
-                ? keyboardSeekTarget
-                : (state.transcodeStartOffset + elements.videoPlayer.currentTime);
-            const targetTime = Math.min(state.videoDuration, baseTime + 5);
-            seekTo(targetTime);
+            stepBy(5);
         }
         // ArrowUp: Volume up
         else if (e.key === 'ArrowUp') {
@@ -795,6 +838,10 @@ export function setupVideoPlayerListeners(elements) {
     // Auto-hide controls overlay on mouse inactivity
     const wrapper = elements.videoPlayer.parentElement; // .video-player-wrapper
     wrapper.addEventListener('mousemove', resetControlsTimer);
+    wrapper.addEventListener('focusin', resetControlsTimer);
+    elements.videoPlayer.addEventListener('pause', () => {
+        if (state.playingFile) resetControlsTimer();
+    });
     elements.videoPlayer.addEventListener('play', resetControlsTimer);
 
     // 鼠标滚轮调音量（仅在视频区域内；进度条上的滚轮交给浏览器默认）

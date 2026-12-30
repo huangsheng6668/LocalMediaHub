@@ -104,48 +104,53 @@
     flex-direction: column;
     gap: 8px;
     opacity: 0;
+    pointer-events: none;
     transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     z-index: 10;
 }
 
-.video-player-wrapper:hover .video-controls-overlay,
-.video-controls-overlay:focus-within,
+.video-controls-overlay:has(:focus-visible),
 .video-controls-overlay.active {
+    pointer-events: auto;
     opacity: 1;
 }
 
 .controls-progress-row {
+    position: relative;
     width: 100%;
     display: flex;
     align-items: center;
 }
-
-/* Custom Progress Bar Slider */
+#video-seek-preview {
+    position: absolute;
+    bottom: 100%;
+    padding: 6px 12px;
+    color: white;
+    background: #151617ef;
+    border-radius: 8px;
+    font-variant-numeric: tabular-nums;
+    font-size: 14px;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
 .custom-progress-bar {
     padding: 0;
-    -webkit-appearance: none;
+    border: none;
     appearance: none;
     width: 100%;
-    height: 4px;
-    background: rgba(255, 255, 255, 0.15);
-    border-radius: 2px;
-    outline: none;
+    height: 24px;
+    background: linear-gradient(to right, #96cfaa var(--played, 0%), #ffffff44 var(--played, 0%)) center / 100% 4px no-repeat;
     cursor: pointer;
-    transition: height 0.15s ease, background 0.15s ease;
+    touch-action: pan-y;
 }
-
-.custom-progress-bar:hover {
-    height: 6px;
-    background: rgba(255, 255, 255, 0.25);
-}
-
+.video-controls-overlay :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .custom-progress-bar::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background: var(--accent);
+    background: #96cfaa;
     cursor: pointer;
     box-shadow: 0 0 8px var(--accent);
     transition: transform 0.1s ease;
@@ -160,7 +165,7 @@
     height: 12px;
     border: none;
     border-radius: 50%;
-    background: var(--accent);
+    background: #96cfaa;
     cursor: pointer;
     box-shadow: 0 0 8px var(--accent);
     transition: transform 0.1s ease;
@@ -179,7 +184,7 @@
 .controls-left, .controls-right {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 8px;
 }
 
 /* Uniform circular control buttons on the dark overlay */
@@ -361,3 +366,23 @@
     cursor: pointer;
 }
 
+
+#modal-video-player .modal-wrapper { max-width: min(1120px, 155vh); }
+.video-controls-overlay { padding-block: 0 10px; gap: 2px; }
+.controls-buttons-row { flex-wrap: wrap; }
+.video-speed-menu { max-height: min(250px, 60dvh); overflow-y: auto; }
+@media (max-width: 640px) {
+    .video-controls-overlay { padding: 0 10px max(6px, env(safe-area-inset-bottom)); }
+    .controls-left, .controls-right { width: 100%; }
+    .controls-left .video-time-display { margin-left: auto; }
+    .controls-right { justify-content: space-between; }
+    .video-volume-container { margin-right: auto; }
+    .video-control-btn { min-width: 40px; height: 40px; }
+}
+@media (max-height: 420px) {
+    .controls-left, .controls-right { width: auto; }
+    .controls-right .video-volume-bar { display: none; }
+    .controls-buttons-row { column-gap: 4px; }
+    .controls-buttons-row .controls-left, .controls-buttons-row .controls-right { gap: 2px; }
+    .video-speed-menu { max-height: 42dvh; }
+}

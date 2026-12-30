@@ -386,18 +386,21 @@
             </div>
             <div class="modal-body video-container">
                 <div class="video-player-wrapper">
-                    <video id="html5-video-player" autoplay></video>
+                    <video id="html5-video-player" playsinline></video>
                     <div class="video-status-overlay" id="video-status-overlay" hidden>
-                        <span class="video-status-label" id="video-status-label">定位中…</span>
+                        <span class="video-status-label" role="status" id="video-status-label">定位中…</span>
                     </div>
                     <!-- Custom Controls Overlay -->
                     <div class="video-controls-overlay" id="video-controls-overlay">
                         <div class="controls-progress-row">
+                            <output id="video-seek-preview" for="video-progress" hidden></output>
                             <input type="range" class="custom-progress-bar" id="video-progress" aria-label="视频进度" min="0" max="100" value="0" step="0.01">
                         </div>
                         <div class="controls-buttons-row">
                             <div class="controls-left">
+                                <button class="video-control-btn seek-step" id="btn-video-back" aria-label="后退 10 秒" title="后退 10 秒"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><path d="M8 7a10 10 0 1 1-4 8M8 2v6h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><text x="14" y="19" text-anchor="middle" font-size="10" fill="currentColor">10</text></svg></button>
                                 <button class="video-control-btn" id="btn-video-play-pause" aria-label="播放/暂停"><span data-icon="play"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="none" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span><span data-icon="pause" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" stroke="none" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></span></button>
+                                <button class="video-control-btn seek-step" id="btn-video-forward" aria-label="快进 10 秒" title="快进 10 秒"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><path d="M20 7a10 10 0 1 0 4 8M20 2v6h-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><text x="14" y="19" text-anchor="middle" font-size="10" fill="currentColor">10</text></svg></button>
                                 <span class="video-time-display" id="video-time-display">00:00 / 00:00</span>
                             </div>
                             <div class="controls-right">
@@ -407,7 +410,7 @@
                                 </div>
                                 <button class="video-control-btn video-control-btn--text" id="btn-video-source" title="当前播放源">原画</button>
                                 <div class="video-speed-wrap">
-                                    <button class="video-control-btn" id="btn-video-speed" title="倍速">1x</button>
+                                    <button class="video-control-btn" id="btn-video-speed" title="倍速" aria-expanded="false" aria-controls="video-speed-menu">1x</button>
                                     <div class="video-speed-menu" id="video-speed-menu" hidden>
                                         <button class="video-speed-item" data-speed="3">3x</button>
                                         <button class="video-speed-item" data-speed="2">2x</button>
