@@ -130,6 +130,7 @@ test('initScrollMemory captures anchor on container scroll event', async () => {
     try {
         clearScrollMemory();
         state.currentPath = '/scroll/test';
+        document.body.dataset.activeTab = 'browser';
 
         const container = document.createElement('div');
         container.getBoundingClientRect = () => ({ top: 100, bottom: 600 });
@@ -167,6 +168,7 @@ test('initScrollMemory throttles scroll events within 200ms', () => {
     try {
         clearScrollMemory();
         state.currentPath = '/scroll/throttle';
+        document.body.dataset.activeTab = 'browser';
 
         const container = document.createElement('div');
         container.getBoundingClientRect = () => ({ top: 100, bottom: 600 });
@@ -192,6 +194,77 @@ test('initScrollMemory throttles scroll events within 200ms', () => {
         // Second scroll within 200ms: throttled/ignored
         container.dispatchEvent(new window.Event('scroll'));
         assert.equal(recallScroll('/scroll/throttle-2'), null);
+    } finally {
+        teardownJsdom();
+    }
+});
+
+test('scroll capture finds the first card in a repeated row with logarithmic layout reads', () => {
+    setupJsdom();
+    try {
+        clearScrollMemory();
+        state.currentPath = '/scroll/grid';
+        document.body.dataset.activeTab = 'browser';
+        const container = document.createElement('div');
+        const grid = document.createElement('div');
+        grid.id = 'browser-list';
+        container.append(grid);
+        document.body.append(container);
+        container.getBoundingClientRect = () => ({ top: 100 });
+        initScrollMemory(container);
+
+        // The grid fills in after listener registration, including a partial final row.
+        const count = 1003;
+        const columns = 6;
+        const firstRow = 128;
+        let reads = 0;
+        for (let i = 0; i < count; i++) {
+            const card = document.createElement('div');
+            card.className = 'media-card';
+            card.dataset.path = String(i);
+            card.getBoundingClientRect = () => {
+                reads++;
+                const top = 120 + (Math.floor(i / columns) - firstRow) * 200;
+                return { top, bottom: top + 180 }; // Previous row ends exactly at 100.
+            };
+            grid.append(card);
+        }
+        container.dispatchEvent(new window.Event('scroll'));
+        assert.deepEqual(recallScroll(state.currentPath), { anchorPath: String(firstRow * columns), offset: 20 });
+        assert.ok(reads <= Math.ceil(Math.log2(count + 1)), `measured ${reads} of ${count} cards`);
+    } finally {
+        teardownJsdom();
+    }
+});
+
+test('other tabs and loading placeholders do not measure layout or consume the scroll throttle', () => {
+    setupJsdom();
+    try {
+        clearScrollMemory();
+        state.currentPath = '/scroll/shared';
+        const container = document.createElement('div');
+        document.body.append(container);
+        let reads = 0;
+        container.getBoundingClientRect = () => { reads++; return { top: 50 }; };
+        const card = document.createElement('div');
+        card.className = 'media-card';
+        card.dataset.path = '/first';
+        card.getBoundingClientRect = () => { reads++; return { top: 17, bottom: 140 }; };
+        container.append(card);
+        initScrollMemory(container);
+
+        const scroll = () => container.dispatchEvent(new window.Event('scroll'));
+        document.body.dataset.activeTab = 'read';
+        scroll();
+        document.body.dataset.activeTab = 'browser';
+        container.replaceChildren(document.createElement('div'));
+        scroll();
+        assert.equal(reads, 0);
+        assert.equal(recallScroll(state.currentPath), null);
+
+        container.replaceChildren(card);
+        scroll();
+        assert.deepEqual(recallScroll(state.currentPath), { anchorPath: '/first', offset: -33 });
     } finally {
         teardownJsdom();
     }

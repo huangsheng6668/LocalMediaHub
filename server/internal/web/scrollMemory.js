@@ -3,14 +3,24 @@ import { state } from './state.js';
 
 const memory = new Map(); // dirPath -> { anchorPath, offset }
 
-export function captureScrollAnchor(cards, containerTop = 0) {
-    if (!Array.isArray(cards)) return null;
-    for (const c of cards) {
-        if (c && c.bottom > containerTop) {
-            return { anchorPath: c.path, offset: Math.round(c.top - containerTop) };
+// The browser grid fills rows in DOM order. All cards in a row share a
+// bottom edge, so find the first bottom strictly below the viewport top.
+// Read geometry lazily to avoid measuring the entire directory on scroll.
+export function captureScrollAnchor(cards, containerTop = 0, measure = card => card) {
+    let low = 0;
+    let high = cards?.length || 0;
+    let first = null;
+    while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        const card = measure(cards[mid]);
+        if (card && card.bottom > containerTop) {
+            first = card;
+            high = mid;
+        } else {
+            low = mid + 1;
         }
     }
-    return null;
+    return first && { anchorPath: first.path, offset: Math.round(first.top - containerTop) };
 }
 
 // 目标 scrollTop = 当前滚动 + 锚点当前视口内偏移 - 捕获 offset。
@@ -34,20 +44,23 @@ export function clearScrollMemory(dirPath) {
     else memory.clear();
 }
 
-let lastCapture = 0;
+function measureCard(el) {
+    const { top, bottom } = el.getBoundingClientRect();
+    return { path: el.dataset.path, top, bottom };
+}
+
 export function initScrollMemory(container) {
     if (!container) return;
-    lastCapture = 0;
+    // A live collection follows chunk appends and whole-list replacements.
+    const cards = (container.querySelector('#browser-list') || container).children;
+    let lastCapture = -Infinity;
     container.addEventListener('scroll', () => {
+        if (document.body.dataset.activeTab !== 'browser') return;
         const now = Date.now();
         if (now - lastCapture < 200) return;
+        if (!cards[0]?.matches('.media-card[data-path]')) return;
         lastCapture = now;
-        const cards = [...container.querySelectorAll('.media-card[data-path]')].map(el => {
-            const r = el.getBoundingClientRect();
-            return { path: el.dataset.path, top: r.top, bottom: r.bottom };
-        });
-        const containerTop = container.getBoundingClientRect ? container.getBoundingClientRect().top : 0;
-        const anchor = captureScrollAnchor(cards, containerTop);
+        const anchor = captureScrollAnchor(cards, container.getBoundingClientRect().top, measureCard);
         rememberScroll(state.currentPath, anchor);
     }, { passive: true });
 }
