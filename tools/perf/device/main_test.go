@@ -36,6 +36,9 @@ func TestFixtureRanges(t *testing.T) {
 		req.Header.Set("Range", tc.header)
 		w := httptest.NewRecorder()
 		l.ServeHTTP(w, req)
+		if tc.status == 206 && (w.Header().Get("Last-Modified") != "Tue, 14 Nov 2023 22:13:20 GMT" || w.Header().Get("Cache-Control") != "") {
+			t.Fatalf("unexpected metadata for Range request: %v", w.Header())
+		}
 		if w.Code != tc.status || w.Header().Get("Content-Range") != tc.contentRange || tc.status == 206 && w.Body.String() != tc.body {
 			t.Fatalf("%s got %d, %s, %q", tc.header, w.Code, w.Header(), w.Body.String())
 		}
@@ -222,5 +225,129 @@ esac
 	b, err := os.ReadFile(log)
 	if err != nil || string(b) != "start\nforce-stop\n" {
 		t.Fatalf("lifecycle: %q %v", b, err)
+	}
+}
+
+// Both callbacks and frame timestamps are relative to preparation on the
+// device. The independent request trace deliberately has different timings.
+func gestureFixture(version string) sample {
+	s := fixture(version)
+	s.Requests = []request{
+		{TimeMS: 0, Interrupted: true}, {TimeMS: 12000, Offline: true},
+		{TimeMS: 13000, Range: "bytes=100-"},
+		{TimeMS: 13900, Range: "bytes=300-", ClientClosed: true},
+		{TimeMS: 14600, Range: "bytes=200-"}, {TimeMS: 14800, Range: "bytes=300-"},
+	}
+	s.Trace.Frames = nil
+	s.Trace.Events = s.Trace.Events[:5]
+	from, to := 56000.0, 40000.0
+	for i := int64(0); i < 10; i++ {
+		start := 18000 + i*900
+		at := float64(start)
+		s.Trace.Events = append(s.Trace.Events, []any{at, "drag", from},
+			[]any{at + 480, "drag-up", from, to}, []any{at + 495, "seek-applied", to + 30})
+		s.Trace.Frames = append(s.Trace.Frames,
+			[]int64{start + 239, 50000000, 30000000},
+			[]int64{start + 240, 12000000, 12000000},
+			[]int64{start + 399, 24000000, 18000000},
+			[]int64{start + 400, 64000000, 30000000})
+		from, to = to, from
+	}
+	return s
+}
+
+func TestLastGestureAndSpike(t *testing.T) {
+	s := gestureFixture("after")
+	s.Trace.Events = append(s.Trace.Events, []any{26599.0, "state-2", 56030.0}, []any{26600.0, "stopped", 56030.0},
+		[]any{26610.0, "frame", 40030.0}, // stale position
+		[]any{27000.0, "frame", 56030.0}, []any{27100.0, "state-3", 56031.0},
+		[]any{27125.0, "playing", 56056.0}, []any{29000.0, "end", 57931.0})
+	if _, err := s.recalculate(); err != nil {
+		t.Fatal(err)
+	}
+	m := s.Summary
+	if !m.complete() || !m.recovered() || m.ContinuousPlaying || m.TargetHits != 10 || len(m.CommitMS) != 10 ||
+		*m.LastCommitMS != 15 || *m.FromRelease.FrameMS != 420 || *m.FromRelease.ReadyMS != 520 ||
+		*m.FromRelease.PlayingMS != 545 || *m.FromApplied.FrameMS != 405 || *m.FromApplied.ReadyMS != 505 || *m.FromApplied.PlayingMS != 530 {
+		t.Fatalf("unexpected playback summary %+v", m)
+	}
+	if m.Frames != 40 || m.MaxMS != 64 || m.Spike.Frames != 20 || m.Spike.OverBudget != 10 || m.Spike.P95MS != 24 || m.Spike.P99MS != 24 || m.Spike.MaxMS != 24 {
+		t.Fatalf("unexpected frame window %+v", m.Spike)
+	}
+	if m.ClientClosed != 1 || *m.LaterRanges != 3 || *m.RepeatedRanges != 1 {
+		t.Fatal("wrong host request accounting")
+	}
+}
+
+func TestNoSyntheticRecoveryTimes(t *testing.T) {
+	for _, tc := range []struct {
+		kind       string
+		event      []any
+		end        float64
+		continuous bool
+	}{
+		{"playing without interruption", []any{26700.0, "frame", 56135.0}, 58435, true},
+		{"position did not advance", []any{26700.0, "frame", 56030.0}, 56030, false},
+		{"still buffering", []any{26700.0, "state-2", 56030.0}, 56030, false},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			s := gestureFixture("before")
+			s.Trace.Events = append(s.Trace.Events, tc.event, []any{29000.0, "end", tc.end})
+			if _, err := s.recalculate(); err != nil {
+				t.Fatal(err)
+			}
+			m := s.Summary
+			if m.ContinuousPlaying != tc.continuous || m.recovered() != tc.continuous || m.FromRelease.ReadyMS != nil || m.FromApplied.PlayingMS != nil {
+				t.Fatal("state inferred as event")
+			}
+		})
+	}
+}
+
+func TestRejectMismatchedAndIncompleteFinalGesture(t *testing.T) {
+	for _, invalid := range []string{"wrong target", "no submit", "no release", "extra seek", "bad tuple"} {
+		t.Run(invalid, func(t *testing.T) {
+			s := gestureFixture("after")
+			e := s.Trace.Events
+			switch invalid {
+			case "wrong target":
+				e[len(e)-1][2] = 56101.0
+			case "no submit":
+				e = e[:len(e)-1]
+			case "no release":
+				e = append(e[:len(e)-2], e[len(e)-1])
+			case "extra seek":
+				e = append(e, e[len(e)-1])
+			case "bad tuple":
+				e[len(e)-2][3] = nil
+			}
+			s.Trace.Events = append(e, []any{27000.0, "playing", 56030.0}, []any{29000.0, "end", 58030.0})
+			_, err := s.recalculate()
+			if (err != nil) != (invalid == "bad tuple") || s.Summary.complete() || s.Summary.FromApplied.PlayingMS != nil || s.Summary.LastCommitMS != nil {
+				t.Fatalf("invalid gesture accepted: %v", err)
+			}
+		})
+	}
+}
+
+func TestMatchedRoundsAndLegacyEvents(t *testing.T) {
+	a, b := gestureFixture("before"), gestureFixture("after")
+	a.Trace.Events = append(a.Trace.Events, []any{27100.0, "playing", 56030.0}, []any{29000.0, "end", 57930.0})
+	b.Trace.Events = append(b.Trace.Events, []any{29000.0, "end", 58435.0})
+	failed := sample{Version: "after", Round: 2, Error: "disconnected", Requests: a.Requests}
+	var out bytes.Buffer
+	if err := report(&out, []sample{a, b, failed}); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(strings.Fields(out.String()), " ")
+	for _, want := range []string{"ten gestures: 1", "last release->commit 15/15 (1) 15/15 (1) 15/15 (1)", "commit->playing 505/505 (1) n/a (0) n/a (0)", "host later Ranges 3/3 (1) 3/3 (1) 3/3 (1)"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %s in %s", want, got)
+		}
+	}
+	old := fixture("before")
+	old.Trace.Events = append(old.Trace.Events[:7], []any{19490.0, "playing", 40000.0}, []any{29000.0, "end", 49000.0})
+	if _, err := old.recalculate(); err != nil || old.Summary.LastCommitMS != nil || old.Summary.FromRelease.PlayingMS != nil || *old.Summary.FromApplied.PlayingMS != 1000 {
+		t.Fatal("legacy data lost or synthesized")
 	}
 }

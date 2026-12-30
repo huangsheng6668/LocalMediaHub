@@ -16,7 +16,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -149,7 +149,6 @@ func (l *link) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 	w.Header().Set("Content-Type", "video/mp4")
-	w.Header().Set("Cache-Control", "no-store")
 	// ServeContent retains normal 206, seek and 416 behavior. Hide ReaderFrom
 	// so zero-copy sends cannot bypass pacing or the connection interruption.
 	out := &paced{ResponseWriter: w, started: time.Now(), alive: func() bool {
@@ -159,7 +158,8 @@ func (l *link) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return l.current == gen && !entry.Interrupted && r.Context().Err() == nil
 	}}
 	defer func() { entry.Bytes = int64(out.sent) }()
-	http.ServeContent(out, r, "movie.mp4", time.Time{}, f)
+	// Mirror production ServeContent metadata with a stable fixture timestamp.
+	http.ServeContent(out, r, "movie.mp4", time.Unix(1700000000, 0), f)
 }
 
 type paced struct {
@@ -205,14 +205,70 @@ type trace struct {
 	Rendered, Dropped *int
 	Events            [][]any
 }
-type summary struct {
-	FirstFrameMS, SeekReadyMS              *int64
-	Frames, WithBudget, OverBudget         int
-	P50MS, P95MS, P99MS                    float64
-	Rendered, Dropped                      *int
-	Errors, Interruptions, OutageResponses int
-	Drags, DragSeeks                       int
+type frameSummary struct {
+	Frames, WithBudget, OverBudget int
+	P50MS, P95MS, P99MS, MaxMS     float64 `json:",omitempty"`
+	times                          []int64
 }
+
+func (f *frameSummary) add(ns, budget int64) {
+	f.times = append(f.times, ns)
+	if budget > 0 {
+		f.WithBudget++
+		if ns > budget {
+			f.OverBudget++
+		}
+	}
+}
+
+func (f *frameSummary) merge(other frameSummary) {
+	f.times = append(f.times, other.times...)
+	f.WithBudget += other.WithBudget
+	f.OverBudget += other.OverBudget
+}
+
+func (f *frameSummary) finish() {
+	f.Frames = len(f.times)
+	slices.Sort(f.times)
+	f.P50MS = millis(percentile(f.times, .5))
+	f.P95MS = millis(percentile(f.times, .95))
+	f.P99MS = millis(percentile(f.times, .99))
+	f.MaxMS = millis(percentile(f.times, 1))
+}
+
+type recovery struct{ FrameMS, ReadyMS, PlayingMS *int64 }
+
+func (r *recovery) observe(kind string, elapsed int64) {
+	switch kind {
+	case "frame":
+		if r.FrameMS == nil {
+			r.FrameMS = &elapsed
+		}
+	case "state-3":
+		if r.ReadyMS == nil {
+			r.ReadyMS = &elapsed
+		}
+	case "playing":
+		if r.PlayingMS == nil {
+			r.PlayingMS = &elapsed
+		}
+	}
+}
+
+type summary struct {
+	frameSummary
+	Spike                                                frameSummary
+	FirstFrameMS, SeekReadyMS                            *int64
+	Rendered, Dropped                                    *int
+	Errors, Interruptions, OutageResponses, ClientClosed int
+	LaterRanges, RepeatedRanges                          *int64
+	Drags, Releases, DragSeeks, ExtraSeeks, TargetHits   int
+	CommitMS, TargetErrorMS                              []int64
+	LastCommitMS                                         *int64
+	FromRelease, FromApplied                             recovery
+	ContinuousPlaying                                    bool
+}
+
 type sample struct {
 	Version  string
 	Round    int
@@ -233,50 +289,30 @@ func percentile(sorted []int64, q float64) int64 {
 
 func millis(ns int64) float64 { return math.Round(float64(ns)/1000) / 1000 }
 
-// The handset's elapsed clock starts before the first HTTP request. A
-// "playing" event at 13 seconds cannot prove recovery from the server's
-// interruption. Retain the raw events and count actual interruptions instead.
-func summarize(t trace) (summary, []int64, error) {
+// Gesture and player callbacks use the same elapsedRealtime clock. R5
+// recorded the seek but had no ACTION_UP timestamp or independent target.
+func summarize(t trace) (summary, error) {
 	s := summary{Rendered: t.Rendered, Dropped: t.Dropped}
-	var times []int64
-	for _, frame := range t.Frames {
-		if len(frame) != 3 {
-			return summary{}, nil, errors.New("invalid frame tuple")
-		}
-		if frame[0] < frameStartMS || frame[0] >= frameEndMS || frame[1] <= 0 {
-			continue
-		}
-		times = append(times, frame[1])
-		budget := frame[2]
-		if budget <= 0 && t.RefreshHz >= 1 {
-			budget = int64(1e9 / t.RefreshHz)
-		}
-		if budget > 0 {
-			s.WithBudget++
-			if frame[1] > budget {
-				s.OverBudget++
-			}
+	var starts []int64
+	var last, seek, up, target, applied, landed int64
+	var ready, playing, uninterrupted, ended bool
+	modern := false
+	for _, event := range t.Events {
+		if len(event) == 4 {
+			modern = true
+			break
 		}
 	}
-	s.Frames = len(times)
-	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
-	s.P50MS = millis(percentile(times, .50))
-	s.P95MS = millis(percentile(times, .95))
-	s.P99MS = millis(percentile(times, .99))
-	var last, seek int64
-	ended := false
 	for i, event := range t.Events {
-		if len(event) != 3 {
-			return summary{}, nil, fmt.Errorf("invalid event tuple %d", i)
+		if len(event) != 3 && len(event) != 4 {
+			return summary{}, fmt.Errorf("invalid event tuple %d", i)
 		}
-		elapsed, ok := event[0].(float64)
+		at, ok := integer(event[0])
 		kind, isString := event[1].(string)
-		position, isNumber := event[2].(float64)
-		if !ok || elapsed != math.Trunc(elapsed) || elapsed < float64(last) || elapsed > math.MaxInt32 ||
-			!isString || kind == "" || !isNumber || position != math.Trunc(position) || position < 0 || ended {
-			return summary{}, nil, fmt.Errorf("invalid event %d", i)
+		pos, valid := integer(event[2])
+		if !ok || at < last || !isString || kind == "" || !valid || ended || (kind == "drag-up") != (len(event) == 4) {
+			return summary{}, fmt.Errorf("invalid event %d", i)
 		}
-		at := int64(elapsed)
 		last = at
 		switch kind {
 		case "frame":
@@ -285,79 +321,211 @@ func summarize(t trace) (summary, []int64, error) {
 			}
 		case "seek":
 			if seek != 0 || at < 6000 {
-				return summary{}, nil, fmt.Errorf("unexpected seek at %d ms", at)
+				return summary{}, fmt.Errorf("unexpected seek at %d ms", at)
 			}
 			seek = at
 		case "state-3":
-			// Media3 READY at the requested 48 s position, not a resumed
-			// playback callback or an unrelated subsequent drag.
-			if seek > 0 && at < frameStartMS && s.SeekReadyMS == nil && math.Abs(position-48000) <= 100 {
+			ready = true
+			if seek > 0 && at < frameStartMS && s.SeekReadyMS == nil && pos >= 47900 && pos <= 48100 {
 				elapsed := at - seek
 				s.SeekReadyMS = &elapsed
 			}
+		case "state-1", "state-2", "state-4":
+			ready = false
+		case "playing":
+			playing = true
+		case "stopped":
+			playing = false
 		case "drag":
-			if at >= frameStartMS && at < frameEndMS {
-				s.Drags++
+			if at < frameStartMS || at >= frameEndMS {
+				return summary{}, fmt.Errorf("drag outside UI window at %d ms", at)
 			}
+			starts = append(starts, at)
+			s.Drags++
+			up, applied = 0, 0
+			s.LastCommitMS = nil
+			s.FromApplied, s.FromRelease = recovery{}, recovery{}
+		case "drag-up":
+			target, ok = integer(event[3])
+			if !ok || target > 84000 || up != 0 || s.Drags == 0 {
+				return summary{}, fmt.Errorf("invalid release %d", i)
+			}
+			s.Releases++
+			up = at
 		case "seek-applied":
-			if at >= frameStartMS && at < frameEndMS && s.Drags > s.DragSeeks {
-				s.DragSeeks++
+			if s.Drags == 0 {
+				continue
+			}
+			if applied != 0 || (modern && up == 0) {
+				s.ExtraSeeks++
+				s.LastCommitMS = nil
+				applied = -1
+				s.FromApplied, s.FromRelease = recovery{}, recovery{}
+				continue
+			}
+			s.DragSeeks++
+			applied, landed = at, pos
+			uninterrupted = playing && ready
+			if up != 0 {
+				delta := max(pos-target, target-pos)
+				s.TargetErrorMS = append(s.TargetErrorMS, delta)
+				if delta > 100 {
+					applied = -1
+					continue
+				}
+				s.TargetHits++
+				delay := at - up
+				s.CommitMS = append(s.CommitMS, delay)
+				s.LastCommitMS = &delay
 			}
 		case "end":
 			ended = true
 		default:
 			if strings.HasPrefix(kind, "error-") {
 				s.Errors++
+				uninterrupted = false
 			}
+		}
+		if applied <= 0 {
+			continue
+		}
+		uninterrupted = uninterrupted && playing && ready
+		// Ignore callbacks at an unrelated media position. Allow for the
+		// advancement of the player clock between commit and callback.
+		if pos < landed-100 || pos > landed+(at-applied)+100 {
+			continue
+		}
+		s.FromApplied.observe(kind, at-applied)
+		if up != 0 {
+			s.FromRelease.observe(kind, at-up)
+		}
+		// A buffered seek may not produce any state transition. Require
+		// actual advancement, and never manufacture a zero-ms playing event.
+		if ended && uninterrupted && s.FromApplied.PlayingMS == nil && pos > landed {
+			s.ContinuousPlaying = true
 		}
 	}
 	if !ended || last < frameEndMS {
-		return summary{}, nil, errors.New("missing end of measurement")
+		return summary{}, errors.New("missing end of measurement")
 	}
-	return s, times, nil
+	for _, frame := range t.Frames {
+		if len(frame) != 3 {
+			return summary{}, errors.New("invalid frame tuple")
+		}
+		at, ns, budget := frame[0], frame[1], frame[2]
+		if at < frameStartMS || at >= frameEndMS || ns <= 0 {
+			continue
+		}
+		if budget <= 0 && t.RefreshHz >= 1 {
+			budget = int64(1e9 / t.RefreshHz)
+		}
+		s.add(ns, budget)
+		// Callback timestamps, not the start time of the rendering work.
+		for _, start := range starts {
+			if at >= start+240 && at < start+400 {
+				s.Spike.add(ns, budget)
+				break
+			}
+		}
+	}
+	s.finish()
+	s.Spike.finish()
+	return s, nil
 }
 
-// Ignore any previously calculated Summary when reading saved results.
+func integer(v any) (int64, bool) {
+	n, ok := v.(float64)
+	return int64(n), ok && n >= 0 && n <= math.MaxInt32 && n == math.Trunc(n)
+}
+
+// Count on the host clock alone. The first request at/after 13 s is
+// the restart; only Range requests after it contribute to this count.
+func (m *summary) requests(reqs []request, complete bool) {
+	seen := make(map[string]bool)
+	for _, r := range reqs {
+		if r.Interrupted {
+			m.Interruptions++
+		}
+		if r.Offline {
+			m.OutageResponses++
+		}
+		if r.ClientClosed {
+			m.ClientClosed++
+		}
+		if !complete || r.TimeMS < 13000 || r.Offline || (m.Interruptions == 0 && m.OutageResponses == 0) {
+			continue
+		}
+		if m.LaterRanges == nil {
+			m.LaterRanges, m.RepeatedRanges = new(int64), new(int64)
+			continue
+		}
+		if r.Range != "" {
+			(*m.LaterRanges)++
+			if seen[r.Range] {
+				(*m.RepeatedRanges)++
+			}
+			seen[r.Range] = true
+		}
+	}
+}
+
 func (s *sample) recalculate() ([]int64, error) {
 	s.Summary = summary{}
-	for _, req := range s.Requests {
-		if req.Interrupted {
-			s.Summary.Interruptions++
+	if s.Error == "" {
+		if s.Trace.Package != prefix+s.Version || len(s.Requests) == 0 {
+			return nil, errors.New("wrong APK or missing HTTP requests")
 		}
-		if req.Offline {
-			s.Summary.OutageResponses++
+		var err error
+		s.Summary, err = summarize(s.Trace)
+		if err != nil {
+			return nil, err
 		}
 	}
-	if s.Error != "" {
-		return nil, nil
-	}
-	if s.Trace.Package != prefix+s.Version || len(s.Requests) == 0 {
-		return nil, errors.New("wrong APK or missing HTTP requests")
-	}
-	summary, times, err := summarize(s.Trace)
-	if err != nil {
-		return nil, err
-	}
-	summary.Interruptions = s.Summary.Interruptions
-	summary.OutageResponses = s.Summary.OutageResponses
-	s.Summary = summary
-	return times, nil
+	s.Summary.requests(s.Requests, s.Summary.complete())
+	return s.Summary.times, nil
+}
+
+func (m summary) recovered() bool {
+	return m.ContinuousPlaying || m.FromApplied.PlayingMS != nil
 }
 
 func (m summary) complete() bool {
-	return m.FirstFrameMS != nil && m.SeekReadyMS != nil && m.Frames > 0 && m.DragSeeks > 0
+	return m.FirstFrameMS != nil && m.SeekReadyMS != nil && m.Frames > 0 && m.Drags > 0 && m.DragSeeks == m.Drags &&
+		m.ExtraSeeks == 0 && (m.Releases == 0 || m.TargetHits == m.Drags)
+}
+
+func stats(a []int64) string {
+	if len(a) == 0 {
+		return "n/a (0)"
+	}
+	slices.Sort(a)
+	return fmt.Sprintf("%d/%d (%d)", percentile(a, .50), percentile(a, .95), len(a))
+}
+
+func (f *frameSummary) describe() string {
+	f.finish()
+	if f.Frames == 0 {
+		return "P95=n/a"
+	}
+	ratio := "n/a"
+	if f.WithBudget > 0 {
+		ratio = fmt.Sprintf("%.2f%% (%d/%d)", 100*float64(f.OverBudget)/float64(f.WithBudget), f.OverBudget, f.WithBudget)
+	}
+	return fmt.Sprintf("P95=%.3f (%d frames) P99=%.3f max=%.3f over budget=%s", f.P95MS, f.Frames, f.P99MS, f.MaxMS, ratio)
 }
 
 func report(w io.Writer, samples []sample) error {
 	if len(samples) == 0 {
 		return errors.New("empty results")
 	}
-	fmt.Fprintln(w, "UI window [18000, 27000) ms. Success requires first frame, seek READY, UI frames and an applied drag.")
-	fmt.Fprintln(w, "Nearest rank in ms. First/seek use available runs. UI P95 pools individual frames.")
-	for _, v := range []string{"before", "after"} {
-		var first, seek, frames []int64
-		var success, budget, over, errorsSeen, interruptions, offline, missing, drags, applied int
-		rounds := map[int]bool{}
+	var runs [2]map[int]*summary
+	fmt.Fprintln(w, "Device clock in ms. UI [18000,27000), spike [240,400) after each drag. Nearest rank.")
+	for side, v := range []string{"before", "after"} {
+		runs[side] = make(map[int]*summary)
+		var ui, spike frameSummary
+		var commits, offsets []int64
+		var success, errorsSeen, interruptions, offline, closed, missing int
+		var drags, applied, releases, hits, continuous, resumed int
 		for i := range samples {
 			s := &samples[i]
 			if s.Version != "before" && s.Version != "after" {
@@ -366,55 +534,111 @@ func report(w io.Writer, samples []sample) error {
 			if s.Version != v {
 				continue
 			}
-			if s.Round < 1 || rounds[s.Round] {
+			if s.Round < 1 || runs[side][s.Round] != nil {
 				return fmt.Errorf("invalid or duplicate %s round %d", v, s.Round)
 			}
-			rounds[s.Round] = true
-			times, err := s.recalculate()
-			if err != nil {
+			if _, err := s.recalculate(); err != nil {
 				return fmt.Errorf("%s round %d: %w", v, s.Round, err)
 			}
-			m := s.Summary
-			if m.FirstFrameMS != nil {
-				first = append(first, *m.FirstFrameMS)
-			}
-			if m.SeekReadyMS != nil {
-				seek = append(seek, *m.SeekReadyMS)
-			}
-			frames = append(frames, times...)
-			drags += m.Drags
-			applied += m.DragSeeks
+			m := &s.Summary
+			runs[side][s.Round] = m
 			if m.complete() {
 				success++
 			}
-			budget += m.WithBudget
-			over += m.OverBudget
+			if m.recovered() {
+				resumed++
+			}
+			if m.ContinuousPlaying {
+				continuous++
+			}
+			ui.merge(m.frameSummary)
+			spike.merge(m.Spike)
+			commits = append(commits, m.CommitMS...)
+			offsets = append(offsets, m.TargetErrorMS...)
+			drags += m.Drags
+			applied += m.DragSeeks
+			releases += m.Releases
+			hits += m.TargetHits
 			missing += s.Trace.Missing
 			errorsSeen += m.Errors
 			interruptions += m.Interruptions
 			offline += m.OutageResponses
+			closed += m.ClientClosed
 		}
-		if len(rounds) == 0 {
+		if len(runs[side]) == 0 {
 			continue
 		}
-		stats := func(a []int64) string {
-			if len(a) == 0 {
-				return "n/a (0)"
-			}
-			sort.Slice(a, func(i, j int) bool { return a[i] < a[j] })
-			return fmt.Sprintf("%d/%d (%d)", percentile(a, .50), percentile(a, .95), len(a))
+		fmt.Fprintf(w, "%s  success=%d/%d  applied drags=%d/%d  final playback=%d/%d (continuous=%d)  player errors=%d\n", v, success, len(runs[side]), applied, drags, resumed, len(runs[side]), continuous, errorsSeen)
+		fmt.Fprintf(w, "  UI %s  missing callbacks=%d\n  spike %s\n", ui.describe(), missing, spike.describe())
+		if releases > 0 {
+			fmt.Fprintf(w, "  target within 100 ms=%d/%d releases  abs error P50/P95=%s  commit P50/P95=%s\n", hits, releases, stats(offsets), stats(commits))
 		}
-		ui, ratio := "n/a", "n/a"
-		if len(frames) > 0 {
-			sort.Slice(frames, func(i, j int) bool { return frames[i] < frames[j] })
-			ui = fmt.Sprintf("%.3f", millis(percentile(frames, .95)))
-		}
-		if budget > 0 {
-			ratio = fmt.Sprintf("%.2f%% (%d/%d)", 100*float64(over)/float64(budget), over, budget)
-		}
-		fmt.Fprintf(w, "%s  success=%d/%d  first P50/P95=%s  seek P50/P95=%s\n  UI P95=%s (%d frames)  over budget=%s  missing callbacks=%d\n  applied drags=%d/%d  player errors=%d  interrupted streams=%d  requests during outage=%d\n", v, success, len(rounds), stats(first), stats(seek), ui, len(frames), ratio, missing, applied, drags, errorsSeen, interruptions, offline)
+		fmt.Fprintf(w, "  host interrupted streams=%d  requests during outage=%d  client closed=%d\n", interruptions, offline, closed)
 	}
+	var pairs [][2]*summary
+	for round, a := range runs[0] {
+		b := runs[1][round]
+		if b != nil && a.complete() && b.complete() && a.Drags == 10 && b.Drags == 10 && a.Releases == b.Releases && a.Spike.Frames > 0 && b.Spike.Frames > 0 {
+			pairs = append(pairs, [2]*summary{a, b})
+		}
+	}
+	if len(pairs) > 0 && (len(pairs) < len(runs[0]) || len(pairs) < len(runs[1])) {
+		for side, v := range []string{"before", "after"} {
+			var ui, spike frameSummary
+			for _, pair := range pairs {
+				ui.merge(pair[side].frameSummary)
+				spike.merge(pair[side].Spike)
+			}
+			fmt.Fprintf(w, "Matched %s UI %s\n  spike %s\n", v, ui.describe(), spike.describe())
+		}
+	}
+	fmt.Fprintf(w, "Matched complete rounds with ten gestures: %d. Each row pairs only observed values.\n", len(pairs))
+	printMeasurements(w, runs, pairs)
 	return nil
+}
+
+func printMeasurements(w io.Writer, runs [2]map[int]*summary, pairs [][2]*summary) {
+	fmt.Fprintf(w, "%-22s %-18s %-18s %s\n", "Measure", "before P50/P95 (n)", "after P50/P95 (n)", "paired P50 before/after (n)")
+	for _, metric := range []struct {
+		label string
+		value func(*summary) *int64
+	}{
+		{"first frame", func(m *summary) *int64 { return m.FirstFrameMS }},
+		{"initial seek READY", func(m *summary) *int64 { return m.SeekReadyMS }},
+		{"last release->commit", func(m *summary) *int64 { return m.LastCommitMS }},
+		{"release->frame", func(m *summary) *int64 { return m.FromRelease.FrameMS }},
+		{"release->READY", func(m *summary) *int64 { return m.FromRelease.ReadyMS }},
+		{"release->playing", func(m *summary) *int64 { return m.FromRelease.PlayingMS }},
+		{"commit->frame", func(m *summary) *int64 { return m.FromApplied.FrameMS }},
+		{"commit->READY", func(m *summary) *int64 { return m.FromApplied.ReadyMS }},
+		{"commit->playing", func(m *summary) *int64 { return m.FromApplied.PlayingMS }},
+		{"host later Ranges", func(m *summary) *int64 { return m.LaterRanges }},
+		{"host repeat Ranges", func(m *summary) *int64 { return m.RepeatedRanges }},
+	} {
+		var all, paired [2][]int64
+		for side, group := range runs {
+			for _, m := range group {
+				if n := metric.value(m); n != nil {
+					all[side] = append(all[side], *n)
+				}
+			}
+		}
+		for _, pair := range pairs {
+			a, b := metric.value(pair[0]), metric.value(pair[1])
+			if a != nil && b != nil {
+				paired[0] = append(paired[0], *a)
+				paired[1] = append(paired[1], *b)
+			}
+		}
+		comparison := "n/a (0)"
+		if n := len(paired[0]); n > 0 {
+			for _, values := range paired {
+				slices.Sort(values)
+			}
+			comparison = fmt.Sprintf("%d/%d (%d)", percentile(paired[0], .5), percentile(paired[1], .5), n)
+		}
+		fmt.Fprintf(w, "%-22s %-18s %-18s %s\n", metric.label, stats(all[0]), stats(all[1]), comparison)
+	}
 }
 
 func analyze(path string, w io.Writer) error {
