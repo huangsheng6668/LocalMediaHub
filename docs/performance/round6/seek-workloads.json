@@ -1,0 +1,148 @@
+{
+  "medians": {
+    "before": {
+      "requests": 10,
+      "networkKiB": 3440.0,
+      "firstReadMs": 881.978,
+      "lastReadMs": 1075.053,
+      "totalReadMs": 9088.578
+    },
+    "after": {
+      "requests": 3,
+      "networkKiB": 752.0,
+      "firstReadMs": 866.683,
+      "lastReadMs": 342.975,
+      "totalReadMs": 2126.204
+    }
+  },
+  "layout": {
+    "case": "seek-layout",
+    "drags": 10,
+    "updates": 90,
+    "round5Measures": 100,
+    "round5TextLayouts": 100,
+    "round6Measures": 0
+  },
+  "samples": [
+    {
+      "case": "seek-ranges",
+      "round": 1,
+      "replay": false,
+      "paced": true,
+      "requests": 10,
+      "networkBytes": 3522560,
+      "readUs": [
+        949780,
+        884447,
+        922516,
+        860630,
+        972750,
+        854508,
+        876803,
+        915725,
+        876428,
+        1056316
+      ]
+    },
+    {
+      "case": "seek-ranges",
+      "round": 1,
+      "replay": true,
+      "paced": true,
+      "requests": 3,
+      "networkBytes": 770048,
+      "readUs": [
+        889631,
+        911025,
+        1712,
+        333,
+        286,
+        155,
+        133,
+        117,
+        107,
+        322705
+      ]
+    },
+    {
+      "case": "seek-ranges",
+      "round": 2,
+      "replay": true,
+      "paced": true,
+      "requests": 3,
+      "networkBytes": 770048,
+      "readUs": [
+        866683,
+        946499,
+        7133,
+        1558,
+        1050,
+        472,
+        201,
+        598,
+        193,
+        358030
+      ]
+    },
+    {
+      "case": "seek-ranges",
+      "round": 2,
+      "replay": false,
+      "paced": true,
+      "requests": 10,
+      "networkBytes": 3522560,
+      "readUs": [
+        881978,
+        852910,
+        863059,
+        897146,
+        913342,
+        851405,
+        864231,
+        960233,
+        929221,
+        1075053
+      ]
+    },
+    {
+      "case": "seek-ranges",
+      "round": 3,
+      "replay": false,
+      "paced": true,
+      "requests": 10,
+      "networkBytes": 3522560,
+      "readUs": [
+        869374,
+        858642,
+        922726,
+        862108,
+        870679,
+        857340,
+        859510,
+        855678,
+        871382,
+        1090437
+      ]
+    },
+    {
+      "case": "seek-ranges",
+      "round": 3,
+      "replay": true,
+      "paced": true,
+      "requests": 3,
+      "networkBytes": 770048,
+      "readUs": [
+        861973,
+        862475,
+        973,
+        926,
+        192,
+        169,
+        206,
+        1117,
+        190,
+        342975
+      ]
+    }
+  ]
+}

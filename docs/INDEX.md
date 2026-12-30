@@ -4,7 +4,8 @@
 
 ## 快速跳转
 
-- [第五轮弱网播放、常驻内存、磁盘和转码压测](performance/round5.md) · [Android 本地真机对比工具](../tools/perf/device/README.md) · [设计](superpowers/specs/2026-12-30-playback-endurance-design.md) · [实施与验证](superpowers/plans/2026-12-30-playback-endurance.md)
+- [第六轮 Android 连续定位、手势浮层与对照压测](performance/round6.md) · [第五轮与第六轮同机对比工具](../tools/perf/device/README.md) · [设计](superpowers/specs/2026-12-30-android-seek-design.md) · [实施计划](superpowers/plans/2026-12-30-android-seek.md)
+- [第五轮弱网播放、常驻内存、磁盘和转码压测](performance/round5.md) · [设计](superpowers/specs/2026-12-30-playback-endurance-design.md) · [实施与验证](superpowers/plans/2026-12-30-playback-endurance.md)
 - [第四轮三端性能压测、优化结果和复测步骤](performance/round4.md) · [设计](superpowers/specs/2026-12-30-measured-performance-design.md) · [实施与验证](superpowers/plans/2026-12-30-measured-performance.md)
 - [跨端架构、模块边界与请求生命周期](ARCHITECTURE.md) · [第三轮设计](superpowers/specs/2026-12-30-architecture-boundaries-design.md) · [实施与验证](superpowers/plans/2026-12-30-architecture-boundaries.md)
 - [媒体浏览与播放](#媒体浏览与播放)
