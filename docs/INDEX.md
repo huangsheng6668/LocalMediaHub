@@ -4,6 +4,7 @@
 
 ## 快速跳转
 
+- [跨端架构、模块边界与请求生命周期](ARCHITECTURE.md) · [第三轮设计](superpowers/specs/2026-12-30-architecture-boundaries-design.md) · [实施与验证](superpowers/plans/2026-12-30-architecture-boundaries.md)
 - [媒体浏览与播放](#媒体浏览与播放)
 - [小说阅读器](#小说阅读器)
 - [标签 / 收藏 / 书签](#标签--收藏--书签)
