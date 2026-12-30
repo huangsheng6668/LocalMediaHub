@@ -23,6 +23,41 @@ class SeekLoadControlTest {
         assertFalse(control.deferReadAhead(4_000_000L, 1f))
     }
 
+    @Test fun rollingLookAheadNeedsTwoShortIntervalsAndStopsWhenCoverageDrops() {
+        var time = 0L
+        val control = SeekLoadControl { time }
+        fun seek(gap: Long, direct: Boolean = true) {
+            time += gap
+            control.onGestureSeek(direct)
+        }
+        seek(0)
+        seek(900)
+        assertFalse(control.deferReadAhead(2_000_000L, 1f))
+        seek(900)
+        assertTrue(control.deferReadAhead(1_750_000L, 1f))
+        assertFalse(control.deferReadAhead(1_749_999L, 1f))
+        assertFalse(control.deferReadAhead(3_500_000L, 2f))
+        assertTrue(control.deferReadAhead(5_000_000L, 2f))
+        time += 300
+        assertFalse(control.deferReadAhead(1_700_000L, 1f))
+        time += 800
+        assertTrue(control.deferReadAhead(1_400_000L, 1f))
+        assertFalse(control.deferReadAhead(1_399_999L, 1f))
+        time += 100
+        assertFalse(control.deferReadAhead(5_000_000L, 1f))
+        seek(0)
+        assertFalse(control.deferReadAhead(2_000_000L, 1f))
+        seek(900)
+        assertFalse(control.deferReadAhead(2_000_000L, 1f))
+        seek(900)
+        assertTrue(control.deferReadAhead(2_000_000L, 1f))
+        seek(900, direct = false)
+        assertFalse(control.deferReadAhead(5_000_000L, 1f))
+        seek(900)
+        seek(900)
+        assertFalse(control.deferReadAhead(2_000_000L, 1f))
+    }
+
     @Test fun limitOnlySpeculativeReadsDuringBursts() {
         var time = 0L
         val control = SeekLoadControl { time }

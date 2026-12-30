@@ -11,6 +11,10 @@ import java.io.InterruptedIOException
 
 private const val BLOCK_SIZE = 64 * 1024
 private const val PREFIX_LIMIT = 24 * BLOCK_SIZE
+// After a validated retry, retain at least a third of a slot before
+// the cut. Limit forward movement to two loading checks per continuation.
+private const val RETRY_HISTORY = PREFIX_LIMIT / 3
+private const val RETRY_ADVANCE = 2 * DIRECT_LOAD_CHECK_BYTES
 private const val RETENTION_MS = 12_000L
 
 /**
@@ -41,7 +45,19 @@ internal class SeekRangeDataSource(
 
         val end: Long get() = spec.position + count
 
-        fun append(buffer: ByteArray, offset: Int, size: Int, keepFrom: Long = spec.position) {
+        // Slide two contiguous full slots as one window. A block moving
+        // into the older slot inherits its earlier expiry, never a new TTL.
+        private fun rotate(first: ByteArray): ByteArray {
+            spec = spec.subrange(BLOCK_SIZE.toLong())
+            val old = blocks.removeAt(0)
+            blocks.add(first)
+            return old
+        }
+
+        fun append(
+            buffer: ByteArray, offset: Int, size: Int, keepFrom: Long = spec.position,
+            retryHead: Prefix? = null,
+        ) {
             var copied = 0
             while (copied < size) {
                 // A later seek can start deep inside a full interval. Recycle
@@ -49,8 +65,8 @@ internal class SeekRangeDataSource(
                 // bytes arrive. Sequential playback cannot move its own start.
                 if (count == PREFIX_LIMIT) {
                     if (keepFrom - spec.position < BLOCK_SIZE) break
-                    spec = spec.subrange(BLOCK_SIZE.toLong())
-                    blocks.add(blocks.removeAt(0))
+                    val spare = retryHead?.rotate(blocks.first()) ?: blocks.first()
+                    rotate(spare)
                     count -= BLOCK_SIZE
                 } else if (count % BLOCK_SIZE == 0) {
                     blocks.add(ByteArray(BLOCK_SIZE))
@@ -75,7 +91,8 @@ internal class SeekRangeDataSource(
     private val recent = ArrayList<Prefix>(2)
     private var generation = -1L
     private var active: Prefix? = null
-    private var replayStart = 0L
+    private var keepFrom = 0L
+    private var retryHead: Prefix? = null
     private var position = 0L
     private var fetching = false
     private var replayHeaders: Map<String, List<String>> = emptyMap()
@@ -88,16 +105,15 @@ internal class SeekRangeDataSource(
         val eligible = dataSpec.canReplay()
         if (version != generation || !eligible) recent.clear()
         generation = version
-        // A retry at the first unread byte is an ordinary continuation.
-        // Only an actual hit can give up blocks before the new seek target.
-        replayStart = 0L
+        keepFrom = 0L
+        retryHead = null
         position = dataSpec.position
         if (eligible) {
             val time = now()
             recent.removeAll { it.expired(time) || !it.spec.sameMedia(dataSpec) }
             val hit = recent.lastOrNull { position - it.spec.position in 0L until it.count.toLong() }
             if (hit != null) {
-                replayStart = position
+                keepFrom = position
                 recent.remove(hit)
                 recent.add(hit)
                 active = hit
@@ -126,6 +142,16 @@ internal class SeekRangeDataSource(
                     recent.remove(previous)
                     recent.add(previous)
                     active = previous
+                    // A validated retry at the unread byte can fill the second
+                    // slot well before the next seek. Only slide a contiguous
+                    // pair, and only as verified overflow actually arrives.
+                    val head = recent.first()
+                    if (head.count == PREFIX_LIMIT && head.end == previous.spec.position &&
+                        head.created <= previous.created && previous.count > RETRY_HISTORY
+                    ) {
+                        retryHead = head
+                        keepFrom = minOf(position - RETRY_HISTORY, previous.spec.position + RETRY_ADVANCE)
+                    }
                 } else {
                     if (recent.size == 2) recent.removeAt(0)
                     active = Prefix(dataSpec, modified, total, now()).also(recent::add)
@@ -208,8 +234,8 @@ internal class SeekRangeDataSource(
             if (position == prefix.end) {
                 // Preserve the existing spare-slot path when only one range
                 // is live. Never slide an unrelated interval or bridge a gap.
-                val keepFrom = if (recent.size == 2) replayStart else prefix.spec.position
-                prefix.append(buffer, offset, n, keepFrom)
+                val retain = if (recent.size == 2) keepFrom else prefix.spec.position
+                prefix.append(buffer, offset, n, retain, retryHead)
             }
             position += n
             // Fill a spare slot once, never churn allocations on a long stream
@@ -227,6 +253,7 @@ internal class SeekRangeDataSource(
 
     override fun close() {
         active = null
+        retryHead = null
         replayHeaders = emptyMap()
         if (fetching) {
             fetching = false

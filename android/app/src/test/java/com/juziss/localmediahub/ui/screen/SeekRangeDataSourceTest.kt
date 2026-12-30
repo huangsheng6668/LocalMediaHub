@@ -333,21 +333,16 @@ class SeekRangeDataSourceTest {
                 else position + sizes[i] - network.requests.last().position
         }
         println("Seek network bytes per step = $upstream, requests = ${network.requests.size - prior}")
-        assertEquals(listOf(348_256L, 0L, 347_970L, 0L, 329_794L, 0L, 192_183L, 0L, 0L, 69_919L), upstream)
-        assertEquals(5, network.requests.size - prior)
-        assertEquals(12_797_581L, network.requests.last().position)
+        assertEquals(listOf(348_256L, 0L, 347_970L, 0L, 329_794L, 0L, 192_183L, 0L, 0L, 0L), upstream)
+        assertEquals(4, network.requests.size - prior)
     }
 
     @Test fun interruptedSixthSuffixThenReturnToBothTargets() {
-        // 1.6.6 pair 3. Pin the first nine byte budgets, then repeat the
-        // eighth target with a fixed 810,807 B demand for the open last seek.
-        val initial = 9_651_853L
-        time = 6_200
-        source.open(spec(initial))
-        verifyBytes(initial, 24 * BLOCK)
+        // Isolate the original 1.6.6 pair 3 cancellation boundary.
+        // The preceding slot is absent, so the retry may not move the cut.
+        val tail = 11_224_717L
         time = 9_500
-        verifyBytes(initial + 24 * BLOCK, (12_043_917 - initial).toInt() - 24 * BLOCK)
-        source.close()
+        fetch(spec(tail), (12_043_917 - tail).toInt())
         time = 13_700
         fetch(spec(12_043_917L), 2_336 * 1024)
         val left = 8_858_268L
@@ -386,6 +381,85 @@ class SeekRangeDataSourceTest {
         println("After cancellation: $perStep total=${network.networkBytes - start} opens=${network.requests.size - requests}")
         assertEquals(listOf(0L, 0L, 17_818L, 69_919L), perStep)
         assertEquals(network.requests.size, network.closes)
+    }
+
+    @Test fun replaySixRecordedReadBudgetsAcrossTheOutage() {
+        // Same absolute byte demands on every build. The final seek was
+        // still open on the phone, so it has no invented byte budget here.
+        val demands = listOf(
+            listOf(2_392_064, 2_382_099, 328_688, 1_079_394, 658_825, 946_187, 602_571, 679_498, 810_990, 810_807, 945_166),
+            listOf(2_392_064, 2_367_295, 348_256, 1_021_058, 684_128, 946_187, 628_330, 679_498, 676_688, 810_807, 945_166),
+            listOf(2_375_680, 2_383_679, 348_256, 1_036_202, 684_128, 946_187, 557_081, 679_498, 676_688, 844_779, 945_166),
+            listOf(2_392_064, 2_382_099, 328_688, 1_009_222, 675_406, 946_187, 613_779, 740_888, 753_970, 810_807, 984_768),
+            listOf(2_392_064, 2_382_099, 328_688, 946_187, 658_825, 946_187, 582_861, 679_498, 810_990, 810_807, 945_166),
+            listOf(2_408_448, 2_365_715, 328_688, 946_187, 658_825, 946_187, 582_861, 679_498, 810_990, 810_807, 945_166),
+        )
+        val targets = listOf(8_451_055L, 11_656_797L, 8_451_055L, 11_656_797L,
+            8_858_268L, 12_056_693L, 8_858_268L, 12_056_693L, 8_858_268L)
+        var total = 0L
+        for ((trial, sizes) in demands.withIndex()) {
+            version++
+            val start = 9_651_853L
+            time = 6_000
+            source.open(spec(start))
+            verifyBytes(start, BLOCK * 24)
+            time = 9_500
+            verifyBytes(start + BLOCK * 24, sizes[0] - BLOCK * 24)
+            source.close()
+            time = 13_500
+            fetch(spec(start + sizes[0]), sizes[1])
+            val prior = network.requests.size
+            val bytes = targets.mapIndexed { i, at ->
+                time = 18_500L + 900 * i
+                val old = network.networkBytes
+                fetch(spec(at), sizes[2 + i])
+                network.networkBytes - old
+            }
+            println("Replay ${trial + 1}: $bytes opens=${network.requests.size - prior}")
+            assertEquals(0L, bytes[1])
+            assertEquals(0L, bytes[5])
+            assertEquals(0L, bytes[7])
+            assertEquals(5, network.requests.size - prior)
+            total += bytes.sum()
+        }
+        assertEquals(8_153_876L, total)
+    }
+
+    @Test fun retrySlidesContiguousSlotsTogetherAndOnlyAsBytesArrive() {
+        val start = 1_000L
+        val cut = start + 36 * BLOCK
+        fetch(spec(start), 36 * BLOCK)
+        // The first byte above the cap rotates exactly one block. Continue
+        // with unaligned reads to exercise partially filled recycled blocks.
+        source.open(spec(cut))
+        verifyBytes(cut, 12 * BLOCK + 1)
+        verifyBytes(cut + 12 * BLOCK + 1, BLOCK - 8)
+        source.close()
+        fetch(spec(start + BLOCK), 48 * BLOCK - 7)
+        assertEquals(2, network.requests.size)
+        fetch(spec(start + BLOCK - 1), 1)
+        assertEquals(3, network.requests.size)
+    }
+
+    @Test fun retryKeepsHistoryBeforeTheCutAndDoesNotMoveUnrelatedSlots() {
+        val start = 100L
+        val cut = start + 33 * BLOCK
+        fetch(spec(start), 33 * BLOCK)
+        fetch(spec(cut), 40 * BLOCK)
+        // Only one block can be recycled without sacrificing the last
+        // eight blocks of history in the second slot.
+        fetch(spec(start + BLOCK), 48 * BLOCK)
+        assertEquals(2, network.requests.size)
+        fetch(spec(start + 49 * BLOCK))
+        assertEquals(3, network.requests.size)
+        version++
+        val far = 10_000_000L
+        fetch(spec(start), 24 * BLOCK)
+        fetch(spec(far), 16 * BLOCK)
+        fetch(spec(far + 16 * BLOCK), 24 * BLOCK)
+        fetch(spec(start), 24 * BLOCK)
+        fetch(spec(far), 24 * BLOCK)
+        assertEquals(6, network.requests.size)
     }
 
     @Test fun fullIntervalRetainsTheNewSuffixForTheNextReturn() {

@@ -8,8 +8,8 @@ import androidx.media3.exoplayer.upstream.DefaultAllocator
 
 /**
  * Direct playback only. A single seek uses the ordinary forward target. During
- * repeated drags, defer speculative reads only if we can play through the
- * remaining pause with a reserve for the next network read.
+ * repeated drags, defer speculative reads while there is a safe reserve.
+ * Media3 rechecks coverage as the buffer drains, even while reads are paused.
  */
 internal class SeekLoadControl(
     private val now: () -> Long = SystemClock::elapsedRealtime,
@@ -25,24 +25,30 @@ internal class SeekLoadControl(
     emptyMap(),
 ) {
     private var previousMs: Long? = null
-    @Volatile private var untilMs = 0L
+    private var previousWasRapid = false
+    private class Window(val untilMs: Long, val sustained: Boolean)
+    @Volatile private var window: Window? = null
 
     // Called on the player application thread before an exact seek.
     fun onGestureSeek(direct: Boolean) {
         val time = now()
         val previous = previousMs
         previousMs = if (direct) time else null
-        untilMs = if (direct && previous != null && time - previous <= 1_500) time + 1_200 else 0L
+        val gap = if (direct && previous != null) time - previous else Long.MAX_VALUE
+        val rapid = gap in 1..1_000L
+        window = if (gap in 0..1_500L) Window(time + 1_200, rapid && previousWasRapid) else null
+        previousWasRapid = rapid
     }
 
     internal fun deferReadAhead(bufferedUs: Long, speed: Float): Boolean {
-        val until = untilMs
-        if (until == 0L) return false
-        val remainingMs = until - now()
+        val current = window ?: return false
+        val remainingMs = current.untilMs - now()
         if (remainingMs !in 1L..1_200L) return false
-        // At release the requirement is still 2.5 s. Charging the full 1.2 s
-        // again at every check would reopen a suffix just before the next seek.
-        return bufferedUs >= (1_300L + remainingMs) * 1_000L * speed.coerceAtLeast(1f)
+        // After two short gaps, check a rolling horizon rather than
+        // demanding the entire 1.2 s up front. Keep the 1.3 s reserve
+        // and the original policy at faster playback speeds.
+        val lookAheadMs = if (current.sustained && speed <= 1f) minOf(450L, remainingMs) else remainingMs
+        return bufferedUs >= (1_300L + lookAheadMs) * 1_000L * speed.coerceAtLeast(1f)
     }
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
