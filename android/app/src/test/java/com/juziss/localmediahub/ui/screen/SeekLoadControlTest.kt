@@ -24,15 +24,15 @@ class SeekLoadControlTest {
         time += 900
         control.onGestureSeek(true)
         time += 800
-        assertTrue(control.deferReadAhead(1_700_000L, 1f))
-        assertFalse(control.deferReadAhead(1_699_999L, 1f))
+        assertTrue(control.deferReadAhead(1_400_000L, 1f))
+        assertFalse(control.deferReadAhead(1_399_999L, 1f))
         assertFalse(control.deferReadAhead(1_700_000L, 2f))
         assertTrue(control.deferReadAhead(3_400_000L, 2f))
         time += 400
         assertFalse(control.deferReadAhead(4_000_000L, 1f))
     }
 
-    @Test fun rollingLookAheadNeedsTwoShortIntervalsAndStopsWhenCoverageDrops() {
+    @Test fun lookAheadUsesOnlyTheLastDirectIntervalAndStopsWhenCoverageDrops() {
         var time = 0L
         val control = SeekLoadControl { time }
         fun seek(gap: Long, direct: Boolean = true) {
@@ -41,7 +41,7 @@ class SeekLoadControlTest {
         }
         seek(0)
         seek(900)
-        assertFalse(control.deferReadAhead(2_000_000L, 1f))
+        assertTrue(control.deferReadAhead(2_000_000L, 1f))
         seek(900)
         assertTrue(control.deferReadAhead(1_750_000L, 1f))
         assertFalse(control.deferReadAhead(1_749_999L, 1f))
@@ -57,14 +57,14 @@ class SeekLoadControlTest {
         seek(0)
         assertFalse(control.deferReadAhead(2_000_000L, 1f))
         seek(900)
-        assertFalse(control.deferReadAhead(2_000_000L, 1f))
+        assertTrue(control.deferReadAhead(2_000_000L, 1f))
         seek(900)
         assertTrue(control.deferReadAhead(2_000_000L, 1f))
         seek(900, direct = false)
         assertFalse(control.deferReadAhead(5_000_000L, 1f))
         seek(900)
         seek(900)
-        assertFalse(control.deferReadAhead(2_000_000L, 1f))
+        assertTrue(control.deferReadAhead(2_000_000L, 1f))
     }
 
     @Test fun limitOnlySpeculativeReadsDuringBursts() {
@@ -76,7 +76,7 @@ class SeekLoadControlTest {
         time += 900
         control.onGestureSeek(true)
         assertTrue(deferred())
-        assertFalse(deferred(2_499_999))
+        assertFalse(deferred(1_749_999))
         assertFalse(deferred(speed = 2f))
         assertTrue(deferred(5_000_000, 2f))
         time += 1_200
@@ -92,7 +92,7 @@ class SeekLoadControlTest {
         assertFalse(deferred())
     }
 
-    @Test fun regularCadenceAvoidsLateFetchButIrregularOrFastPlaybackKeepsPreviousHorizon() {
+    @Test fun longGapsAndFastPlaybackKeepTheFullHorizon() {
         var time = 0L
         val control = SeekLoadControl { time }
         control.onGestureSeek(true)
@@ -110,13 +110,11 @@ class SeekLoadControlTest {
         time += 300
         assertFalse(control.deferReadAhead(3_000_000, 1f))
         control.onGestureSeek(true)
-        time += 500
-        control.onGestureSeek(true)
-        time += 900
+        time += 1_100
         control.onGestureSeek(true)
         time += 600
-        assertFalse(control.deferReadAhead(1_749_999, 1f))
-        assertTrue(control.deferReadAhead(1_750_000, 1f))
+        assertFalse(control.deferReadAhead(1_899_999, 1f))
+        assertTrue(control.deferReadAhead(1_900_000, 1f))
     }
 
     @Test fun lastCoveredPacketOnNinthSeekWithRecordedReleaseCadence() {
@@ -176,28 +174,7 @@ class SeekLoadControlTest {
         assertEquals(0, resumes(48_000))
     }
 
-    @Test fun requiresFreshSustainedGrowthAndNeverInfersThroughputFromOneBurst() {
-        val burst = SeekBufferGrowth()
-        assertFalse(burst.canStart(0, 0))
-        assertFalse(burst.canStart(30, 0))
-        assertFalse(burst.canStart(40, 100_000))
-        assertFalse(burst.canStart(40, 160_000))
-        assertFalse(burst.canStart(54, 180_000))
-        val growth = SeekBufferGrowth()
-        assertFalse(growth.canStart(0, 10_000))
-        assertFalse(growth.canStart(10, 170_000))
-        assertFalse(growth.canStart(32, 170_000))
-        assertFalse(growth.canStart(33, 20_000)) // coverage regressed
-        assertFalse(growth.canStart(65, 80_000))
-        assertFalse(growth.canStart(104, 160_000)) // below twice real time
-        assertFalse(growth.canStart(200, 200_000)) // expired
-        assertFalse(growth.canStart(201, 0))
-        assertFalse(growth.canStart(211, 100_000))
-        assertFalse(growth.canStart(220, 165_000)) // too soon
-        assertTrue(growth.canStart(232, 170_000))
-    }
-
-    @Test fun quickerStartOnlyForCurrentRepeatedExactSeekDuringHealthyPlayback() {
+    @Test fun repeatedSeeksKeepNormalPlaybackAndRebufferThresholds() {
         var time = 12_000L
         val control = SeekLoadControl { time }
         val timeline = SinglePeriodTimeline(84_000_000L, true, false, false, null,
@@ -205,55 +182,23 @@ class SeekLoadControlTest {
         val id = MediaSource.MediaPeriodId(timeline.getUidOfPeriod(0))
         val player = PlayerId.UNSET
         control.onPrepared(player)
-        fun checkStart(
-            buffered: Long, at: Long = 44_000L, play: Boolean = true, stall: Boolean = false,
-            speed: Float = 1f, last: Long = C.TIME_UNSET, live: Long = C.TIME_UNSET,
-        ) = control.shouldStartPlayback(LoadControl.Parameters(
-            player, timeline, id, at * 1_000, buffered, speed, play, stall, live, last,
-        ))
-        for (i in 0..2) {
-            time = 12_000L + 900L * i
-            control.onGestureSeek(true, 44_000L)
-            time += 420
-            assertFalse(checkStart(25_000))
+        fun start(buffered: Long, stall: Boolean = false) = control.shouldStartPlayback(
+            LoadControl.Parameters(player, timeline, id, 44_000_000L, buffered,
+                1f, true, stall, C.TIME_UNSET, C.TIME_UNSET)
+        )
+        repeat(4) {
+            control.onGestureSeek(true)
+            assertFalse(start(25_000))
             time += 20
-            assertFalse(checkStart(91_000))
+            assertFalse(start(91_000))
             time += 20
-            assertFalse(checkStart(159_999))
-            assertFalse(checkStart(160_000, at = 43_999L))
-            assertFalse(checkStart(160_000, play = false))
-            assertFalse(checkStart(160_000, speed = 2f))
-            assertFalse(checkStart(160_000, stall = true))
-            assertFalse(checkStart(160_000, live = 2_000_000))
-            assertEquals(i == 2, checkStart(160_000))
-            assertTrue(checkStart(250_000))
-            assertFalse(checkStart(499_999, stall = true))
-            assertTrue(checkStart(500_000, stall = true))
+            assertFalse(start(160_000))
+            assertFalse(start(249_999))
+            assertTrue(start(250_000))
+            assertFalse(start(499_999, stall = true))
+            assertTrue(start(500_000, stall = true))
+            time += 860
         }
-        control.onGestureSeek(true, 44_000L)
-        assertFalse(checkStart(190_000)) // no growth history carried across seeks
-        time += 1_200
-        assertFalse(checkStart(200_000))
-        control.onGestureSeek(false)
-        assertFalse(checkStart(200_000))
-
-        // A new seek clears the timestamp in LoadControl.Parameters. The
-        // 10 s cooldown must survive both a seek and a full default start.
-        val stalledAt = time
-        assertTrue(checkStart(510_000, stall = true, last = stalledAt))
-        fun repeatBurst(end: Long): Boolean {
-            for (i in 2 downTo 0) {
-                time = end - i * 900
-                control.onGestureSeek(true, 44_000L)
-            }
-            assertFalse(checkStart(5_000))
-            time += 30
-            assertFalse(checkStart(90_000))
-            time += 30
-            return checkStart(165_000)
-        }
-        assertFalse(repeatBurst(stalledAt + 4_000))
-        assertTrue(repeatBurst(stalledAt + 10_000))
         control.onReleased(player)
     }
 }

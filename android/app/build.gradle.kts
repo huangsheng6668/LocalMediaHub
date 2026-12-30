@@ -82,8 +82,8 @@ android {
         applicationId = "com.juziss.localmediahub"
         minSdk = 26
         targetSdk = 34
-        versionCode = 25
-        versionName = "1.6.10"
+        versionCode = 26
+        versionName = "1.6.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -165,6 +165,13 @@ android {
         // Round 12 Task 1: CacheCleanup uses Log.i / Log.w for telemetry.
         unitTests.isReturnDefaultValues = true
     }
+}
+
+// Never reuse a fast synthetic result for a paced HTTP run, or vice versa.
+tasks.withType<Test>().configureEach {
+    inputs.property("seekBaseline", providers.environmentVariable("LMH_SEEK_BASELINE").orElse("0"))
+    inputs.property("seekRounds", providers.environmentVariable("LMH_SEEK_ROUNDS").orElse("1"))
+    providers.environmentVariable("LMH_SEEK_VIDEO").orNull?.let { inputs.file(it) }
 }
 
 // ----------------------------------------------------------------------------

@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Build
-import android.os.Handler
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -316,6 +315,11 @@ fun VideoPlayerScreen(
     val mediaSession = remember(exoPlayer) {
         androidx.media3.session.MediaSession.Builder(context, sessionPlayer ?: exoPlayer).build()
     }
+    val seeks = remember(exoPlayer) {
+        GestureSeekController(exoPlayer, sessionPlayer, loadControl, exoPlayer.playbackLooper) {
+            !local && !transcodeEnabledState.value
+        }
+    }
 
     // ---- PiP Action Listener ----
     DisposableEffect(activity, exoPlayer) {
@@ -324,15 +328,8 @@ fun VideoPlayerScreen(
                 PipController.ACTION_PIP_PLAY_PAUSE -> {
                     if (exoPlayer.playWhenReady) exoPlayer.pause() else exoPlayer.play()
                 }
-                PipController.ACTION_PIP_REWIND -> {
-                    val newPos = (exoPlayer.currentPosition - 10000L).coerceAtLeast(0L)
-                    exoPlayer.seekTo(newPos)
-                }
-                PipController.ACTION_PIP_FORWARD -> {
-                    val duration = exoPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-                    val newPos = (exoPlayer.currentPosition + 10000L).coerceAtMost(duration)
-                    exoPlayer.seekTo(newPos)
-                }
+                PipController.ACTION_PIP_REWIND -> seeks.seekBy(-10_000L)
+                PipController.ACTION_PIP_FORWARD -> seeks.seekBy(10_000L)
             }
         }
         onDispose {
@@ -407,7 +404,7 @@ fun VideoPlayerScreen(
             if (duration > 0L && position > 0L) {
                 wrappedOnProgress(position, duration)
             }
-            sessionPlayer?.cancelPending()
+            seeks.reset()
             mediaSession.release()
             exoPlayer.release()
             PipControllerStore.unbind()
@@ -433,8 +430,7 @@ fun VideoPlayerScreen(
         hasRenderedFirstFrameState.value = false
         positionHolder.value = at
         transcodeEnabledState.value = transcode
-        sessionPlayer?.cancelPending()
-        loadControl.onGestureSeek(direct = false)
+        seeks.reset()
         exoPlayer.setMediaSource(sources.create(buildPlaybackMediaItem(streamUrl, transcode)), at)
         exoPlayer.prepare()
     }
@@ -495,6 +491,7 @@ fun VideoPlayerScreen(
                 newPosition: Player.PositionInfo,
                 reason: Int
             ) {
+                seeks.onDiscontinuity(reason)
                 positionHolder.value = exoPlayer.currentPosition
             }
 
@@ -620,45 +617,24 @@ fun VideoPlayerScreen(
         PlayerOverlayState(initialShowRestartChip = initialPositionMs > 0L)
     }
 
-    val playbackHandler = remember(exoPlayer) { Handler(exoPlayer.playbackLooper) }
     val gestureListener = rememberPlayerGestureListener(
         exoPlayer = exoPlayer,
         pausedText = pausedText,
         playingText = playingText,
         onSeekStateChange = { gesture ->
             overlay.seekState.value = gesture
-            // ACTION_CANCEL supplies an empty state. Submit an actual release
-            // synchronously, before the next frame or another rapid drag.
-            if (!gesture.isSeeking && gesture.offsetMs != 0L) {
-                val target = gesture.seekTarget(exoPlayer.duration)
-                if (exoPlayer.currentPosition != target) {
-                    val direct = !local && !transcodeEnabledState.value
-                    val previous = if (direct) loadControl.transfer.snapshot() else null
-                    if (direct) sessionPlayer?.beforeGesture(target)
-                    loadControl.onGestureSeek(direct, target)
-                    exoPlayer.seekTo(target)
-                    // Queue behind the internal seek. Never cancel an in-buffer
-                    // seek's live request or close the socket on the UI thread.
-                    if (previous != null) playbackHandler.post {
-                        loadControl.transfer.cancelInterrupted(previous)
-                    }
-                }
-            }
+            seeks.onGesture(gesture)
         },
         onBrightnessIndicatorChange = { overlay.brightnessIndicator = it },
         onVolumeIndicatorChange = { overlay.volumeIndicator = it },
         onPlayPauseIndicatorChange = { overlay.playPauseIndicator = it },
         onDoubleTapSeek = { isForward, seconds ->
+            seeks.seekBy(seconds * if (isForward) 1_000L else -1_000L)
             if (isForward) {
-                val duration = exoPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-                val target = (exoPlayer.currentPosition + seconds * 1000L).coerceAtMost(duration)
-                exoPlayer.seekTo(target)
                 overlay.forwardSeekSeconds =
                     if (overlay.isForwardRippleVisible) overlay.forwardSeekSeconds + seconds else seconds
                 overlay.isForwardRippleVisible = true
             } else {
-                val target = (exoPlayer.currentPosition - seconds * 1000L).coerceAtLeast(0L)
-                exoPlayer.seekTo(target)
                 overlay.rewindSeekSeconds =
                     if (overlay.isRewindRippleVisible) overlay.rewindSeekSeconds + seconds else seconds
                 overlay.isRewindRippleVisible = true
@@ -720,7 +696,7 @@ fun VideoPlayerScreen(
                 isBuffering = isBufferingState,
                 retryPolicy = retryPolicy,
                 onRestart = {
-                    exoPlayer.seekTo(0L)
+                    seeks.seekTo(0L)
                     positionHolder.value = 0L
                 },
             )
