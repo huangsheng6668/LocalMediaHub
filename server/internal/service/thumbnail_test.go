@@ -38,6 +38,7 @@ func newTestThumbnailService(t *testing.T, ffmpegPath string) *ThumbnailService 
 	if err != nil {
 		t.Fatalf("NewThumbnailService failed: %v", err)
 	}
+	t.Cleanup(svc.Shutdown)
 	return svc
 }
 
@@ -898,7 +899,7 @@ func TestPreGenerateThumbnails_RespectsContextCancellation(t *testing.T) {
 
 // BenchmarkPreGenerateThumbnails_EnqueueStage 度量入队阶段的过滤 + Tier 决策开销。
 // 4.3-B 合规：这是 PreGen 端到端中唯一有意义且可隔离的微基准。
-// 用合成的 files 切片（无真实磁盘 IO），立即取消 context 使 worker 退出。
+// 用热点目录下的合成路径，无需启动缩略图生成 worker。
 // os.Stat 对 fake path 失败 → 所有文件被跳过，仅测量入队 + 过滤 + Tier 判定成本。
 func BenchmarkPreGenerateThumbnails_EnqueueStage(b *testing.B) {
 	files := make([]models.MediaFile, 1000)
@@ -922,13 +923,10 @@ func BenchmarkPreGenerateThumbnails_EnqueueStage(b *testing.B) {
 	}
 	defer svc.Shutdown()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // 立即取消，worker 几乎不做实际生成工作
-
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		svc.PreGenerateThumbnails(files, ctx, hotDirs, scanRoots)
+		svc.PreGenerateThumbnails(files, context.Background(), hotDirs, scanRoots)
 	}
 }
 
@@ -940,6 +938,7 @@ func TestEnforceDiskCacheCapEvictsOldest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer s.Shutdown()
 	// 直接操作内部上限便于测试：临时下调（生产常量 512MB）
 	s.diskCacheCapBytes = 3 << 10
 	s.sweepInterval = 0 // 关闭节流
@@ -952,7 +951,8 @@ func TestEnforceDiskCacheCapEvictsOldest(t *testing.T) {
 	}
 	past := time.Now().Add(-time.Hour)
 	os.Chtimes(old, past, past)
-	s.enforceDiskCacheCap()
+	s.scheduleDiskSweep()
+	s.workWG.Wait()
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Fatal("oldest cache file must be evicted")
 	}
@@ -969,9 +969,11 @@ func TestEnforceDiskCacheCap_Throttled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer s.Shutdown()
 	s.diskCacheCapBytes = 3 << 10
 	s.sweepInterval = 0
-	s.enforceDiskCacheCap()     // 首次清扫（lastSweep=0 恒通过节流），记录 lastSweep
+	s.scheduleDiskSweep()
+	s.workWG.Wait()             // 首次清扫（lastSweep=0 恒通过节流），记录 lastSweep
 	s.sweepInterval = time.Hour // 拉满节流窗口：1h 内的后续调用必须直接返回
 
 	old := filepath.Join(dir, "old.jpg")
@@ -985,7 +987,8 @@ func TestEnforceDiskCacheCap_Throttled(t *testing.T) {
 	os.Chtimes(old, past, past)
 
 	// 距上次清扫 < sweepInterval：即使超限也不得删除任何文件
-	s.enforceDiskCacheCap()
+	s.scheduleDiskSweep()
+	s.workWG.Wait()
 	if _, err := os.Stat(old); err != nil {
 		t.Fatal("throttled sweep must not evict files")
 	}

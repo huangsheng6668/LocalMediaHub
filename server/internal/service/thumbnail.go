@@ -100,12 +100,13 @@ type ThumbnailService struct {
 	workWG     sync.WaitGroup
 	videoSlots chan struct{}
 
-	// Phase 9 (M-3): 磁盘缓存总量上限。enforceDiskCacheCap 在每次成功落盘后
+	// Phase 9 (M-3): 磁盘缓存总量上限。scheduleDiskSweep 在每次成功落盘后
 	// 异步触发（30s 节流），超限时按 mtime 升序删除最旧的 .jpg 直到总量 ≤ cap。
 	// 只清理 cacheDir 与 cacheDir/system 下的 .jpg —— durations.json /
 	// hot_directories.json 等非缩略图文件不在清扫范围。
 	diskCacheCapBytes int64
-	lastSweep         int64 // unix nano，atomic
+	lastSweep         time.Time // protected by workMu
+	sweeping          bool
 	sweepInterval     time.Duration
 }
 
@@ -272,22 +273,30 @@ func (s *ThumbnailService) encodeThumbnailToCache(src image.Image, cachePath str
 	}
 	// Phase 9 (M-3): 落盘成功后异步清扫磁盘缓存总量（30s 节流），
 	// 不阻塞缩略图生成路径。超限时按 mtime 淘汰最旧的 .jpg。
-	go s.enforceDiskCacheCap()
+	s.scheduleDiskSweep()
 	return cachePath, nil
 }
 
-// enforceDiskCacheCap 遍历 cacheDir 与 cacheDir/system 下的 .jpg，总量超过
-// diskCacheCapBytes 时按 mtime 升序删除最旧文件直到回到上限内（LRU-by-mtime）。
-// 内部节流：距上次清扫不足 sweepInterval 直接返回，保证 encode 热路径上每次
-// 落盘触发的 goroutine 绝大多数立即退出，只有至多每 30s 一次真正 walk 目录。
-// Walk 的返回值显式丢弃：root 不存在（如 system 子目录尚未创建）或遍历中被
-// 并发删除都是良性情况，跳过该 root 即可。
-func (s *ThumbnailService) enforceDiskCacheCap() {
-	now := time.Now().UnixNano()
-	if now-atomic.LoadInt64(&s.lastSweep) < int64(s.sweepInterval) {
-		return
+// Claim the sweep before starting a goroutine. Concurrent writes should
+// never launch overlapping directory walks, even if a sweep runs long.
+func (s *ThumbnailService) scheduleDiskSweep() bool {
+	s.workMu.Lock()
+	defer s.workMu.Unlock()
+	if s.sweeping || s.ctx.Err() != nil || time.Since(s.lastSweep) < s.sweepInterval {
+		return false
 	}
-	atomic.StoreInt64(&s.lastSweep, now)
+	s.sweeping = true
+	s.lastSweep = time.Now()
+	s.workWG.Go(func() {
+		s.sweepDiskCache()
+		s.workMu.Lock()
+		s.sweeping = false
+		s.workMu.Unlock()
+	})
+	return true
+}
+
+func (s *ThumbnailService) sweepDiskCache() {
 	type entry struct {
 		path    string
 		size    int64
@@ -295,22 +304,38 @@ func (s *ThumbnailService) enforceDiskCacheCap() {
 	}
 	var total int64
 	var entries []entry
-	for _, root := range []string{s.cacheDir, filepath.Join(s.cacheDir, "system")} {
-		_ = filepath.Walk(root, func(p string, fi os.FileInfo, err error) error {
-			if err != nil || fi == nil || fi.IsDir() || filepath.Ext(p) != ".jpg" {
-				return nil
-			}
-			entries = append(entries, entry{p, fi.Size(), fi.ModTime()})
-			total += fi.Size()
+	// One walk covers both regular and system thumbnails. Do not count
+	// in-progress writes, links, or files in unrelated subdirectories.
+	system := filepath.Join(s.cacheDir, "system")
+	_ = filepath.WalkDir(s.cacheDir, func(path string, d os.DirEntry, err error) error {
+		if s.ctx.Err() != nil {
+			return filepath.SkipAll
+		}
+		if err != nil {
 			return nil
-		})
-	}
-	if total <= s.diskCacheCapBytes {
+		}
+		if d.IsDir() {
+			if IsLinkEntry(d.Type()) || (path != s.cacheDir && path != system) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || filepath.Ext(path) != ".jpg" || strings.HasPrefix(d.Name(), "thumb-tmp-") {
+			return nil
+		}
+		fi, err := d.Info()
+		if err == nil {
+			entries = append(entries, entry{path, fi.Size(), fi.ModTime()})
+			total += fi.Size()
+		}
+		return nil
+	})
+	if total <= s.diskCacheCapBytes || s.ctx.Err() != nil {
 		return
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].modTime.Before(entries[j].modTime) })
 	for _, e := range entries {
-		if total <= s.diskCacheCapBytes {
+		if total <= s.diskCacheCapBytes || s.ctx.Err() != nil {
 			break
 		}
 		if os.Remove(e.path) == nil {
@@ -329,14 +354,9 @@ func isVideoFile(filePath string) bool {
 }
 
 func (s *ThumbnailService) GetThumbnailPath(sourcePath string, modTime time.Time) string {
-	key := sourcePath + "|" + modTime.Format(time.RFC3339Nano)
-	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
-	return filepath.Join(s.cacheDir, hash+".jpg")
+	return filepath.Join(s.cacheDir, s.thumbnailCacheKey(sourcePath, modTime)+".jpg")
 }
 
-// thumbnailCacheKey returns the sha256 hash used as both disk cache filename
-// (sans .jpg) and memory cache key. MUST match GetThumbnailPath's format
-// exactly — both use RFC3339Nano, NOT UnixNano().
 func (s *ThumbnailService) thumbnailCacheKey(sourcePath string, modTime time.Time) string {
 	key := sourcePath + "|" + modTime.Format(time.RFC3339Nano)
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
@@ -373,182 +393,146 @@ func (s *ThumbnailService) generateThumbnailFromFile(sourcePath string, cachePat
 }
 
 func (s *ThumbnailService) GenerateThumbnail(sourcePath string) (string, error) {
-	// Get file info for modTime-based cache key
-	fi, err := os.Stat(sourcePath)
-	if err != nil {
-		return "", err
-	}
-
-	cachePath := s.GetThumbnailPath(sourcePath, fi.ModTime())
-	if _, err := os.Stat(cachePath); err == nil {
-		return cachePath, nil
-	}
-
-	// Acquire semaphore slot for CPU-intensive rendering
-	s.sem <- struct{}{}
-	defer func() { <-s.sem }()
-
-	// Double-check cache in case it was generated while waiting
-	if _, err := os.Stat(cachePath); err == nil {
-		return cachePath, nil
-	}
-
-	return s.generateThumbnailFromFile(sourcePath, cachePath)
+	return s.generateThumbnail(s.ctx, sourcePath, s.cacheDir)
 }
 
 func (s *ThumbnailService) GenerateSystemThumbnail(sourcePath string) (string, error) {
-	// Get file info for modTime-based cache key
+	dir := filepath.Join(s.cacheDir, "system")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	return s.generateThumbnail(s.ctx, sourcePath, dir)
+}
+
+func (s *ThumbnailService) generateThumbnail(ctx context.Context, sourcePath, dir string) (string, error) {
 	fi, err := os.Stat(sourcePath)
 	if err != nil {
 		return "", err
 	}
+	cachePath := filepath.Join(dir, s.thumbnailCacheKey(sourcePath, fi.ModTime())+".jpg")
+	if _, err := os.Stat(cachePath); err == nil {
+		return cachePath, nil
+	}
 
-	systemCacheDir := filepath.Join(s.cacheDir, "system")
-	if err := os.MkdirAll(systemCacheDir, 0755); err != nil {
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-s.ctx.Done():
+		return "", s.ctx.Err()
+	case s.sem <- struct{}{}:
+	}
+	defer func() { <-s.sem }()
+	if ctx.Err() != nil || s.ctx.Err() != nil {
+		return "", context.Canceled
+	}
+	// Warmup and a simultaneous interactive request can share a render.
+	// Do not attach the shared render to the warmup's cancellation scope.
+	_, err, _ = s.sf.Do("disk:"+cachePath, func() (any, error) {
+		if _, err := os.Stat(cachePath); err == nil {
+			return cachePath, nil
+		}
+		return s.generateThumbnailFromFile(sourcePath, cachePath)
+	})
+	if err != nil {
 		return "", err
 	}
-
-	key := sourcePath + "|" + fi.ModTime().Format(time.RFC3339Nano)
-	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
-	cachePath := filepath.Join(systemCacheDir, hash+".jpg")
-
-	if _, err := os.Stat(cachePath); err == nil {
-		return cachePath, nil
-	}
-
-	// Acquire semaphore slot for CPU-intensive rendering
-	s.sem <- struct{}{}
-	defer func() { <-s.sem }()
-
-	// Double-check cache in case it was generated while waiting
-	if _, err := os.Stat(cachePath); err == nil {
-		return cachePath, nil
-	}
-
-	return s.generateThumbnailFromFile(sourcePath, cachePath)
+	return cachePath, nil
 }
 
-// PreGenerateThumbnails 后台预热缩略图，采用 Round 32 Task 6 的分层策略：
-//   - Tier 1 (hotDirs 中的目录)：最高优先级，优先入队。
-//   - Tier 2 (scanRoots 根目录的直接文件)：浏览入口，其次入队。
-//   - Tier 3 (其他)：跳过预热，依赖懒生成（首次访问时 generateBytesVia 触发）。
-//
-// hotDirs 是 hotDirs.Top(N) 返回的目录集合（来自 hotDirTracker，per-directory
-// 聚合）。scanRoots 是配置的扫描根列表（cfg.Scan.GetRoots()）；只有恰好位于
-// 某个根目录下的直接文件（filepath.Dir(f.Path) == filepath.Clean(root)）才算
-// Tier 2，深层路径仍走 Tier 3。
-//
-// 已缓存的文件（disk cache 命中）依然在入队阶段被跳过。
-//
-// 保留 B1.2 的 CPU 友好特性：
-//  1. numWorkers = NumCPU/4，保留 CPU 给交互请求
-//  2. 每 5 个文件退让 100ms，让出 sem 给交互请求
+// PreGenerateThumbnails prioritizes hot directories, then direct children
+// of scan roots. All other files stay lazy and need no filesystem calls.
 func (s *ThumbnailService) PreGenerateThumbnails(
 	files []models.MediaFile,
 	ctx context.Context,
 	hotDirs map[string]struct{},
 	scanRoots []string,
 ) {
-	hasFFmpeg := s.HasFFmpeg()
-
-	// 预先把 scanRoots 归一化为 filepath.Clean 形式，避免每个文件都重复 Clean。
-	cleanRoots := make([]string, 0, len(scanRoots))
-	for _, r := range scanRoots {
-		if r == "" {
-			continue
-		}
-		cleanRoots = append(cleanRoots, filepath.Clean(r))
-	}
-
-	// 入队阶段：过滤 MediaType + 跳过已缓存 + 按 Tier 决定是否入队。
-	// Tier 3 不再追加到任何队列 —— 这是冷启动加速的核心。
-	var queue []models.MediaFile
-	for _, f := range files {
-		switch f.MediaType {
-		case "image":
-			// ok
-		case "video":
-			if !hasFFmpeg {
-				continue
+	paths := s.warmupPaths(ctx, files, hotDirs, scanRoots)
+	workers := min(len(paths), max(1, runtime.NumCPU()/4))
+	var next atomic.Uint64
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for count := 1; ctx.Err() == nil && s.ctx.Err() == nil; count++ {
+				i := next.Add(1) - 1
+				if i >= uint64(len(paths)) {
+					return
+				}
+				// Yield to interactive work every five files.
+				if count%5 == 0 {
+					select {
+					case <-ctx.Done():
+						return
+					case <-s.ctx.Done():
+						return
+					case <-time.After(100 * time.Millisecond):
+					}
+				}
+				_, _ = s.generateThumbnail(ctx, paths[i], s.cacheDir)
 			}
-		default:
+		})
+	}
+	wg.Wait()
+}
+
+func (s *ThumbnailService) warmupPaths(ctx context.Context, files []models.MediaFile, hotDirs map[string]struct{}, scanRoots []string) []string {
+	if ctx.Err() != nil || s.ctx.Err() != nil {
+		return nil
+	}
+	hot := make(map[string]struct{}, len(hotDirs))
+	for dir := range hotDirs {
+		hot[PathKey(dir)] = struct{}{}
+	}
+	roots := make(map[string]struct{}, len(scanRoots))
+	for _, root := range scanRoots {
+		if root != "" {
+			roots[PathKey(root)] = struct{}{}
+		}
+	}
+	hasFFmpeg := sync.OnceValue(s.HasFFmpeg)
+	var priority, regular []string
+	// Scans return paths in sorted order. Normalize once per directory
+	// run, including case folding on Windows.
+	var lastDir string
+	var haveDir, isHot, isRoot bool
+	for i := range files {
+		if ctx.Err() != nil || s.ctx.Err() != nil {
+			return nil
+		}
+		f := &files[i]
+		if f.MediaType != "image" && f.MediaType != "video" {
 			continue
 		}
-
-		// 跳过已缓存（从 worker 内部前移到入队阶段，减少 goroutine churn）
+		dir, _ := filepath.Split(f.Path)
+		if !haveDir || dir != lastDir {
+			haveDir, lastDir = true, dir
+			key := PathKey(dir)
+			_, isHot = hot[key]
+			_, isRoot = roots[key]
+		}
+		if !isHot && !isRoot {
+			continue
+		}
+		if f.MediaType == "video" && !hasFFmpeg() {
+			continue
+		}
 		fi, err := os.Stat(f.Path)
 		if err != nil {
 			continue
 		}
-		cachePath := s.GetThumbnailPath(f.Path, fi.ModTime())
-		if _, err := os.Stat(cachePath); err == nil {
+		if _, err := os.Stat(s.GetThumbnailPath(f.Path, fi.ModTime())); err == nil {
 			continue
 		}
-
-		dir := filepath.Dir(f.Path)
-		_, isHot := hotDirs[dir]
-		isTier2 := false
-		for _, root := range cleanRoots {
-			if dir == root {
-				isTier2 = true
-				break
-			}
-		}
-
-		// Tier 1 (hot) 与 Tier 2 (scanRoots 直接子文件) 入队；
-		// Tier 3 (其他) continue，留给懒生成。
-		if isHot || isTier2 {
-			queue = append(queue, f)
+		if isHot {
+			priority = append(priority, f.Path)
+		} else {
+			regular = append(regular, f.Path)
 		}
 	}
-
-	if len(queue) == 0 {
-		return
+	if len(priority) == 0 {
+		return regular
 	}
-
-	// B1.2: 从 NumCPU/2 降到 NumCPU/4，保留 CPU 给交互请求
-	numWorkers := runtime.NumCPU() / 4
-	if numWorkers < 1 {
-		numWorkers = 1
-	}
-
-	jobs := make(chan models.MediaFile, len(queue))
-	for _, img := range queue {
-		jobs <- img
-	}
-	close(jobs)
-
-	var wg sync.WaitGroup
-	for i := 0; i < numWorkers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			var count int
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case img, ok := <-jobs:
-					if !ok {
-						return
-					}
-
-					// B1.2: 每 5 个文件退让 100ms，让出 sem 给交互请求
-					count++
-					if count%5 == 0 {
-						select {
-						case <-ctx.Done():
-							return
-						case <-time.After(100 * time.Millisecond):
-						}
-					}
-
-					_, _ = s.GenerateThumbnail(img.Path)
-				}
-			}
-		}()
-	}
-	wg.Wait()
+	return append(priority, regular...)
 }
 
 // generateBytesVia returns the JPEG bytes for [sourcePath], serving from
@@ -587,6 +571,9 @@ func (s *ThumbnailService) generateBytesVia(
 	// 慢路径：用 cacheKey（含 modTime）作为 singleflight key。文件被替换后
 	// modTime 变化 → key 变化 → 新 leader 重新生成，不会串版本。
 	val, err, _ := s.sf.Do(cacheKey, func() (interface{}, error) {
+		if cached, ok := s.memCache.Get(cacheKey); ok {
+			return cached, nil
+		}
 		cachePath, err := genFunc(sourcePath)
 		if err != nil {
 			return nil, err
