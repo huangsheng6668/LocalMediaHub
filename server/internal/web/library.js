@@ -270,7 +270,7 @@ export function reportState(path, payload = {}) {
             last_read_at: lastReadAt,
             read_seconds_delta: readSecondsDelta,
         }),
-    }).catch(() => {}); // 静默：下次保存重试
+    }).then(() => true, () => false); // The reader can retry silently. Migration checks every result.
 }
 
 export async function migrateLocalProgress() {
@@ -295,7 +295,7 @@ export async function migrateLocalProgress() {
     } catch (e) {
         return;
     }
-    await runWithConcurrency(entries.map(({ path, prog }) => () => {
+    const uploaded = await runWithConcurrency(entries.map(({ path, prog }) => () => {
         // 服务端 lastReadAt 守卫保证陈旧/重复上报 no-op；percent 无法本地重构，传 0（下次阅读会更新）
         return reportState(path, {
             chapterIndex: prog.chapterIndex || 0,
@@ -305,6 +305,7 @@ export async function migrateLocalProgress() {
             lastReadAt: prog.lastReadAt,
         });
     }), 6);
+    if (!uploaded.every(Boolean)) return;
     try {
         localStorage.setItem('library_migrated_v1', '1');
     } catch (e) {}

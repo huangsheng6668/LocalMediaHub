@@ -206,3 +206,54 @@ test('escapeHtml is exported from utils.js, not api.js', async () => {
     const api = await import('./api.js');
     assert.equal(api.escapeHtml, undefined, 'api.js must not re-export escapeHtml');
 });
+
+test('apiRequest: timeout covers the response body even with caller cancellation enabled', async () => {
+    setupJsdom();
+    const { apiRequest } = await import('./api.js');
+    try {
+        for (const status of [200, 500]) {
+            const caller = new AbortController();
+            const stall = async (_url, { signal }) => ({
+                ok: status === 200, status,
+                json: () => new Promise((_, reject) => {
+                    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+                }),
+            });
+            await assert.rejects(
+                withFetch(stall, () => apiRequest('/api/v1/book?path=private', { signal: caller.signal, timeoutMs: 20 })),
+                err => /请求超时/.test(err.message) && !err.message.includes('private'),
+            );
+            assert.equal(caller.signal.aborted, false);
+        }
+    } finally { teardownJsdom(); }
+});
+
+test('apiRequest: an aborted caller is not misreported as a timeout or a new login prompt', async () => {
+    setupJsdom();
+    const { apiRequest, AUTH_REQUIRED_EVENT } = await import('./api.js');
+    const caller = new AbortController();
+    let prompts = 0;
+    window.addEventListener(AUTH_REQUIRED_EVENT, () => prompts++);
+    try {
+        await assert.rejects(withFetch(async () => {
+            caller.abort();
+            return fakeResponse('{}', 401);
+        }, () => apiRequest('/api/v1/folders', { signal: caller.signal })), { name: 'AbortError' });
+        assert.equal(prompts, 0);
+    } finally { teardownJsdom(); }
+});
+
+test('apiRequest: refuses non-API destinations before sending the bearer header', async () => {
+    setupJsdom();
+    const { apiRequest, setAuthToken } = await import('./api.js');
+    setAuthToken('private');
+    let calls = 0;
+    try {
+        await withFetch(async () => { calls++; return fakeResponse('{}'); }, async () => {
+            for (const path of ['https://example.org/api/v1/test', '//example.org/api/v1/other', '/other?url=/api/v1/test']) {
+                await assert.rejects(apiRequest(path), /API/);
+            }
+        });
+        assert.equal(calls, 0);
+    } finally { setAuthToken(''); teardownJsdom(); }
+});

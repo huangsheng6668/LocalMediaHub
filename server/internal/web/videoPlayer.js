@@ -14,15 +14,6 @@ import {
 } from './hlsCompat.js';
 import { openModalFocus, closeModalFocus } from './modalFocus.js';
 
-// <video> tags cannot send Authorization headers, so auth-gated stream URLs
-// (/api/v1/media/stream, /api/v1/system/stream) carry the bearer token as a
-// ?token= query parameter (server redacts it from access logs; the page's
-// Referrer-Policy: no-referrer keeps it out of referers). The public
-// /api/v1/videos/*/stream route needs no token.
-function withVideoAuthToken(url) {
-    return withMediaAuthToken(url);
-}
-
 // Module-scoped player state (shared across the player's internal helpers).
 let controlsTimeout;
 let lastProgressSaveMs = 0;
@@ -149,7 +140,6 @@ function applySource(url, strategy, seekSec) {
     video.currentTime = targetSeek;
 
     if (strategy === 'hlsjs') {
-        const token = getAuthToken();
         hls = new window.Hls({
             startPosition: targetSeek,
             // LAN-optimized buffer tuning: larger forward buffer for smooth
@@ -160,7 +150,8 @@ function applySource(url, strategy, seekSec) {
             backBufferLength: 30,      // keep 30s behind playhead for native back-seek
             maxBufferSize: 96 * 1024 * 1024, // default 60MB caps 60s at high-bitrate transcodes
             lowLatencyMode: false,     // not live streaming; avoid LL-HLS overhead
-            xhrSetup: (xhr) => {
+            xhrSetup: (xhr, requestUrl) => {
+                const token = getAuthToken(requestUrl);
                 if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
             },
         });
@@ -213,7 +204,7 @@ function applySource(url, strategy, seekSec) {
         }
         return;
     }
-    video.src = withVideoAuthToken(url);
+    video.src = withMediaAuthToken(url);
     video.load();
     if (targetSeek > 0) {
         video.addEventListener('loadedmetadata', function seekOnce() {
@@ -273,12 +264,14 @@ async function startHlsPlayback(file, seekSec) {
 // on disk, so the old frame only disappears for the MSE handover instead of
 // for the whole transcode startup.
 async function prewarmHlsPlaylist(file, startSec) {
-    const token = getAuthToken();
+    const url = buildHlsPlaylistUrl(state.apiBase, file.path, startSec);
+    const token = getAuthToken(url);
     const controller = new AbortController();
     prewarmController = controller;
     const timer = setTimeout(() => controller.abort(), 10000);
     try {
-        const res = await fetch(buildHlsPlaylistUrl(state.apiBase, file.path, startSec), {
+        const res = await fetch(url, {
+            mode: 'same-origin',
             headers: token ? { Authorization: 'Bearer ' + token } : {},
             cache: 'no-store',
             signal: controller.signal,

@@ -320,6 +320,7 @@ test('markStatus: sends status PUT and resets cache key for fresh decorations', 
 });
 
 test('fetchState and reportState', async () => {
+    setupJsdom();
     const calls = [];
     global.fetch = async (url, opts) => {
         calls.push({ url, method: opts?.method, body: opts?.body ? JSON.parse(opts.body) : null });
@@ -354,6 +355,7 @@ test('fetchState and reportState', async () => {
         assert.equal(calls[2].body.read_seconds_delta, 30);
     } finally {
         delete global.fetch;
+        teardownJsdom();
     }
 });
 
@@ -692,3 +694,25 @@ test('markStatus forwards onFilterableChange when status filter is active', asyn
 });
 
 
+
+test('incomplete local progress migration retries at the next connection', async () => {
+    setupJsdom();
+    try {
+        for (const title of ['a', 'b']) {
+            localStorage.setItem('book_progress:/' + title + '.txt', JSON.stringify({ lastReadAt: 123 }));
+        }
+        let retry = false;
+        global.fetch = async (_url, opts) => {
+            if (!retry && JSON.parse(opts.body).path === '/b.txt') return Response.json({}, { status: 503 });
+            return new Response(null, { status: 204 });
+        };
+        await migrateLocalProgress();
+        assert.equal(localStorage.getItem('library_migrated_v1'), null);
+        retry = true;
+        await migrateLocalProgress();
+        assert.equal(localStorage.getItem('library_migrated_v1'), '1');
+    } finally {
+        delete global.fetch;
+        teardownJsdom();
+    }
+});

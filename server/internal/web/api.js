@@ -10,65 +10,71 @@ export const AUTH_REQUIRED_EVENT = 'lmh:auth-required';
 // promise simply never settles.
 export const DEFAULT_TIMEOUT_MS = 30000;
 
-export async function apiRequest(url, options = {}) {
-    // Inject Authorization header if we have a token.
-    const finalOptions = { ...options };
-    if (state.authToken) {
-        finalOptions.headers = {
-            ...(finalOptions.headers || {}),
-            'Authorization': `Bearer ${state.authToken}`,
-        };
-    }
+// Use the same URL resolution as fetch, images and the media player. String
+// prefix checks alone miss scheme-relative URLs and normalize paths too late.
+function localAPI(url) {
+    if (!url || typeof url !== 'string') return null;
+    try {
+        const target = new URL(url, document.baseURI);
+        if (target.origin === window.location.origin &&
+            (target.protocol === 'http:' || target.protocol === 'https:') &&
+            !target.username && !target.password && target.pathname.startsWith('/api/v1/')) {
+            return target;
+        }
+    } catch { /* malformed URL */ }
+    return null;
+}
 
-    // Callers may override the budget (long scans) or pass their own signal to
-    // cancel (e.g. a superseded search). An explicit signal wins: we must not
-    // hijack a controller the caller owns.
-    const timeoutMs = typeof finalOptions.timeoutMs === 'number' ? finalOptions.timeoutMs : DEFAULT_TIMEOUT_MS;
-    delete finalOptions.timeoutMs;
-    let timer = null;
+export async function apiRequest(url, options = {}) {
+    if (!localAPI(url)) throw new Error('仅允许请求当前服务的 API');
+    const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: caller, ...request } = options;
+    const token = state.authToken;
+    if (token) request.headers = { ...request.headers, Authorization: `Bearer ${token}` };
+
+    // Forward cancellation without aborting the caller's controller. Keep the
+    // timer alive until JSON parsing settles, including on error responses.
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const cancel = () => controller.abort(caller.reason);
+    if (caller?.aborted) cancel();
+    else caller?.addEventListener('abort', cancel, { once: true });
     let timedOut = false;
-    if (!finalOptions.signal && timeoutMs > 0) {
-        const controller = new AbortController();
-        finalOptions.signal = controller.signal;
-        timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
-    }
+    const timer = timeoutMs > 0 ? setTimeout(() => {
+        if (signal.aborted) return;
+        timedOut = true;
+        controller.abort();
+    }, timeoutMs) : null;
 
     try {
-        const res = await fetch(url, finalOptions);
-
+        if (signal.aborted) throw signal.reason;
+        const res = await fetch(url, { ...request, mode: 'same-origin', signal });
+        if (signal.aborted) throw signal.reason;
         if (res.status === 401) {
-            // Trigger modal — app.js listens and re-prompts the user.
-            // window.CustomEvent (not the bare global) so the event is built from
-            // the same realm as the target it is dispatched on — under jsdom the
-            // ambient CustomEvent is a different class and dispatchEvent rejects it.
-            window.dispatchEvent(new window.CustomEvent(AUTH_REQUIRED_EVENT, { detail: { url } }));
-            throw new Error('Authentication required');
+            // Ignore late failures for an old token after a successful retry.
+            if (token === state.authToken) {
+                window.dispatchEvent(new window.CustomEvent(AUTH_REQUIRED_EVENT));
+            }
+            throw Object.assign(new Error('Authentication required'), { status: 401 });
         }
 
         if (!res.ok) {
-            let errorMsg = `HTTP Error ${res.status}`;
+            let message = `HTTP Error ${res.status}`;
             try {
-                const errData = await res.json();
-                if (errData && errData.error) errorMsg = errData.error;
-            } catch (_) {}
-            throw new Error(errorMsg);
+                const body = await res.json();
+                if (body?.error) message = body.error;
+            } catch (err) {
+                if (signal.aborted) throw err;
+            }
+            throw Object.assign(new Error(message), { status: res.status });
         }
-
-        // 204 No Content / 205 Reset Content carry no body by definition, and the
-        // API does use them (tag deletion answers 204). Calling res.json() there
-        // threw a SyntaxError, which callers saw as a spurious failure.
         if (res.status === 204 || res.status === 205) return null;
-
-        return res.json();
+        return await res.json();
     } catch (err) {
-        // Only rewrite the abort we caused ourselves; a caller-initiated abort
-        // must stay an AbortError so its own handling keeps working.
-        if (timedOut && err && err.name === 'AbortError') {
-            throw new Error(`请求超时（${timeoutMs / 1000}s）：${url}`);
-        }
+        if (timedOut) throw new Error(`请求超时（${timeoutMs / 1000}s）`);
         throw err;
     } finally {
         if (timer !== null) clearTimeout(timer);
+        caller?.removeEventListener('abort', cancel);
     }
 }
 
@@ -102,21 +108,20 @@ export async function getBookChapter(path, index) {
     return data;
 }
 
-// getAuthToken exposes the current bearer token so non-fetch consumers (e.g.
-// <img src=...> tags, which cannot set Authorization headers) can append it
-// as a query param. Returns '' when no token is configured (open-auth mode).
-export function getAuthToken() {
-    return state.authToken || '';
+// hls.js resolves segment URLs independently of the original playlist.
+export function getAuthToken(url) {
+    return state.authToken && localAPI(url) ? state.authToken : '';
 }
 
 export function withMediaAuthToken(url) {
-    if (!url || typeof url !== 'string') return url;
-    const token = getAuthToken();
+    const token = state.authToken;
     if (!token) return url;
-    if (!url.includes('/api/v1/')) return url;
-    if (/^https?:\/\//i.test(url) && typeof window !== 'undefined' && window.location?.origin) {
-        if (!url.startsWith(window.location.origin + '/')) return url;
-    }
-    if (/[?&](token|sig)=/.test(url)) return url;
-    return url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token);
+    const target = localAPI(url);
+    if (!target || target.searchParams.has('token') || target.searchParams.has('sig')) return url;
+
+    // Preserve already-encoded paths and query values exactly.
+    const hash = url.indexOf('#');
+    const base = hash === -1 ? url : url.slice(0, hash);
+    const fragment = hash === -1 ? '' : url.slice(hash);
+    return base + (base.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token) + fragment;
 }
