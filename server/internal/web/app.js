@@ -114,6 +114,13 @@ window.addEventListener('hashchange', () => {
     route();
 });
 
+// Completion can arrive after navigation or after a different video opens.
+function onDeleted(path) {
+    if (state.playingFile?.path === path) elements.btnCloseVideoModal.click();
+    if (state.activeTab === 'dashboard') renderDashboard();
+    if (state.activeTab === 'browser') browsePath(state.currentPath, true);
+}
+
 // Set up Event Listeners
 function setupEventListeners() {
     // 各视图模块的监听器注册互相独立：任一模块因元素缺失或异常抛错，不应中断
@@ -135,13 +142,13 @@ function setupEventListeners() {
     safeSetup('scrollNav', () => initScrollNav());
 
     // Browser-view module listeners (search, grid clicks, breadcrumbs, thumbnail fallback)
-    safeSetup('browserView', () => setupBrowserListeners(elements));
+    safeSetup('browserView', () => setupBrowserListeners(elements, onDeleted));
 
     // Dashboard module listeners (recent items click)
     safeSetup('dashboard', () => setupDashboardListeners(elements));
 
     // Video player module listeners (modal open/close, controls, keyboard shortcuts)
-    safeSetup('videoPlayer', () => setupVideoPlayerListeners(elements));
+    safeSetup('videoPlayer', () => setupVideoPlayerListeners(elements, onDeleted));
 
     // Lightbox module listeners (image modal close/nav, stitch mode, keyboard shortcuts)
     safeSetup('lightbox', () => setupLightboxListeners(elements));

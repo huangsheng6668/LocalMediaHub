@@ -259,7 +259,7 @@ export function browsePath(path, bypassCache = false) {
 }
 
 // Delegated click dispatcher for the browser grid
-function onBrowserListClick(e) {
+function onBrowserListClick(e, onDeleted) {
     const actionEl = e.target.closest('[data-action]');
     if (!actionEl) return;
     const action = actionEl.dataset.action;
@@ -302,9 +302,9 @@ function onBrowserListClick(e) {
         showToast('暂不支持该格式（仅支持 .txt / .epub）', 'info');
 
     } else if (action === 'delete-folder') {
-        if (targetFolder) deleteFolder(targetFolder);
+        if (targetFolder && clickedPath === targetFolder.path) deleteFolder(targetFolder, onDeleted);
     } else if (action === 'delete-file') {
-        if (targetFile) deleteMediaFile(targetFile);
+        if (targetFile && clickedPath === targetFile.path) deleteMediaFile(targetFile, onDeleted);
     }
 }
 
@@ -596,7 +596,7 @@ function setupLayout(list) {
     });
 }
 
-export function setupBrowserListeners(elements) {
+export function setupBrowserListeners(elements, onDeleted) {
     setupLayout(elements.browserList);
     initScrollMemory(document.querySelector('.view-container'));
 
@@ -677,7 +677,7 @@ export function setupBrowserListeners(elements) {
     });
 
     // Delegated click handling for browser list (folders, files, roots, drives)
-    elements?.browserList?.addEventListener('click', onBrowserListClick);
+    elements?.browserList?.addEventListener('click', e => onBrowserListClick(e, onDeleted));
 
     // 卡片是 div（role="button" + tabindex="0"），需要显式键盘支持才能被 Tab
     // 到达并用 Enter / Space 激活 —— 此前键盘用户完全无法操作媒体网格。
@@ -689,7 +689,7 @@ export function setupBrowserListeners(elements) {
         if (!card || card !== e.target) return;
         if (card.tagName === 'BUTTON') return;
         e.preventDefault(); // Space 的默认行为是滚动页面
-        onBrowserListClick({ target: card });
+        onBrowserListClick({ target: card }, onDeleted);
     });
 
     // Delegated click handling for breadcrumbs

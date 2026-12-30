@@ -553,7 +553,7 @@ function fallbackToTranscode(message) {
 }
 
 // All video-player-related event listener registrations (moved from setupEventListeners).
-export function setupVideoPlayerListeners(elements) {
+export function setupVideoPlayerListeners(elements, onDeleted) {
     elements.btnVideoRetry.addEventListener('click', () => recovery.retryNow());
     // Close Video Modal
     elements.btnCloseVideoModal.addEventListener('click', () => {
@@ -603,7 +603,7 @@ export function setupVideoPlayerListeners(elements) {
     // Delete Video inside Video Modal
     elements.btnVideoDelete.addEventListener('click', () => {
         if (state.playingFile) {
-            deleteMediaFile(state.playingFile);
+            deleteMediaFile(state.playingFile, onDeleted);
         }
     });
 
