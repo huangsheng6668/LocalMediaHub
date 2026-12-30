@@ -25,7 +25,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
+import okhttp3.HttpUrl
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -84,19 +86,12 @@ class ConnectionViewModel @Inject constructor(
     private var resolveQueue: Channel<NsdServiceInfo>? = null
     private var resolveWorkerJob: Job? = null
 
-    // Round 29 fix (final review Finding 2): On app restart ServerConfig._token
-    // starts empty even though DataStore has the persisted token, so the
-    // AuthInterceptor would send no Authorization header and every protected
-    // call would 401 until the user re-entered the token. We `collect` (not
-    // `first`) the authToken flow so ServerConfig also stays in sync if the
-    // token changes via another code path (e.g. re-entered from
-    // ConnectionScreen). ConnectionViewModel is constructed early at app
-    // startup (it is observed by the launch screen), so this seeds the token
-    // before the first protected API call.
+    private var connectionJob: Job? = null
+
     init {
         viewModelScope.launch {
-            serverConfigStore.authToken.collect { token ->
-                serverConfig.setToken(token)
+            serverConfigStore.connection.collect { saved ->
+                serverConfig.setConnection(saved.url, saved.token)
             }
         }
     }
@@ -124,74 +119,44 @@ class ConnectionViewModel @Inject constructor(
         } catch (_: Exception) {}
     }
 
-    fun testConnection(ip: String, port: String) {
-        if (ip.isBlank()) {
-            _connectionState.value = ConnectionState.Error("IP address cannot be empty")
-            return
-        }
+    fun testConnection(ip: String, port: String, token: String? = null) {
+        connectionJob?.cancel()
         val portInt = port.toIntOrNull()
         if (portInt == null || portInt !in 1..65535) {
             _connectionState.value = ConnectionState.Error("Port must be 1-65535")
             return
         }
-
-        viewModelScope.launch {
+        val host = try {
+            HttpUrl.Builder().scheme("http").host(ip.trim()).port(portInt).build().host
+        } catch (_: IllegalArgumentException) {
+            _connectionState.value = ConnectionState.Error("Invalid server address")
+            return
+        }
+        val address = if (':' in host) "[$host]" else host
+        val url = "http://$address:$portInt"
+        connectionJob = viewModelScope.launch {
             _connectionState.value = ConnectionState.Testing
             try {
-                val url = "http://$ip:$port"
-                serverConfig.setBaseUrl(url)
-                when (val result = repository.healthCheck()) {
+                // A failed or superseded probe must leave the current origin and keys intact.
+                when (val result = repository.healthCheck(url)) {
                     is NetworkResult.Success -> {
-                        serverConfigStore.saveServerConfig(ip, port)
-                        // Zero-touch pairing: if no token is stored yet and the
-                        // server has lan_pairing enabled, fetch it now so HTTP
-                        // auth AND the BLE handshake key configure themselves.
-                        tryPairIfTokenless()
+                        val saved = serverConfigStore.connection.first().takeIf { it.url == url }
+                        val bearer = token?.trim() ?: saved?.token.orEmpty()
+                        val ble = saved?.bleToken.orEmpty()
+                        val grant = if (bearer.isBlank() && ble.isBlank()) repository.tryLanPairing(url) else null
+                        val activeToken = grant?.token ?: bearer
+                        serverConfigStore.saveServerConfig(address, portInt.toString(), activeToken, grant?.bleToken ?: ble)
+                        serverConfig.setConnection(url, activeToken)
                         _connectionState.value = ConnectionState.Connected(url)
                     }
-                    is NetworkResult.Error -> {
-                        _connectionState.value = ConnectionState.Error(result.message)
-                    }
-                    is NetworkResult.Loading -> {}
+                    is NetworkResult.Error -> _connectionState.value = ConnectionState.Error(result.message)
+                    NetworkResult.Loading -> Unit
                 }
-            } catch (e: Exception) {
-                _connectionState.value = ConnectionState.Error(
-                    e.message ?: getApplication<Application>().getString(R.string.error_unknown)
-                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _connectionState.value = ConnectionState.Error(getApplication<Application>().getString(R.string.error_unknown))
             }
-        }
-    }
-
-    /**
-     * Zero-touch pairing helper: fetches the token material via
-     * POST /api/v1/pair when nothing is stored yet and the server opted
-     * into `server.lan_pairing`. Saves the HTTP bearer token AND the
-     * dedicated BLE key (ble_token) when the response carries them.
-     * Silent by design — a null result (pairing disabled / unreachable)
-     * simply leaves manual token entry as-is.
-     */
-    private suspend fun tryPairIfTokenless() {
-        try {
-            val storedToken = serverConfigStore.authToken.firstOrNull()
-            val storedBleToken = serverConfigStore.bleToken.firstOrNull()
-            if (storedToken.isNullOrBlank() && storedBleToken.isNullOrBlank()) {
-                val granted = repository.tryLanPairing() ?: return
-                granted.token?.takeIf { it.isNotBlank() }?.let {
-                    serverConfigStore.saveAuthToken(it)
-                    serverConfig.setToken(it)
-                }
-                granted.bleToken?.takeIf { it.isNotBlank() }?.let {
-                    serverConfigStore.saveBleToken(it)
-                }
-            }
-        } catch (_: Exception) {
-        }
-    }
-
-    fun saveToken(token: String) {
-        viewModelScope.launch {
-            serverConfigStore.saveAuthToken(token.trim())
-            serverConfig.setToken(token.trim())
         }
     }
 

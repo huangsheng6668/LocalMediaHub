@@ -6,26 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Hilt singleton holding the current server base URL + bearer token.
- *
- * Round 29 (Phase 1 Bearer Token auth) changes:
- * - Removed `httpClient: OkHttpClient` from the constructor. The shared
- *   OkHttpClient is now built by [OkHttpModule] with an [AuthInterceptor]
- *   that reads the token from this class via `getTokenSnapshot()`. Letting
- *   ServerConfig depend on OkHttpClient (its previous constructor param)
- *   formed a Hilt cycle: provideOkHttpClient -> ServerConfig -> OkHttpClient.
- *   Callers needing a derived client now inject `OkHttpClient` directly via
- *   Hilt (e.g. `ConnectionViewModel` already does this).
- * - Added `token: StateFlow<String>` + [setToken] / [getTokenSnapshot]. The
- *   token is NOT auto-seeded from DataStore here (mirrors the `_baseUrl`
- *   pattern); the connection form / settings screen calls [setToken] after
- *   the user enters or loads a token. Task 8 wires the DataStore -> StateFlow
- *   sync at app startup.
- *
- * The Retrofit dependency is removed entirely — all API calls use
- * OkHttp + Gson directly (see MediaRepository).
- */
+/** Keep the URL and bearer value under one lock for the shared HTTP interceptor. */
 @Singleton
 class ServerConfig @Inject constructor() {
     private val _baseUrl = MutableStateFlow("")
@@ -43,9 +24,17 @@ class ServerConfig @Inject constructor() {
     fun setBaseUrl(url: String) {
         val normalized = url.trimEnd('/')
         if (normalized != _baseUrl.value) {
+            // A candidate must never inherit the previous host's credentials.
             mediaVersion++
+            _token.value = ""
             _baseUrl.value = normalized
         }
+    }
+
+    @Synchronized
+    internal fun setConnection(url: String, token: String) {
+        setBaseUrl(url)
+        setToken(token)
     }
 
     @Synchronized

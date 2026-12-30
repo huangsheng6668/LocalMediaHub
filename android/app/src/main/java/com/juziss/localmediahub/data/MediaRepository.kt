@@ -102,6 +102,12 @@ class MediaRepository @Inject constructor(
     suspend fun tryLanPairing(): LanPairGrant? =
         requests.pairing()?.let(LanPairGrant::parse)
 
+    /** Probe a candidate before committing it to the active authenticated session. */
+    internal suspend fun healthCheck(candidate: String) = requests.health(candidate)
+
+    internal suspend fun tryLanPairing(candidate: String): LanPairGrant? =
+        requests.pairing(candidate)?.let(LanPairGrant::parse)
+
     suspend fun getTags(): NetworkResult<List<Tag>> =
         library.getTags()
 

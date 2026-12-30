@@ -69,7 +69,10 @@ internal class LibraryApi(private val http: MediaHttp) {
         if (paths.isEmpty()) return NetworkResult.Success(DecorationsResponse())
         val states = mutableMapOf<String, DecorationBadge>()
         val favorites = mutableListOf<String>()
-        for (chunk in paths.chunked(500)) {
+        // Keep only a view of the current request rather than copying every
+        // path into batches before the first network response.
+        for (start in paths.indices step 500) {
+            val chunk = paths.subList(start, minOf(start + 500, paths.size))
             val result = http.post<DecorationsResponse>(
                 "library/decorations", mapOf("paths" to chunk), DecorationsResponse::class.java,
             )

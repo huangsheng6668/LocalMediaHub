@@ -24,6 +24,9 @@ data class KnownServer(
     val lastConnected: Long = System.currentTimeMillis(),
 )
 
+// Intentionally no generated toString containing the token.
+internal class SavedConnection(val url: String, val token: String, val bleToken: String)
+
 open class ServerConfigStore @Inject constructor(@ApplicationContext private val context: Context) {
 
     companion object {
@@ -52,31 +55,27 @@ open class ServerConfigStore @Inject constructor(@ApplicationContext private val
         prefs[KEY_SERVER_PORT] ?: "8000"
     }
 
-    val authToken: Flow<String> = context.dataStore.data.map { prefs ->
-        val raw = prefs[KEY_AUTH_TOKEN] ?: ""
-        if (raw.isEmpty()) {
-            ""
-        } else {
-            // Stored encrypted since the Keystore hardening. Legacy plaintext
-            // values fail GCM decoding and are returned verbatim, so existing
-            // installs keep working and upgrade on the next save.
-            TokenCrypto.decrypt(raw) ?: raw
-        }
+    private fun decodeToken(value: String?): String {
+        if (value.isNullOrEmpty()) return ""
+        // Older installs may still have a plaintext value.
+        return TokenCrypto.decrypt(value) ?: value
     }
 
-    /**
-     * Dedicated BLE handshake key（对应 server 的 ble.token）。空 = 未配置，
-     * 握手密钥回退到 authToken（与 server 侧 EffectiveToken 规则对称）。
-     * 加密存储路径与 authToken 相同。open 以便测试 fake 覆盖。
-     */
-    open val bleToken: Flow<String> = context.dataStore.data.map { prefs ->
-        val raw = prefs[KEY_BLE_TOKEN] ?: ""
-        if (raw.isEmpty()) {
-            ""
-        } else {
-            TokenCrypto.decrypt(raw) ?: raw
-        }
+    private fun encodeToken(value: String): String =
+        if (value.isEmpty()) "" else TokenCrypto.encrypt(value) ?: value
+
+    /** Read the origin and its secrets from a single DataStore snapshot. */
+    internal val connection: Flow<SavedConnection> = context.dataStore.data.map { prefs ->
+        SavedConnection(
+            prefs[KEY_SERVER_URL].orEmpty(),
+            decodeToken(prefs[KEY_AUTH_TOKEN]),
+            decodeToken(prefs[KEY_BLE_TOKEN]),
+        )
     }
+
+    val authToken: Flow<String> = context.dataStore.data.map { decodeToken(it[KEY_AUTH_TOKEN]) }
+
+    open val bleToken: Flow<String> = context.dataStore.data.map { decodeToken(it[KEY_BLE_TOKEN]) }
 
     val appTheme: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_APP_THEME] ?: "AUTO"
@@ -118,10 +117,22 @@ open class ServerConfigStore @Inject constructor(@ApplicationContext private val
         }
     }
 
-    suspend fun saveServerConfig(ip: String, port: String) {
+    suspend fun saveServerConfig(
+        ip: String,
+        port: String,
+        authToken: String? = null,
+        bleToken: String? = null,
+    ) {
         val url = "http://$ip:$port"
         val server = KnownServer(ip, port)
         context.dataStore.edit { prefs ->
+            if (prefs[KEY_SERVER_URL] != url) {
+                prefs.remove(KEY_AUTH_TOKEN)
+                prefs.remove(KEY_BLE_TOKEN)
+                prefs.remove(KEY_LAST_CONNECTED_BLE_ADDRESS)
+            }
+            if (authToken != null) prefs[KEY_AUTH_TOKEN] = encodeToken(authToken)
+            if (bleToken != null) prefs[KEY_BLE_TOKEN] = encodeToken(bleToken)
             prefs[KEY_SERVER_IP] = ip
             prefs[KEY_SERVER_PORT] = port
             prefs[KEY_SERVER_URL] = url
@@ -138,14 +149,14 @@ open class ServerConfigStore @Inject constructor(@ApplicationContext private val
         context.dataStore.edit { prefs ->
             // Encrypt at rest via an AndroidKeyStore AES-GCM key. Falls back
             // to plaintext only when the platform Keystore is unusable.
-            prefs[KEY_AUTH_TOKEN] = if (token.isEmpty()) "" else (TokenCrypto.encrypt(token) ?: token)
+            prefs[KEY_AUTH_TOKEN] = encodeToken(token)
         }
     }
 
     suspend fun saveBleToken(token: String) {
         context.dataStore.edit { prefs ->
             // 加密路径与 authToken 一致；空串表示清除（回退到 authToken）
-            prefs[KEY_BLE_TOKEN] = if (token.isEmpty()) "" else (TokenCrypto.encrypt(token) ?: token)
+            prefs[KEY_BLE_TOKEN] = encodeToken(token)
         }
     }
 

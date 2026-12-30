@@ -170,8 +170,7 @@ fun ConnectionScreen(
                 onPortChange = { port = it },
                 onTokenChange = { tokenInput = it },
                 onConnect = {
-                    viewModel.saveToken(tokenInput)
-                    viewModel.testConnection(ip, port)
+                    viewModel.testConnection(ip, port, tokenInput)
                 },
             )
  

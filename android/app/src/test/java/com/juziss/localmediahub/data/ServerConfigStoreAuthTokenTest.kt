@@ -99,6 +99,21 @@ class ServerConfigStoreAuthTokenTest {
         }
     }
 
+    @Test fun selectingAnotherOriginClearsCredentialsInTheSameSnapshot() = runBlocking {
+        val store = ServerConfigStore(ApplicationProvider.getApplicationContext())
+        store.clearConfig()
+        store.saveServerConfig("127.0.0.1", "8000", "bearer", "ble")
+        store.saveServerConfig("127.0.0.1", "8000")
+        val original = store.connection.first()
+        assertEquals("bearer", original.token)
+        assertEquals("ble", original.bleToken)
+        store.saveServerConfig("127.0.0.1", "8001")
+        val changed = store.connection.first()
+        assertEquals("http://127.0.0.1:8001", changed.url)
+        assertEquals("", changed.token)
+        assertEquals("", changed.bleToken)
+    }
+
     private fun deleteDatastoreFiles(context: Context) {
         try {
             val datastoreDir = context.filesDir.resolve("datastore")

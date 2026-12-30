@@ -32,27 +32,40 @@ import javax.inject.Singleton
 class AuthInterceptor(
     private val tokenProvider: () -> String,
     private val baseUrlProvider: (() -> String)? = null,
+    private val session: ServerConfig? = null,
 ) : Interceptor {
     constructor(tokenProvider: () -> String) : this(tokenProvider, null)
-    override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
-        val original = chain.request()
+    internal constructor(config: ServerConfig) : this(config::getTokenSnapshot, config::getBaseUrl, config)
+
+    private fun tokenFor(reqUrl: okhttp3.HttpUrl): String {
         val token = tokenProvider()
-        if (token.isEmpty() || original.header("Authorization") != null) {
-            return chain.proceed(original)
-        }
+        if (token.isEmpty()) return ""
         if (baseUrlProvider != null) {
             val baseStr = baseUrlProvider()
             val baseUrl = baseStr.takeIf { it.isNotBlank() }?.toHttpUrlOrNull()
-                ?: return chain.proceed(original)
-            val reqUrl = original.url
+                ?: return ""
             val sameOrigin = reqUrl.scheme.equals(baseUrl.scheme, ignoreCase = true) &&
                 reqUrl.host.equals(baseUrl.host, ignoreCase = true) &&
                 reqUrl.port == baseUrl.port
-            if (!sameOrigin) {
-                return chain.proceed(original)
-            }
+            if (!sameOrigin) return ""
+        }
+        return token
+    }
+
+    override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
+        val original = chain.request()
+        if (original.header("Authorization") != null) return chain.proceed(original)
+        // Never combine a token read before a server switch with the new origin.
+        val token = if (session == null) tokenFor(original.url) else synchronized(session) { tokenFor(original.url) }
+        if (token.isEmpty()) return chain.proceed(original)
+        // Reject invalid pairing or manual values without exposing them in
+        // OkHttp's header validation exception on its dispatcher thread.
+        if (token.any { it.code !in 0x20..0x7e }) {
+            throw java.net.ProtocolException("Invalid authorization value")
         }
         val request = original.newBuilder()
+            // The shared disk cache keys by URL and cannot identify the active account.
+            .header("Cache-Control", "no-cache, no-store")
             .header("Authorization", "Bearer $token")
             .build()
         return chain.proceed(request)
@@ -106,12 +119,7 @@ object OkHttpModule {
             .writeTimeout(30, TimeUnit.SECONDS)
             .dispatcher(dispatcher)
             .connectionPool(ConnectionPool(MAX_IDLE_CONNECTIONS, KEEP_ALIVE_MINUTES, TimeUnit.MINUTES))
-            .addInterceptor(
-                AuthInterceptor(
-                    tokenProvider = { serverConfigProvider.get().getTokenSnapshot() },
-                    baseUrlProvider = { serverConfigProvider.get().getBaseUrl() },
-                )
-            )
+            .addInterceptor(AuthInterceptor(serverConfigProvider.get()))
 
         if (BuildConfig.DEBUG) {
             builder.addInterceptor(HttpLoggingInterceptor().apply {
