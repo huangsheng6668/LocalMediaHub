@@ -1,5 +1,6 @@
 package com.juziss.localmediahub.data
 
+import com.juziss.localmediahub.network.AuthInterceptor
 import com.juziss.localmediahub.network.NetworkResult
 import com.juziss.localmediahub.network.ServerConfig
 import kotlinx.coroutines.runBlocking
@@ -24,16 +25,17 @@ class BleApiTest {
 
     private lateinit var server: MockWebServer
     private lateinit var api: BleApi
+    private lateinit var serverConfig: ServerConfig
 
     @Before
     fun setUp() {
         server = MockWebServer()
         server.start()
-        val serverConfig = ServerConfig().apply {
+        serverConfig = ServerConfig().apply {
             setBaseUrl(server.url("/").toString().trimEnd('/'))
             setToken("test-token")
         }
-        api = BleApi(OkHttpClient(), serverConfig)
+        api = BleApi(OkHttpClient.Builder().addInterceptor(AuthInterceptor(serverConfig)).build(), serverConfig)
     }
 
     @After
@@ -89,5 +91,38 @@ class BleApiTest {
         val result = api.send("ping")
         assertTrue("expected Error, got $result", result is NetworkResult.Error)
         assertEquals("timeout", (result as NetworkResult.Error).message)
+    }
+
+    @Test
+    fun usesSharedAuthAndSendsNoHeaderInOpenMode() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"connected":true}"""))
+        api.connect("abc")
+        val connect = server.takeRequest()
+        assertEquals("Bearer test-token", connect.getHeader("Authorization"))
+        assertEquals("no-cache, no-store", connect.getHeader("Cache-Control"))
+        assertEquals("""{"id":"abc"}""", connect.body.readUtf8())
+        serverConfig.setToken("")
+        server.enqueue(MockResponse().setBody("""{"echo":null}"""))
+        assertNull((api.send("hi") as NetworkResult.Success).data)
+        assertNull(server.takeRequest().getHeader("Authorization"))
+    }
+
+    @Test
+    fun scanLimitsRepliesAndPreservesHttpErrors() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"devices":[],"padding":"${"x".repeat(1024 * 1024)}"}"""))
+        assertTrue(api.scan() is NetworkResult.Error)
+        server.enqueue(MockResponse().setResponseCode(403))
+        assertEquals(403, (api.scan() as NetworkResult.Error).code)
+        server.enqueue(MockResponse().setBody("""{"devices":[null,{},{"ID":"abc","Name":"A","RSSI":-15}]}"""))
+        assertEquals(listOf(BleDevice("abc", "A", -15)), (api.scan() as NetworkResult.Success).data)
+    }
+
+    @Test
+    fun scanDiscardsResponsesFromAPreviousConnection() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"devices":[{"id":"old"}]}"""))
+        val client = OkHttpClient.Builder().addInterceptor {
+            it.proceed(it.request()).also { serverConfig.setToken("new-token") }
+        }.build()
+        assertTrue(BleApi(client, serverConfig).scan() is NetworkResult.Error)
     }
 }
