@@ -5,9 +5,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
-	"time"
 
 	"github.com/labstack/echo/v4"
 	"github.com/localmediahub/server/internal/models"
@@ -69,80 +66,7 @@ func (h *Handler) SystemBrowse(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "not a directory")
 	}
 
-	entries, err := os.ReadDir(resolved)
-	if err != nil {
-		return respondInternalError(c, err)
-	}
-
-	folders := make([]models.Folder, 0)
-	files := make([]models.MediaFile, 0)
-	for _, entry := range entries {
-		if service.IsLinkEntry(entry.Type()) {
-			continue
-		}
-		fullPath := filepath.Join(resolved, entry.Name())
-		if entry.IsDir() {
-			info, _ := entry.Info()
-			var modTime time.Time
-			if info != nil {
-				modTime = info.ModTime()
-			}
-			folders = append(folders, models.Folder{
-				Name:         entry.Name(),
-				Path:         fullPath,
-				RelativePath: strings.TrimPrefix(fullPath, filepath.VolumeName(fullPath)),
-				ModifiedTime: modTime,
-			})
-		} else {
-			ext := strings.ToLower(filepath.Ext(entry.Name()))
-			mediaType := h.classifyMediaType(ext)
-			if mediaType != "" {
-				info, _ := entry.Info()
-				var size int64
-				var modTime time.Time
-				if info != nil {
-					size = info.Size()
-					modTime = info.ModTime()
-				}
-				files = append(files, models.MediaFile{
-					Name:         entry.Name(),
-					Path:         fullPath,
-					RelativePath: fullPath,
-					Size:         size,
-					ModifiedTime: modTime,
-					MediaType:    mediaType,
-					Extension:    ext,
-				})
-			}
-		}
-	}
-
-	// Server-side sorting + pagination mirror the folder-browse endpoint so
-	// the Android client can load-more system directories the same way
-	// (service.SortMediaFiles semantics match the client BrowseSorter).
-	// Defaults (sort=name, order=asc) equal the natural ReadDir order,
-	// keeping legacy full-return behavior unchanged when page_size is absent.
-	sortField := strings.ToLower(c.QueryParam("sort"))
-	order := strings.ToLower(c.QueryParam("order"))
-	service.SortMediaFiles(files, sortField, order)
-
-	totalFiles := len(files)
-	page, _ := strconv.Atoi(c.QueryParam("page"))
-	if page < 1 {
-		page = 1
-	}
-	pageSize, _ := strconv.Atoi(c.QueryParam("page_size"))
-	if pageSize > 0 {
-		start, end := service.PageBounds(len(files), page, pageSize)
-		files = files[start:end]
-	}
-
-	return c.JSON(http.StatusOK, models.BrowseResult{
-		CurrentPath: resolved,
-		Folders:     folders,
-		Files:       files,
-		HasMore:     pageSize > 0 && page*pageSize < totalFiles,
-	})
+	return h.serveDirectoryPage(c, resolved, fi.ModTime(), systemListing)
 }
 
 func (h *Handler) SystemThumbnail(c echo.Context) error {

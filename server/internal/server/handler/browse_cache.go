@@ -3,6 +3,7 @@ package handler
 import (
 	"container/list"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,7 +22,7 @@ const (
 	// entry expires after this TTL regardless.
 	browseCacheTTL = 5 * time.Second
 	// browseCacheMaxDirs / browseCacheMaxFiles are the LRU limits. A 5000-file
-	// entry costs roughly 1 MB, so 100k files caps the cache near 20 MB.
+	// entry costs roughly 1 MB, so 100k files and folders cap the cache near 20 MB.
 	browseCacheMaxDirs  = 128
 	browseCacheMaxFiles = 100_000
 )
@@ -44,11 +45,12 @@ type browseCacheEntry struct {
 // (dir, sort, order) so pagination and re-entry skip ReadDir + stat + sort.
 // Entries are immutable once stored; callers only slice and serialize them.
 type browseCache struct {
-	mu         sync.Mutex
-	ll         *list.List
-	items      map[string]*list.Element
-	totalFiles int
-	sf         singleflight.Group
+	mu        sync.Mutex
+	ll        *list.List
+	items     map[string]*list.Element
+	totalRows int
+	epoch     uint64
+	sf        singleflight.Group
 }
 
 func newBrowseCache() *browseCache {
@@ -81,13 +83,22 @@ func (c *browseCache) get(key, dirKey string, dirModTime time.Time, now time.Tim
 	return browseListing{folders: e.folders, files: e.files}, true
 }
 
-func (c *browseCache) put(key, dirKey string, dirModTime time.Time, now time.Time, folders []models.Folder, files []models.MediaFile) {
+func (c *browseCache) put(epoch uint64, key, dirKey string, dirModTime time.Time, now time.Time, folders []models.Folder, files []models.MediaFile) {
 	if c == nil {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.epoch != epoch {
+		return // A delete invalidated this in-flight enumeration.
+	}
+	if len(files)+len(folders) > browseCacheMaxFiles {
+		return // A single oversized directory should not evict all other listings.
+	}
 	if el, ok := c.items[key]; ok {
+		if el.Value.(*browseCacheEntry).storedAt.After(now) {
+			return // A newer enumeration finished while this one was reading.
+		}
 		c.removeElement(el)
 	}
 	el := c.ll.PushFront(&browseCacheEntry{
@@ -99,8 +110,8 @@ func (c *browseCache) put(key, dirKey string, dirModTime time.Time, now time.Tim
 		files:      files,
 	})
 	c.items[key] = el
-	c.totalFiles += len(files)
-	for c.ll.Len() > browseCacheMaxDirs || c.totalFiles > browseCacheMaxFiles {
+	c.totalRows += len(files) + len(folders)
+	for c.ll.Len() > browseCacheMaxDirs || c.totalRows > browseCacheMaxFiles {
 		back := c.ll.Back()
 		if back == nil {
 			break
@@ -113,7 +124,7 @@ func (c *browseCache) removeElement(el *list.Element) {
 	e := el.Value.(*browseCacheEntry)
 	c.ll.Remove(el)
 	delete(c.items, e.key)
-	c.totalFiles -= len(e.files)
+	c.totalRows -= len(e.files) + len(e.folders)
 }
 
 // InvalidateDir drops every sort/order variant for one directory.
@@ -124,6 +135,7 @@ func (c *browseCache) InvalidateDir(dir string) {
 	dirKey := service.PathKey(dir)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.epoch++
 	for _, el := range c.items {
 		if el.Value.(*browseCacheEntry).dirKey == dirKey {
 			c.removeElement(el)
@@ -143,6 +155,7 @@ func (c *browseCache) InvalidateTree(dir string) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.epoch++
 	for _, el := range c.items {
 		key := el.Value.(*browseCacheEntry).dirKey
 		if key == dirKey || strings.HasPrefix(key, prefix) {
@@ -151,13 +164,32 @@ func (c *browseCache) InvalidateTree(dir string) {
 	}
 }
 
-// load collapses concurrent builds for the same key into one readDir pass.
-func (c *browseCache) load(key string, build func() (browseListing, error)) (browseListing, error) {
+// Only callers observing the same directory version share an enumeration.
+// Include the delete epoch because NTFS may not change mtime within a tick.
+// Only in-flight writes are fenced globally. Existing LRU entries are still
+// invalidated selectively by directory.
+func (c *browseCache) load(key, dirKey string, mtime time.Time, build func() (browseListing, error)) (browseListing, error) {
 	if c == nil {
 		return build()
 	}
-	v, err, _ := c.sf.Do(key, func() (interface{}, error) {
-		return build()
+	if hit, ok := c.get(key, dirKey, mtime, time.Now()); ok {
+		return hit, nil
+	}
+	c.mu.Lock()
+	epoch := c.epoch
+	c.mu.Unlock()
+	flight := strconv.FormatUint(epoch, 10) + "|" + mtime.Format(time.RFC3339Nano) + "|" + key
+	v, err, _ := c.sf.Do(flight, func() (any, error) {
+		if hit, ok := c.get(key, dirKey, mtime, time.Now()); ok {
+			return hit, nil
+		}
+		started := time.Now()
+		listing, err := build()
+		if err != nil {
+			return nil, err
+		}
+		c.put(epoch, key, dirKey, mtime, started, listing.folders, listing.files)
+		return listing, nil
 	})
 	if err != nil {
 		return browseListing{}, err
