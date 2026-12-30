@@ -4,6 +4,7 @@
 
 ## 快速跳转
 
+- [Android 1.6.5 与 1.6.6 真机复盘及 1.6.7 缓存和关闭优化](performance/round6-reuse.md) · [同机复测工具](../tools/perf/device/README.md) · [设计](superpowers/specs/2026-12-31-android-range-reuse-design.md) · [实施计划](superpowers/plans/2026-12-31-android-range-reuse.md)
 - [Android 1.6.4 与 1.6.5 连续定位真机复盘及 1.6.6 优化](performance/round6-recovery.md) · [同机复测工具](../tools/perf/device/README.md) · [设计](superpowers/specs/2026-12-31-android-seek-recovery-design.md) · [实施计划](superpowers/plans/2026-12-31-android-seek-recovery.md)
 - [Android 第五轮与第六轮真机复盘及 1.6.5 后续优化](performance/round6-device.md) · [同机复测工具](../tools/perf/device/README.md) · [设计](superpowers/specs/2026-12-30-android-buffer-spikes-design.md) · [实施计划](superpowers/plans/2026-12-30-android-buffer-spikes.md)
 - [第六轮 Android 连续定位、手势浮层与对照压测](performance/round6.md) · [第五轮与第六轮同机对比工具](../tools/perf/device/README.md) · [设计](superpowers/specs/2026-12-30-android-seek-design.md) · [实施计划](superpowers/plans/2026-12-30-android-seek.md)

@@ -113,7 +113,7 @@
 | 第 10 次上游读取 | 131,309 B | 69,919 B |
 | 十次上游读取总量 | 2,029,010 B | 1,288,122 B（−36.5%） |
 
-这个实验隔离验证了缓存复用。读取预算固定，未运行实际 Media3 加载调度，无法把节约的字节直接换算成手机上的恢复时间。动态预读门槛另有[时钟、速度和边界测试](../../android/app/src/test/java/com/juziss/localmediahub/ui/screen/SeekLoadControlTest.kt)。Android 542 项单测全部通过，常规调试包构建成功。两版隔离包均已构建，1.6.6 待在原手机复测。
+这个实验隔离验证了缓存复用。读取预算固定，未运行实际 Media3 加载调度，无法把节约的字节直接换算成手机上的恢复时间。动态预读门槛另有[时钟、速度和边界测试](../../android/app/src/test/java/com/juziss/localmediahub/ui/screen/SeekLoadControlTest.kt)。Android 542 项单测全部通过，常规调试包构建成功。两版隔离包均已构建，后续结果见 [1.6.5 与 1.6.6 同机复测](round6-reuse.md)。
 
 ## 复核与同机复测
 
