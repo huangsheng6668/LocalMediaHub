@@ -359,7 +359,7 @@ func TestChineseBriefUsesOnlyMatchedObservations(t *testing.T) {
 	for round := 1; round <= 3; round++ {
 		for _, v := range []string{"before", "after"} {
 			s := gestureFixture(v)
-			s.Comparison, s.Round = comparisonID, round
+			s.Comparison, s.Round = "r5-r6", round
 			if v == "after" {
 				s.Trace.Events[0][0] = 610.0
 				switch round {
@@ -404,5 +404,67 @@ func TestBriefRequiresKitIDAndHandlesNoPairs(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "没有有效配对") || !strings.Contains(out.String(), "| 起播首帧 | 0 | — | — | — |") {
 		t.Fatal(out.String())
+	}
+}
+
+func TestFollowupReportAndFrameTrace(t *testing.T) {
+	var records []sample
+	for _, v := range []string{"before", "after"} {
+		s := gestureFixture(v)
+		s.Comparison = "r6-followup"
+		// Gesture one only recovers after the second ACTION_DOWN. Multiple
+		// playing events within that window must still count as one recovery.
+		e := s.Trace.Events
+		events := append([][]any{}, e[:8]...)
+		events = append(events, []any{18500.0, "state-2", 40030.0}, []any{18501.0, "stopped", 40030.0}, e[8],
+			[]any{18918.0, "state-3", 40030.0}, []any{18920.0, "playing", 40030.0}, []any{18921.0, "playing", 40031.0})
+		events = append(events, e[9:]...)
+		s.Trace.Events = append(events, []any{29000.0, "end", 58435.0})
+		for _, at := range []int64{18799, 18800, 18949, 18950} {
+			s.Trace.Frames = append(s.Trace.Frames, []int64{at, 20000000, 16666667})
+		}
+		for range s.Trace.Frames {
+			s.Trace.FrameStages = append(s.Trace.FrameStages, []int64{101, 202, 303, -1})
+		}
+		s.Trace.DragHz = []float64{90, 90, 90, 60, 60, 30, 30, 30, 30, 30}
+		records = append(records, s)
+	}
+	data, err := json.Marshal(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded []sample
+	if err = json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	var md bytes.Buffer
+	if err = printResults(io.Discard, decoded, &md); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range decoded {
+		if s.Trace.FrameStages[0][3] != -1 || len(s.Trace.DragHz) != 10 || s.Summary.BufferWindow.Frames != 2 ||
+			s.Summary.GestureRecoveries != 2 || s.Summary.GestureContinuous != 1 || !s.Summary.ContinuousPlaying {
+			t.Fatalf("trace or gesture attribution lost for %s", s.Version)
+		}
+	}
+	for _, want := range []string{"| 1.6.4 | 2 / 10 | 1 | 30.0–90.0 |", "| 缓冲 | 1.6.5 | 2 |", "下一次松手前", "刷新率仅为采样时刻的快照", "1.6.5 减 1.6.4"} {
+		if !strings.Contains(md.String(), want) {
+			t.Fatalf("missing %q in %s", want, md.String())
+		}
+	}
+	if strings.Contains(md.String(), "第五轮") {
+		t.Fatal("wrong kit label")
+	}
+}
+
+func TestIncompleteStageRecordsRejected(t *testing.T) {
+	s := fixture("before")
+	s.Trace.FrameStages = [][]int64{{1, 2, 3, -1}}
+	if _, err := s.recalculate(); err == nil {
+		t.Fatal("unmatched frame stages")
+	}
+	s.Trace.FrameStages = make([][]int64, len(s.Trace.Frames))
+	if _, err := s.recalculate(); err == nil {
+		t.Fatal("incomplete stage tuple")
 	}
 }

@@ -197,10 +197,14 @@ const (
 )
 
 type trace struct {
-	Package           string
-	API               int
-	RefreshHz         float64
-	Frames            [][]int64
+	Package   string
+	API       int
+	RefreshHz float64
+	Frames    [][]int64
+	// Optional parallel arrays from the follow-up probe. Keep nanoseconds,
+	// including the platform's -1 sentinel for unavailable GPU metrics.
+	FrameStages       [][]int64 `json:",omitempty"`
+	DragHz            []float64 `json:",omitempty"`
 	Missing           int
 	Rendered, Dropped *int
 	Events            [][]any
@@ -256,7 +260,11 @@ func (r *recovery) observe(kind string, elapsed int64) {
 }
 
 type summary struct {
-	currentProbe bool
+	currentProbe                         bool
+	dragHz                               []float64
+	endHz                                float64
+	BufferWindow                         frameSummary
+	GestureRecoveries, GestureContinuous int
 	frameSummary
 	Spike                                                frameSummary
 	FirstFrameMS, SeekReadyMS                            *int64
@@ -270,7 +278,18 @@ type summary struct {
 	ContinuousPlaying                                    bool
 }
 
-const comparisonID = "r5-r6"
+// Overridden by -ldflags "-X main.comparisonID=r6-followup" when packaging.
+var comparisonID = "r5-r6"
+
+func versionNames(id string) ([2]string, bool) {
+	switch id {
+	case "r5-r6":
+		return [2]string{"第五轮", "第六轮"}, true
+	case "r6-followup":
+		return [2]string{"1.6.4", "1.6.5"}, true
+	}
+	return [2]string{}, false
+}
 
 type sample struct {
 	Comparison string `json:",omitempty"`
@@ -296,10 +315,25 @@ func millis(ns int64) float64 { return math.Round(float64(ns)/1000) / 1000 }
 // Gesture and player callbacks use the same elapsedRealtime clock. R5
 // recorded the seek but had no ACTION_UP timestamp or independent target.
 func summarize(t trace) (summary, error) {
-	s := summary{Rendered: t.Rendered, Dropped: t.Dropped}
-	var starts []int64
+	s := summary{Rendered: t.Rendered, Dropped: t.Dropped, dragHz: t.DragHz, endHz: t.RefreshHz}
+	if len(t.FrameStages) > 0 {
+		if len(t.FrameStages) != len(t.Frames) {
+			return summary{}, errors.New("frame stage count mismatch")
+		}
+		for _, stages := range t.FrameStages {
+			if len(stages) != 4 {
+				return summary{}, errors.New("invalid frame stages")
+			}
+		}
+	}
+	var starts, buffering []int64
 	var last, seek, up, target, applied, landed int64
-	var ready, playing, uninterrupted, ended bool
+	var ready, playing, uninterrupted, ended, dragging bool
+	resetGesture := func() {
+		up, applied = 0, 0
+		s.LastCommitMS = nil
+		s.FromApplied, s.FromRelease = recovery{}, recovery{}
+	}
 	modern := false
 	for _, event := range t.Events {
 		if len(event) == 4 {
@@ -318,6 +352,16 @@ func summarize(t trace) (summary, error) {
 			return summary{}, fmt.Errorf("invalid event %d", i)
 		}
 		last = at
+		// A new ACTION_DOWN does not supersede playback. A seek can still
+		// finish during the next drag until the user actually releases it.
+		if up > 0 && applied > 0 && (kind == "drag-up" || kind == "end") {
+			if s.FromApplied.PlayingMS != nil {
+				s.GestureRecoveries++
+			} else if uninterrupted && pos > landed && pos <= landed+(at-applied)+100 {
+				s.GestureRecoveries++
+				s.GestureContinuous++
+			}
+		}
 		switch kind {
 		case "frame":
 			if s.FirstFrameMS == nil && seek == 0 && at < 6000 {
@@ -336,6 +380,9 @@ func summarize(t trace) (summary, error) {
 			}
 		case "state-1", "state-2", "state-4":
 			ready = false
+			if kind == "state-2" && at >= frameStartMS && at < frameEndMS {
+				buffering = append(buffering, at)
+			}
 		case "playing":
 			playing = true
 		case "stopped":
@@ -346,21 +393,24 @@ func summarize(t trace) (summary, error) {
 			}
 			starts = append(starts, at)
 			s.Drags++
-			up, applied = 0, 0
-			s.LastCommitMS = nil
-			s.FromApplied, s.FromRelease = recovery{}, recovery{}
+			dragging = true
+			if !modern {
+				resetGesture()
+			}
 		case "drag-up":
 			target, ok = integer(event[3])
-			if !ok || target > 84000 || up != 0 || s.Drags == 0 {
+			if !ok || target > 84000 || !dragging {
 				return summary{}, fmt.Errorf("invalid release %d", i)
 			}
+			resetGesture()
+			dragging = false
 			s.Releases++
 			up = at
 		case "seek-applied":
 			if s.Drags == 0 {
 				continue
 			}
-			if applied != 0 || (modern && up == 0) {
+			if applied != 0 || (modern && dragging) {
 				s.ExtraSeeks++
 				s.LastCommitMS = nil
 				applied = -1
@@ -383,6 +433,9 @@ func summarize(t trace) (summary, error) {
 				s.LastCommitMS = &delay
 			}
 		case "end":
+			if modern && dragging {
+				resetGesture()
+			}
 			ended = true
 		default:
 			if strings.HasPrefix(kind, "error-") {
@@ -424,6 +477,12 @@ func summarize(t trace) (summary, error) {
 			budget = int64(1e9 / t.RefreshHz)
 		}
 		s.add(ns, budget)
+		for _, start := range buffering {
+			if at >= start+300 && at < start+450 {
+				s.BufferWindow.add(ns, budget)
+				break
+			}
+		}
 		// Callback timestamps, not the start time of the rendering work.
 		for _, start := range starts {
 			if at >= start+240 && at < start+400 {
@@ -434,6 +493,7 @@ func summarize(t trace) (summary, error) {
 	}
 	s.finish()
 	s.Spike.finish()
+	s.BufferWindow.finish()
 	return s, nil
 }
 
@@ -485,7 +545,8 @@ func (s *sample) recalculate() ([]int64, error) {
 			return nil, err
 		}
 	}
-	s.Summary.currentProbe = s.Comparison == comparisonID || s.Summary.Releases > 0
+	_, identified := versionNames(s.Comparison)
+	s.Summary.currentProbe = identified || s.Summary.Releases > 0
 	s.Summary.requests(s.Requests, s.Summary.complete())
 	return s.Summary.times, nil
 }
@@ -534,10 +595,10 @@ func printResults(w io.Writer, samples []sample, brief io.Writer) error {
 	fmt.Fprintln(w, "Device clock in ms. UI [18000,27000), spike [240,400) after each drag. Nearest rank.")
 	for side, v := range []string{"before", "after"} {
 		runs[side] = make(map[int]*summary)
-		var ui, spike frameSummary
+		var ui, spike, buffered frameSummary
 		var commits, offsets []int64
 		var success, errorsSeen, interruptions, offline, closed, missing int
-		var drags, applied, releases, hits, continuous, resumed int
+		var drags, applied, releases, hits, continuous, resumed, recovered, keptPlaying int
 		for i := range samples {
 			s := &samples[i]
 			if s.Comparison != samples[0].Comparison {
@@ -568,6 +629,9 @@ func printResults(w io.Writer, samples []sample, brief io.Writer) error {
 			}
 			ui.merge(m.frameSummary)
 			spike.merge(m.Spike)
+			buffered.merge(m.BufferWindow)
+			recovered += m.GestureRecoveries
+			keptPlaying += m.GestureContinuous
 			commits = append(commits, m.CommitMS...)
 			offsets = append(offsets, m.TargetErrorMS...)
 			drags += m.Drags
@@ -586,6 +650,7 @@ func printResults(w io.Writer, samples []sample, brief io.Writer) error {
 		fmt.Fprintf(w, "%s  success=%d/%d  applied drags=%d/%d  final playback=%d/%d (continuous=%d)  player errors=%d\n", v, success, len(runs[side]), applied, drags, resumed, len(runs[side]), continuous, errorsSeen)
 		fmt.Fprintf(w, "  UI %s  missing callbacks=%d\n  spike %s\n", ui.describe(), missing, spike.describe())
 		if releases > 0 {
+			fmt.Fprintf(w, "  gestures playing before next release or end=%d/%d (continuous=%d)  buffer +[300,450) ms %s\n", recovered, releases, keptPlaying, buffered.describe())
 			fmt.Fprintf(w, "  target within 100 ms=%d/%d releases  abs error P50/P95=%s  commit P50/P95=%s\n", hits, releases, stats(offsets), stats(commits))
 		}
 		fmt.Fprintf(w, "  host interrupted streams=%d  requests during outage=%d  client closed=%d\n", interruptions, offline, closed)
@@ -610,10 +675,11 @@ func printResults(w io.Writer, samples []sample, brief io.Writer) error {
 	fmt.Fprintf(w, "Matched complete rounds with ten gestures: %d. Each row pairs only observed values.\n", len(pairs))
 	printMeasurements(w, runs, pairs)
 	if brief != nil {
-		if samples[0].Comparison != comparisonID {
-			return errors.New("missing R5/R6 kit identifier")
+		versions, ok := versionNames(samples[0].Comparison)
+		if !ok {
+			return errors.New("unknown kit identifier")
 		}
-		writeBrief(brief, runs, pairs)
+		writeBrief(brief, runs, pairs, versions)
 	}
 	return nil
 }
