@@ -25,6 +25,15 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 files = ['README.md', 'run.cmd', 'run.sh', 'device-test.exe', 'device-test-linux',
          'device-test-macos', 'device-test-macos-arm64', 'movie.mp4', 'before.apk', 'after.apk']
+# Refuse stale probes and production APKs, even if an APK was renamed.
+for variant in ('before', 'after'):
+    with ZipFile(variant + '.apk') as apk:
+        app = 'com.juziss.localmediahub.measure.' + variant
+        manifest = apk.read('AndroidManifest.xml')
+        if not any(app.encode(codec) in manifest for codec in ('utf-8', 'utf-16-le')):
+            raise SystemExit('Unexpected application ID for ' + variant)
+        if not any(b'seek-applied' in apk.read(item) for item in apk.namelist() if item.endswith('.dex')):
+            raise SystemExit('Rebuild ' + variant + ' with the current frame probe')
 def checksum(name):
     return hashlib.sha256(Path(name).read_bytes()).hexdigest() + '  ' + name + '\n'
 Path('SHA256SUMS').write_text(''.join(map(checksum, files)))
