@@ -132,7 +132,7 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
         attach(resolveHlsStrategy(video), selecting.start);
     }
 
-    async function reanchor(target) {
+    async function reanchor(target, coalesce = false) {
         const start = Math.max(0, Math.floor(target));
         const id = ++generation;
         warmup?.abort();
@@ -142,6 +142,21 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
         video.pause();
         onStatus('定位中…');
         if (strategy === 'hlsjs') {
+            // Dispatch a single seek immediately. If the user keeps seeking
+            // while FFmpeg is starting, abort the stale fetch now and wait
+            // for a quiet period before asking for another session.
+            if (coalesce) {
+                await new Promise(resolve => {
+                    const finish = () => {
+                        clearTimeout(timer);
+                        controller.signal.removeEventListener('abort', finish);
+                        resolve();
+                    };
+                    const timer = setTimeout(finish, 80);
+                    controller.signal.addEventListener('abort', finish, { once: true });
+                });
+                if (id !== generation || controller.signal.aborted) return;
+            }
             const url = buildHlsPlaylistUrl(apiBase, file.path, start);
             try {
                 await apiRequest(url, {
@@ -244,13 +259,14 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
             }
             const range = video.seekable;
             const end = range.length ? range.end(range.length - 1) : null;
-            const superseded = !!warmup || recovery.pending;
+            const replacingWarmup = !!warmup;
+            const superseded = replacingWarmup || recovery.pending;
             cancelPending();
             if (strategy === 'direct') {
                 if (superseded) return select(false, target);
                 pendingDirectSeek = video.readyState ? null : target;
             } else if (superseded || needsHlsRestart(target, offset, end)) {
-                return reanchor(target);
+                return reanchor(target, replacingWarmup);
             }
             video.currentTime = Math.max(0, target - offset);
         },

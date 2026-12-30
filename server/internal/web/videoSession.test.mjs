@@ -124,6 +124,7 @@ test('401/403 prewarm does not replace the source or send duplicate playlist req
 });
 
 test('a later scrub supersedes a pending anchor even when inside the old range', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const { session, instances, video } = fixture(t);
     const requests = [];
     Object.defineProperty(video, 'seekable', { value: { length: 1, end: () => 15 } });
@@ -133,8 +134,16 @@ test('a later scrub supersedes a pending anchor even when inside the old range',
     });
     await session.start(0);
     const first = session.seek(75);
+    const skipped = session.seek(70);
+    t.mock.timers.tick(50);
     const second = session.seek(8);
+    await skipped;
     assert.equal(requests[0].signal.aborted, true);
+    t.mock.timers.tick(79);
+    await flush();
+    assert.equal(requests.length, 1);
+    t.mock.timers.tick(1);
+    await flush();
     requests[1].resolve(new Response('#EXTM3U'));
     await second;
     requests[0].resolve(new Response('#EXTM3U'));
@@ -142,7 +151,11 @@ test('a later scrub supersedes a pending anchor even when inside the old range',
     assert.equal(instances.length, 2);
     assert.match(instances[1].url, /start=8$/);
     const last = session.seek(60);
+    const queued = session.seek(50);
     session.dispose();
+    await queued;
+    t.mock.timers.tick(100);
+    assert.equal(requests.length, 3);
     assert.equal(requests[2].signal.aborted, true);
     requests[2].resolve(new Response('#EXTM3U'));
     await last;
