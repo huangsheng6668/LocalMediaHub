@@ -18,7 +18,6 @@ internal fun playbackDataSourceFactory(client: OkHttpClient, link: PlaybackLink)
                 // Direct Range reads can resume at the exact failed byte.
                 // Bound silence, not total time: slow transfers can keep moving.
                 request.url.encodedPath.endsWith("/media/stream") -> chain
-                    .withConnectTimeout(5, TimeUnit.SECONDS)
                     .withReadTimeout(5, TimeUnit.SECONDS)
                 else -> chain
             }

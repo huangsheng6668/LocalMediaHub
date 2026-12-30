@@ -2,6 +2,7 @@ package com.juziss.localmediahub.ui.screen
 
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import com.juziss.localmediahub.network.AuthInterceptor
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
@@ -77,21 +78,26 @@ class PlaybackLinkRecoveryTest {
         val home = MockWebServer()
         val other = MockWebServer()
         val timeouts = Collections.synchronizedList(mutableListOf<Int>())
+        val connectTimeouts = Collections.synchronizedList(mutableListOf<Int>())
         val origin = home.url("/").toString()
         val client = OkHttpClient.Builder()
+            .connectTimeout(2, TimeUnit.SECONDS)
             .addInterceptor(AuthInterceptor({ "test-only" }, { origin }))
             .addNetworkInterceptor { chain ->
                 timeouts.add(chain.readTimeoutMillis())
+                connectTimeouts.add(chain.connectTimeoutMillis())
                 chain.proceed(chain.request())
             }.build()
         val factory = playbackDataSourceFactory(client, PlaybackLink())
         try {
             for ((server, route) in listOf(home to "stream", home to "hls/playlist", other to "hls/segment")) {
-                server.enqueue(MockResponse().setBody("x"))
+                server.enqueue(MockResponse().setHeader("X-Route", route).setBody("x"))
                 val request = DataSpec.Builder().setUri(server.url("/api/v1/media/$route").toString()).build()
                 val source = factory.createDataSource()
                 try {
                     assertEquals(1L, source.open(request))
+                    val echoed = source.responseHeaders.entries.single { it.key.equals("X-Route", true) }
+                    assertEquals(listOf(route), echoed.value)
                     assertEquals(1, source.read(ByteArray(1), 0, 1))
                 } finally {
                     source.close()
@@ -100,6 +106,7 @@ class PlaybackLinkRecoveryTest {
                 if (server == home) assertEquals("Bearer test-only", auth) else assertNull(auth)
             }
             assertEquals(listOf(5_000, 45_000, 15_000), timeouts)
+            assertEquals(listOf(2_000, 2_000, 2_000), connectTimeouts)
         } finally {
             home.shutdown()
             other.shutdown()
@@ -112,5 +119,14 @@ class PlaybackLinkRecoveryTest {
         assertEquals(2_000L, playbackRetryDelayMs(timeout, 2, false, direct = true))
         assertEquals(C.TIME_UNSET, playbackRetryDelayMs(timeout, 3, false, direct = true))
         assertEquals(C.TIME_UNSET, playbackRetryDelayMs(timeout, 1, true, direct = true))
+
+        val spec = DataSpec.Builder().setUri("http://example.test/api/v1/media/stream").build()
+        fun status(code: Int) = HttpDataSource.InvalidResponseCodeException(
+            code, null, null, mapOf("Retry-After" to listOf("5")), spec, byteArrayOf(),
+        )
+        assertEquals(5_000L, playbackRetryDelayMs(status(503), 1, false, direct = true))
+        for (code in listOf(401, 403, 404, 416, 429)) {
+            assertEquals(C.TIME_UNSET, playbackRetryDelayMs(status(code), 1, false, direct = true))
+        }
     }
 }
