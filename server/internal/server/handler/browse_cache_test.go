@@ -2,6 +2,8 @@ package handler
 
 import (
 	"fmt"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -87,34 +89,42 @@ func TestBrowseCacheEvictsWhenFileBudgetExceeded(t *testing.T) {
 
 func TestBrowseCacheInvalidateDirRemovesAllSortVariants(t *testing.T) {
 	c := newBrowseCache()
-	dirKey := "c:\\media\\a"
+	base := t.TempDir()
+	dir := filepath.Join(base, "media", "a")
+	dirKey := service.PathKey(dir)
 	now := time.Now()
 	c.put(browseCacheKey(dirKey, "name", "asc"), dirKey, testDirModTime(), now, nil, nil)
 	c.put(browseCacheKey(dirKey, "size", "desc"), dirKey, testDirModTime(), now, nil, nil)
 
-	c.InvalidateDir("C:\\Media\\A")
-
+	c.InvalidateDir(filepath.Join(base, "Media", "A"))
+	if runtime.GOOS != "windows" {
+		require.Equal(t, 2, c.len(), "distinct case must preserve both variants")
+		c.InvalidateDir(dir)
+	}
 	require.Equal(t, 0, c.len())
 }
 
 func TestBrowseCacheInvalidateTreeRemovesDescendantsOnly(t *testing.T) {
 	c := newBrowseCache()
 	now := time.Now()
+	base := t.TempDir()
+	root := filepath.Join(base, "media")
+	siblings := []string{filepath.Join(base, "mediab"), filepath.Join(base, "other")}
 	for _, dir := range []string{
-		`C:\media`,
-		`C:\media\a`,
-		`C:\media\a\deep`,
-		`C:\mediab`,
-		`C:\other`,
+		root,
+		filepath.Join(root, "a"),
+		filepath.Join(root, "a", "deep"),
+		siblings[0],
+		siblings[1],
 	} {
 		dirKey := service.PathKey(dir)
 		c.put(browseCacheKey(dirKey, "name", "asc"), dirKey, testDirModTime(), now, nil, nil)
 	}
 
-	c.InvalidateTree(`C:\media`)
+	c.InvalidateTree(root)
 
 	require.Equal(t, 2, c.len())
-	for _, dir := range []string{`C:\mediab`, `C:\other`} {
+	for _, dir := range siblings {
 		dirKey := service.PathKey(dir)
 		_, ok := c.get(browseCacheKey(dirKey, "name", "asc"), dirKey, testDirModTime(), now)
 		require.True(t, ok, "sibling %q must survive InvalidateTree", dir)

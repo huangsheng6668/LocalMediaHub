@@ -328,9 +328,14 @@ func TestIsBlockedRoot(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := IsBlockedRoot(tc.path)
-			if got != tc.want {
-				t.Errorf("IsBlockedRoot(%q) = %v, want %v", tc.path, got, tc.want)
+			path := tc.path
+			if runtime.GOOS != "windows" {
+				// Backslashes are literal filename characters on Unix.
+				_, path, _ = strings.Cut(path, ":")
+				path = strings.ReplaceAll(path, `\`, "/")
+			}
+			if got := IsBlockedRoot(path); got != tc.want {
+				t.Errorf("IsBlockedRoot(%q) = %v, want %v", path, got, tc.want)
 			}
 		})
 	}

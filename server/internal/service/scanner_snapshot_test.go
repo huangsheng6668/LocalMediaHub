@@ -3,6 +3,7 @@ package service
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -89,9 +90,14 @@ func TestScanSnapshotIdentityExtsMismatch(t *testing.T) {
 }
 
 func TestScanSnapshotIdentityNormalization(t *testing.T) {
-	// Same logical config expressed with different order/case/separators.
-	a := buildScanIdentity([]string{"D:/B", "D:/A"}, []string{".MP4", ".mkv"}, nil, nil)
-	b := buildScanIdentity([]string{"d:\\a", "D:\\B\\"}, []string{".mkv", ".mp4"}, nil, nil)
+	roots := []string{"/media/B", "/media/A"}
+	equivalent := []string{"/media/./A", "/media/B/"}
+	if runtime.GOOS == "windows" {
+		roots = []string{"D:/B", "D:/A"}
+		equivalent = []string{`d:\a`, `D:\B\`}
+	}
+	a := buildScanIdentity(roots, []string{".MP4", ".mkv"}, nil, nil)
+	b := buildScanIdentity(equivalent, []string{".mkv", ".mp4"}, nil, nil)
 	assert.True(t, a.sameAs(b))
 }
 

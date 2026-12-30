@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -118,8 +119,13 @@ func TestPostDecorationsKeyFidelity(t *testing.T) {
 		`{"path":`+strconv.Quote(mediaPath)+`,"chapter_index":0,"para_index":0,"percent":5,"finished":false,"last_read_at":1}`)
 	assert.Equal(t, http.StatusOK, rec.Code)
 
-	// Case variation of the requested path must preserve original key in response
-	variant := strings.ToUpper(mediaPath)
+	// The response must echo the caller's spelling of the same file. Unix
+	// cannot change case, so use an uncleaned dot segment there.
+	variant := filepath.Dir(mediaPath) + "/./" + filepath.Base(mediaPath)
+	if runtime.GOOS == "windows" {
+		variant = strings.ToUpper(mediaPath)
+	}
+	assert.NotEqual(t, mediaPath, variant)
 	e := echo.New()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/library/decorations",
 		strings.NewReader(`{"paths":[`+strconv.Quote(variant)+`]}`))

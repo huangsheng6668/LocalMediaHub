@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/labstack/echo/v4"
@@ -25,6 +26,10 @@ func TestUpdateConfigRejectsBlockedRoot(t *testing.T) {
 		`C:\Program Files`,
 		`C:\Program Files (x86)`,
 		`D:\$Recycle.Bin`,
+	}
+	// The absolute-path check precedes the blocked-segment check.
+	if runtime.GOOS != "windows" {
+		cases = []string{"/Windows", "/Program Files", "/Program Files (x86)", "/$Recycle.Bin"}
 	}
 	for _, blocked := range cases {
 		t.Run(blocked, func(t *testing.T) {

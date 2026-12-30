@@ -460,7 +460,8 @@ func TestNormalizeStoredPathsMigration(t *testing.T) {
 	cleanPath, err := NormalizePath(filepath.Join(dir, "video.mp4"))
 	assert.NoError(t, err)
 
-	unnormPath := filepath.ToSlash(filepath.Join(dir, "..", filepath.Base(dir), "video.mp4"))
+	// filepath.Join would clean away the ".." before the migration runs.
+	unnormPath := filepath.ToSlash(dir) + "/../" + filepath.Base(dir) + "/video.mp4"
 	assert.NotEqual(t, cleanPath, unnormPath)
 
 	// Directly insert unnormalized path into associations
