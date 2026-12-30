@@ -1,0 +1,56 @@
+{
+  "before": [
+    {
+      "playlists": 18,
+      "encoders": 17,
+      "readyMs": 3755
+    },
+    {
+      "playlists": 17,
+      "encoders": 15,
+      "readyMs": 2013
+    },
+    {
+      "playlists": 17,
+      "encoders": 15,
+      "readyMs": 1751
+    },
+    {
+      "playlists": 17,
+      "encoders": 15,
+      "readyMs": 1407
+    },
+    {
+      "playlists": 17,
+      "encoders": 15,
+      "readyMs": 1762
+    }
+  ],
+  "after": [
+    {
+      "playlists": 4,
+      "encoders": 2,
+      "readyMs": 2268
+    },
+    {
+      "playlists": 4,
+      "encoders": 2,
+      "readyMs": 3424
+    },
+    {
+      "playlists": 4,
+      "encoders": 2,
+      "readyMs": 1806
+    },
+    {
+      "playlists": 4,
+      "encoders": 2,
+      "readyMs": 2001
+    },
+    {
+      "playlists": 4,
+      "encoders": 2,
+      "readyMs": 1710
+    }
+  ]
+}

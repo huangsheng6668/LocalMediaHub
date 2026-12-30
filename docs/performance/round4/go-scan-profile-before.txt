@@ -1,0 +1,45 @@
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/service
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkScanLibrary10000 	       6	  85539960 ns/op	18765832 B/op	   62643 allocs/op
+PASS
+ok  	github.com/localmediahub/server/internal/service	4.619s
+File: go-scan-before.test
+Build ID: 6439d96e7ea970caced37ed1015fd05143796ae2
+Type: alloc_space
+Time: 2026-12-30 21:00:14 CST
+Showing nodes accounting for 111.25MB, 99.11% of 112.25MB total
+Dropped 34 nodes (cum <= 0.56MB)
+      flat  flat%   sum%        cum   cum%
+   50.24MB 44.76% 44.76%    50.24MB 44.76%  github.com/localmediahub/server/internal/service.buildScanIndex
+   20.72MB 18.46% 63.22%    40.22MB 35.83%  github.com/localmediahub/server/internal/service.scanExtensions.walkRoot.func1
+   11.50MB 10.25% 73.47%       16MB 14.26%  os.lstatNolog
+    7.28MB  6.48% 79.95%    57.52MB 51.24%  github.com/localmediahub/server/internal/service.scanExtensions.walk
+       6MB  5.35% 85.30%        6MB  5.35%  os.newUnixDirent
+    5.50MB  4.90% 90.20%     5.50MB  4.90%  syscall.ByteSliceFromString
+    3.50MB  3.12% 93.31%    19.50MB 17.37%  os.(*unixDirent).Info
+       3MB  2.68% 95.99%        9MB  8.02%  os.(*File).readdir
+    2.50MB  2.23% 98.22%     2.50MB  2.23%  strings.(*Builder).grow
+       1MB  0.89% 99.11%     1.50MB  1.34%  github.com/localmediahub/server/internal/service.BenchmarkScanLibrary10000
+         0     0% 99.11%    57.52MB 51.24%  github.com/localmediahub/server/internal/service.(*Scanner).startLocked.func1
+         0     0% 99.11%    52.23MB 46.53%  github.com/localmediahub/server/internal/service.scanExtensions.walk.func1
+         0     0% 99.11%    52.23MB 46.53%  github.com/localmediahub/server/internal/service.scanExtensions.walkRoot
+         0     0% 99.11%    52.23MB 46.53%  golang.org/x/sync/errgroup.(*Group).Go.func1
+         0     0% 99.11%        9MB  8.02%  os.(*File).ReadDir
+         0     0% 99.11%       16MB 14.26%  os.Lstat
+         0     0% 99.11%     9.50MB  8.47%  os.ReadDir
+         0     0% 99.11%     5.50MB  4.90%  os.ignoringEINTR (inline)
+         0     0% 99.11%     4.50MB  4.01%  os.lstatNolog.func1 (inline)
+         0     0% 99.11%     2.50MB  2.23%  path/filepath.Join (inline)
+         0     0% 99.11%    52.23MB 46.53%  path/filepath.WalkDir
+         0     0% 99.11%     2.50MB  2.23%  path/filepath.join
+         0     0% 99.11%    52.23MB 46.53%  path/filepath.walkDir
+         0     0% 99.11%     2.50MB  2.23%  strings.(*Builder).Grow
+         0     0% 99.11%     2.50MB  2.23%  strings.Join
+         0     0% 99.11%    57.52MB 51.24%  sync.(*WaitGroup).Go.func1
+         0     0% 99.11%     5.50MB  4.90%  syscall.BytePtrFromString (inline)
+         0     0% 99.11%     4.50MB  4.01%  syscall.Lstat (inline)
+         0     0% 99.11%     4.50MB  4.01%  syscall.fstatat
+         0     0% 99.11%        2MB  1.78%  testing.(*B).run1.func1
+         0     0% 99.11%        2MB  1.78%  testing.(*B).runN

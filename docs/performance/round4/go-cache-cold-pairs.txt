@@ -1,0 +1,113 @@
+taskset -c 1 GOMAXPROCS=1, 8 pairs alternating baseline/candidate, 10 operations per sample
+pair 1 old
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	 119684850 ns/op	 6029491 B/op	   35152 allocs/op
+PASS
+pair 1 new
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  41465704 ns/op	 4073182 B/op	   35145 allocs/op
+PASS
+pair 2 new
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  44272272 ns/op	 4058104 B/op	   35137 allocs/op
+PASS
+pair 2 old
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  40446748 ns/op	 6021250 B/op	   35150 allocs/op
+PASS
+pair 3 old
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  49596336 ns/op	 6026147 B/op	   35151 allocs/op
+PASS
+pair 3 new
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  38207907 ns/op	 4064921 B/op	   35141 allocs/op
+PASS
+pair 4 new
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  47234795 ns/op	 4073097 B/op	   35143 allocs/op
+PASS
+pair 4 old
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  32665831 ns/op	 6026267 B/op	   35153 allocs/op
+PASS
+pair 5 old
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  38572941 ns/op	 6023784 B/op	   35152 allocs/op
+PASS
+pair 5 new
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  38962253 ns/op	 4073241 B/op	   35145 allocs/op
+PASS
+pair 6 new
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  47020212 ns/op	 4073107 B/op	   35143 allocs/op
+PASS
+pair 6 old
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  40891594 ns/op	 6021970 B/op	   35149 allocs/op
+PASS
+pair 7 old
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  74991388 ns/op	 6030397 B/op	   35154 allocs/op
+PASS
+pair 7 new
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  41043491 ns/op	 4073102 B/op	   35143 allocs/op
+PASS
+pair 8 new
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	  44122358 ns/op	 4064812 B/op	   35140 allocs/op
+PASS
+pair 8 old
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      10	 130116694 ns/op	 6030313 B/op	   35153 allocs/op
+PASS

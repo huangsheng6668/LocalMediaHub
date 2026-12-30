@@ -1,0 +1,37 @@
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/service
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkScanLibrary10000     	      12	  45557930 ns/op	 8890477 B/op	   61819 allocs/op
+BenchmarkScanLibrary10000     	      13	  42837366 ns/op	 9050339 B/op	   61818 allocs/op
+BenchmarkScanLibrary10000     	      10	  50716308 ns/op	 9049728 B/op	   61819 allocs/op
+BenchmarkScanLibrary10000     	      14	  40507818 ns/op	 8889669 B/op	   61818 allocs/op
+BenchmarkScanLibrary10000     	       9	  56913013 ns/op	 8889697 B/op	   61818 allocs/op
+BenchmarkBuildScanIndex100000 	      43	  12345923 ns/op	11214664 B/op	      11 allocs/op
+BenchmarkBuildScanIndex100000 	      15	  33913882 ns/op	11214664 B/op	      11 allocs/op
+BenchmarkBuildScanIndex100000 	      40	  14694183 ns/op	11214664 B/op	      11 allocs/op
+BenchmarkBuildScanIndex100000 	      37	  15412131 ns/op	11214664 B/op	      11 allocs/op
+BenchmarkBuildScanIndex100000 	      37	  41462498 ns/op	11214664 B/op	      11 allocs/op
+PASS
+ok  	github.com/localmediahub/server/internal/service	15.867s
+goos: linux
+goarch: amd64
+pkg: github.com/localmediahub/server/internal/server/handler
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSystemBrowse5000/cold         	      20	  82227064 ns/op	 4071105 B/op	   35143 allocs/op
+BenchmarkSystemBrowse5000/cold         	      21	  44723062 ns/op	 4061328 B/op	   35139 allocs/op
+BenchmarkSystemBrowse5000/cold         	      12	  52330460 ns/op	 4073128 B/op	   35143 allocs/op
+BenchmarkSystemBrowse5000/cold         	      15	  46878106 ns/op	 4061472 B/op	   35138 allocs/op
+BenchmarkSystemBrowse5000/cold         	      21	  27134536 ns/op	 4066401 B/op	   35140 allocs/op
+BenchmarkSystemBrowse5000/warm         	    6477	     88055 ns/op	   23415 B/op	      83 allocs/op
+BenchmarkSystemBrowse5000/warm         	    8870	    204370 ns/op	   23415 B/op	      83 allocs/op
+BenchmarkSystemBrowse5000/warm         	    3154	    235631 ns/op	   23416 B/op	      83 allocs/op
+BenchmarkSystemBrowse5000/warm         	    2078	    411403 ns/op	   23416 B/op	      83 allocs/op
+BenchmarkSystemBrowse5000/warm         	    2168	    256886 ns/op	   23415 B/op	      83 allocs/op
+BenchmarkSystemBrowse5000/coldBurst8   	      12	  49173640 ns/op	 4227126 B/op	   35762 allocs/op
+BenchmarkSystemBrowse5000/coldBurst8   	      19	  71969865 ns/op	 4228701 B/op	   35769 allocs/op
+BenchmarkSystemBrowse5000/coldBurst8   	      14	  37172490 ns/op	 4238917 B/op	   35771 allocs/op
+BenchmarkSystemBrowse5000/coldBurst8   	      18	  37895567 ns/op	 4239127 B/op	   35773 allocs/op
+BenchmarkSystemBrowse5000/coldBurst8   	      16	  49976166 ns/op	 4232876 B/op	   35770 allocs/op
+PASS
+ok  	github.com/localmediahub/server/internal/server/handler	18.314s

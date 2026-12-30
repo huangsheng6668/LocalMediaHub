@@ -1,0 +1,67 @@
+[
+  {
+    "case": "images",
+    "consumers": 288,
+    "uniquePaths": 144,
+    "gets": 288,
+    "posts": 0,
+    "serverEntries": 288
+  },
+  {
+    "case": "video",
+    "gestures": 100,
+    "moves": 12000,
+    "durationReads": 23600,
+    "audioLookups": 100,
+    "completedSeeks": 100,
+    "offsetChecksum": 30000000
+  },
+  {
+    "case": "videoStore",
+    "books": 50,
+    "positionWrites": 120,
+    "unrelatedShelfEmissions": 120
+  },
+  {
+    "case": "paging",
+    "pages": 50,
+    "pageSize": 100,
+    "postCalls": 275,
+    "pathsPosted": 127500
+  },
+  {
+    "case": "browse",
+    "files": 20000,
+    "taggedPaths": 100000,
+    "results": 667,
+    "tagReads": 100000,
+    "fileReads": 20000,
+    "nanoseconds": [
+      30688571,
+      31072861,
+      32219169,
+      50530081,
+      35742209,
+      32690137,
+      43407386
+    ],
+    "median_ms": 32.690137
+  },
+  {
+    "case": "reader",
+    "chapters": 2000,
+    "positions": 6000,
+    "chapterReads": 5762160,
+    "percentChecksum": 284976,
+    "nanoseconds": [
+      28287315,
+      40016948,
+      31014375,
+      31156491,
+      25316977,
+      20847440,
+      22107484
+    ],
+    "median_ms": 28.287315
+  }
+]

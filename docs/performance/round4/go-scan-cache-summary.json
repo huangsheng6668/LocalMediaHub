@@ -1,0 +1,56 @@
+{
+  "before": {
+    "BenchmarkScanLibrary10000": {
+      "ns/op": 68263513,
+      "B/op": 18764661,
+      "allocs/op": 62641
+    },
+    "BenchmarkBuildScanIndex100000": {
+      "ns/op": 140881817,
+      "B/op": 92009272,
+      "allocs/op": 1287
+    },
+    "BenchmarkSystemBrowse5000/cold": {
+      "ns/op": 38900175,
+      "B/op": 6025490,
+      "allocs/op": 35153
+    },
+    "BenchmarkSystemBrowse5000/warm": {
+      "ns/op": 37435660,
+      "B/op": 6023692,
+      "allocs/op": 35152
+    },
+    "BenchmarkSystemBrowse5000/coldBurst8": {
+      "ns/op": 308978146,
+      "B/op": 47986676,
+      "allocs/op": 281096
+    }
+  },
+  "after": {
+    "BenchmarkScanLibrary10000": {
+      "ns/op": 45557930,
+      "B/op": 8890477,
+      "allocs/op": 61818
+    },
+    "BenchmarkBuildScanIndex100000": {
+      "ns/op": 15412131,
+      "B/op": 11214664,
+      "allocs/op": 11
+    },
+    "BenchmarkSystemBrowse5000/cold": {
+      "ns/op": 46878106,
+      "B/op": 4066401,
+      "allocs/op": 35140
+    },
+    "BenchmarkSystemBrowse5000/warm": {
+      "ns/op": 235631,
+      "B/op": 23415,
+      "allocs/op": 83
+    },
+    "BenchmarkSystemBrowse5000/coldBurst8": {
+      "ns/op": 49173640,
+      "B/op": 4232876,
+      "allocs/op": 35770
+    }
+  }
+}

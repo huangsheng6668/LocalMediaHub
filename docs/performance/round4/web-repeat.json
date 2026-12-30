@@ -1,0 +1,156 @@
+{
+  "chromium": "156.0.8078.79",
+  "node": "v24.22.3",
+  "before": {
+    "median": {
+      "cards": 3301,
+      "anchorY": 482,
+      "browseMs": 326.4,
+      "rows": 10000,
+      "tocMs": 689.9,
+      "searchMs": 50.2,
+      "lastImageMs": 11.2,
+      "lastSeekMs": 197.3,
+      "originals": 31,
+      "playlists": 20
+    },
+    "samples": [
+      {
+        "cards": 3301,
+        "anchorY": 482,
+        "browseMs": 443,
+        "rows": 10000,
+        "tocMs": 1433.1,
+        "searchMs": 57.3,
+        "lastImageMs": 12.3,
+        "lastSeekMs": 223.5,
+        "originals": 31,
+        "playlists": 20
+      },
+      {
+        "cards": 3301,
+        "anchorY": 482,
+        "browseMs": 363.5,
+        "rows": 10000,
+        "tocMs": 689.9,
+        "searchMs": 36.1,
+        "lastImageMs": 12.6,
+        "lastSeekMs": 198.4,
+        "originals": 31,
+        "playlists": 20
+      },
+      {
+        "cards": 3301,
+        "anchorY": 482,
+        "browseMs": 326.4,
+        "rows": 10000,
+        "tocMs": 1464,
+        "searchMs": 59.8,
+        "lastImageMs": 11.2,
+        "lastSeekMs": 189.3,
+        "originals": 31,
+        "playlists": 20
+      },
+      {
+        "cards": 3301,
+        "anchorY": 482,
+        "browseMs": 257,
+        "rows": 10000,
+        "tocMs": 589.3,
+        "searchMs": 40.5,
+        "lastImageMs": 11.1,
+        "lastSeekMs": 197.3,
+        "originals": 31,
+        "playlists": 20
+      },
+      {
+        "cards": 3301,
+        "anchorY": 482,
+        "browseMs": 261.4,
+        "rows": 10000,
+        "tocMs": 689.3,
+        "searchMs": 50.2,
+        "lastImageMs": 11.2,
+        "lastSeekMs": 193,
+        "originals": 31,
+        "playlists": 20
+      }
+    ]
+  },
+  "after": {
+    "median": {
+      "cards": 75,
+      "anchorY": 0,
+      "browseMs": 15.3,
+      "rows": 120,
+      "tocMs": 11.1,
+      "searchMs": 1.5,
+      "lastImageMs": 11.3,
+      "lastSeekMs": 276.8,
+      "originals": 3,
+      "playlists": 2
+    },
+    "samples": [
+      {
+        "cards": 75,
+        "anchorY": 0,
+        "browseMs": 15.3,
+        "rows": 120,
+        "tocMs": 11.1,
+        "searchMs": 1.7,
+        "lastImageMs": 21.9,
+        "lastSeekMs": 275.5,
+        "originals": 3,
+        "playlists": 2
+      },
+      {
+        "cards": 75,
+        "anchorY": 0,
+        "browseMs": 13.4,
+        "rows": 120,
+        "tocMs": 11.1,
+        "searchMs": 1.5,
+        "lastImageMs": 11.6,
+        "lastSeekMs": 285.4,
+        "originals": 3,
+        "playlists": 2
+      },
+      {
+        "cards": 75,
+        "anchorY": 0,
+        "browseMs": 20.6,
+        "rows": 120,
+        "tocMs": 17.1,
+        "searchMs": 1.1,
+        "lastImageMs": 11.3,
+        "lastSeekMs": 275.4,
+        "originals": 3,
+        "playlists": 2
+      },
+      {
+        "cards": 75,
+        "anchorY": 0,
+        "browseMs": 15.8,
+        "rows": 120,
+        "tocMs": 11.5,
+        "searchMs": 1.1,
+        "lastImageMs": 10.9,
+        "lastSeekMs": 287,
+        "originals": 3,
+        "playlists": 2
+      },
+      {
+        "cards": 75,
+        "anchorY": 0,
+        "browseMs": 14.9,
+        "rows": 120,
+        "tocMs": 11.1,
+        "searchMs": 2,
+        "lastImageMs": 10.9,
+        "lastSeekMs": 276.8,
+        "originals": 3,
+        "playlists": 2
+      }
+    ]
+  }
+}
