@@ -351,3 +351,58 @@ func TestMatchedRoundsAndLegacyEvents(t *testing.T) {
 		t.Fatal("legacy data lost or synthesized")
 	}
 }
+
+func TestChineseBriefUsesOnlyMatchedObservations(t *testing.T) {
+	dir := t.TempDir()
+	output := filepath.Join(dir, "results-123.json")
+	var records []sample
+	for round := 1; round <= 3; round++ {
+		for _, v := range []string{"before", "after"} {
+			s := gestureFixture(v)
+			s.Comparison, s.Round = comparisonID, round
+			if v == "after" {
+				s.Trace.Events[0][0] = 610.0
+				switch round {
+				case 1: // Buffer hit, no state callbacks.
+				case 2:
+					s.Trace.Events = append(s.Trace.Events, []any{26700.0, "error-2001", 56030.0})
+				case 3:
+					s.Trace.Events = s.Trace.Events[:len(s.Trace.Events)-3]
+				}
+			} else {
+				s.Trace.Events = append(s.Trace.Events, []any{26700.0, "state-2", 56030.0}, []any{26705.0, "stopped", 56030.0},
+					[]any{27000.0, "state-3", 56030.0}, []any{27005.0, "playing", 56035.0})
+			}
+			s.Trace.Events = append(s.Trace.Events, []any{29000.0, "end", 58435.0})
+			records = append(records, s)
+		}
+	}
+	if err := finishReport(io.Discard, output, records); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "results-123.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"有效配对 1 / 3 组", "| 第六轮 | 3 | 2 | 1 | 1 |", "| 起播首帧 | 1 | 675 | 610 | -65 |",
+		"| 松手到提交 | 1 | 15 | 15 |", "| 松手到播放 | 0 | — | — | — |", "| 恢复后新增 Range（次） | 1 | 3 | 3 |", "| 尖峰 | 第六轮 | 20 | 24.000 |", "10/20（50.00%）"} {
+		if !bytes.Contains(data, []byte(want)) {
+			t.Fatalf("missing %q in %s", want, data)
+		}
+	}
+}
+
+func TestBriefRequiresKitIDAndHandlesNoPairs(t *testing.T) {
+	s := fixture("before")
+	var out bytes.Buffer
+	if err := printResults(io.Discard, []sample{s}, &out); err == nil || out.Len() != 0 {
+		t.Fatal("unmarked archive labeled with new versions")
+	}
+	s.Comparison = comparisonID
+	if err := printResults(io.Discard, []sample{s}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "没有有效配对") || !strings.Contains(out.String(), "| 起播首帧 | 0 | — | — | — |") {
+		t.Fatal(out.String())
+	}
+}

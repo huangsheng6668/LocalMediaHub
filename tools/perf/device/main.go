@@ -256,6 +256,7 @@ func (r *recovery) observe(kind string, elapsed int64) {
 }
 
 type summary struct {
+	currentProbe bool
 	frameSummary
 	Spike                                                frameSummary
 	FirstFrameMS, SeekReadyMS                            *int64
@@ -269,13 +270,16 @@ type summary struct {
 	ContinuousPlaying                                    bool
 }
 
+const comparisonID = "r5-r6"
+
 type sample struct {
-	Version  string
-	Round    int
-	Summary  summary
-	Trace    trace
-	Requests []request
-	Error    string `json:",omitempty"`
+	Comparison string `json:",omitempty"`
+	Version    string
+	Round      int
+	Summary    summary
+	Trace      trace
+	Requests   []request
+	Error      string `json:",omitempty"`
 }
 
 // Nearest rank on sorted values. Never mix per-run percentiles into a
@@ -481,6 +485,7 @@ func (s *sample) recalculate() ([]int64, error) {
 			return nil, err
 		}
 	}
+	s.Summary.currentProbe = s.Comparison == comparisonID || s.Summary.Releases > 0
 	s.Summary.requests(s.Requests, s.Summary.complete())
 	return s.Summary.times, nil
 }
@@ -490,7 +495,10 @@ func (m summary) recovered() bool {
 }
 
 func (m summary) complete() bool {
-	return m.FirstFrameMS != nil && m.SeekReadyMS != nil && m.Frames > 0 && m.Drags > 0 && m.DragSeeks == m.Drags &&
+	if m.currentProbe && (m.Drags != 10 || m.Releases != 10 || !m.recovered()) {
+		return false
+	}
+	return m.Errors == 0 && m.FirstFrameMS != nil && m.SeekReadyMS != nil && m.Frames > 0 && m.Drags > 0 && m.DragSeeks == m.Drags &&
 		m.ExtraSeeks == 0 && (m.Releases == 0 || m.TargetHits == m.Drags)
 }
 
@@ -515,6 +523,10 @@ func (f *frameSummary) describe() string {
 }
 
 func report(w io.Writer, samples []sample) error {
+	return printResults(w, samples, nil)
+}
+
+func printResults(w io.Writer, samples []sample, brief io.Writer) error {
 	if len(samples) == 0 {
 		return errors.New("empty results")
 	}
@@ -528,6 +540,9 @@ func report(w io.Writer, samples []sample) error {
 		var drags, applied, releases, hits, continuous, resumed int
 		for i := range samples {
 			s := &samples[i]
+			if s.Comparison != samples[0].Comparison {
+				return errors.New("mixed comparison identifiers")
+			}
 			if s.Version != "before" && s.Version != "after" {
 				return fmt.Errorf("unknown version %q", s.Version)
 			}
@@ -594,28 +609,19 @@ func report(w io.Writer, samples []sample) error {
 	}
 	fmt.Fprintf(w, "Matched complete rounds with ten gestures: %d. Each row pairs only observed values.\n", len(pairs))
 	printMeasurements(w, runs, pairs)
+	if brief != nil {
+		if samples[0].Comparison != comparisonID {
+			return errors.New("missing R5/R6 kit identifier")
+		}
+		writeBrief(brief, runs, pairs)
+	}
 	return nil
 }
 
 func printMeasurements(w io.Writer, runs [2]map[int]*summary, pairs [][2]*summary) {
 	fmt.Fprintf(w, "%-22s %-18s %-18s %s\n", "Measure", "before P50/P95 (n)", "after P50/P95 (n)", "paired P50 before/after (n)")
-	for _, metric := range []struct {
-		label string
-		value func(*summary) *int64
-	}{
-		{"first frame", func(m *summary) *int64 { return m.FirstFrameMS }},
-		{"initial seek READY", func(m *summary) *int64 { return m.SeekReadyMS }},
-		{"last release->commit", func(m *summary) *int64 { return m.LastCommitMS }},
-		{"release->frame", func(m *summary) *int64 { return m.FromRelease.FrameMS }},
-		{"release->READY", func(m *summary) *int64 { return m.FromRelease.ReadyMS }},
-		{"release->playing", func(m *summary) *int64 { return m.FromRelease.PlayingMS }},
-		{"commit->frame", func(m *summary) *int64 { return m.FromApplied.FrameMS }},
-		{"commit->READY", func(m *summary) *int64 { return m.FromApplied.ReadyMS }},
-		{"commit->playing", func(m *summary) *int64 { return m.FromApplied.PlayingMS }},
-		{"host later Ranges", func(m *summary) *int64 { return m.LaterRanges }},
-		{"host repeat Ranges", func(m *summary) *int64 { return m.RepeatedRanges }},
-	} {
-		var all, paired [2][]int64
+	for _, metric := range measurements {
+		var all [2][]int64
 		for side, group := range runs {
 			for _, m := range group {
 				if n := metric.value(m); n != nil {
@@ -623,19 +629,9 @@ func printMeasurements(w io.Writer, runs [2]map[int]*summary, pairs [][2]*summar
 				}
 			}
 		}
-		for _, pair := range pairs {
-			a, b := metric.value(pair[0]), metric.value(pair[1])
-			if a != nil && b != nil {
-				paired[0] = append(paired[0], *a)
-				paired[1] = append(paired[1], *b)
-			}
-		}
 		comparison := "n/a (0)"
-		if n := len(paired[0]); n > 0 {
-			for _, values := range paired {
-				slices.Sort(values)
-			}
-			comparison = fmt.Sprintf("%d/%d (%d)", percentile(paired[0], .5), percentile(paired[1], .5), n)
+		if a, b, n := metric.medians(pairs); n > 0 {
+			comparison = fmt.Sprintf("%d/%d (%d)", a, b, n)
 		}
 		fmt.Fprintf(w, "%-22s %-18s %-18s %s\n", metric.label, stats(all[0]), stats(all[1]), comparison)
 	}
@@ -664,7 +660,7 @@ func wait(ctx context.Context, d time.Duration) error {
 
 func measure(ctx context.Context, d device, l *link, version string, round int) (s sample, err error) {
 	pkg := prefix + version
-	s = sample{Version: version, Round: round}
+	s = sample{Comparison: comparisonID, Version: version, Round: round}
 	l.reset()
 	defer func() {
 		l.mu.Lock()
@@ -789,7 +785,20 @@ func run(ctx context.Context, d device, rounds int) error {
 			}
 		}
 	}
-	return report(os.Stdout, samples)
+	return finishReport(os.Stdout, output, samples)
+}
+
+func finishReport(w io.Writer, output string, samples []sample) error {
+	var brief strings.Builder
+	if err := printResults(w, samples, &brief); err != nil {
+		return err
+	}
+	path := strings.TrimSuffix(output, ".json") + ".md"
+	if err := os.WriteFile(path, []byte(brief.String()), 0600); err != nil {
+		return err
+	}
+	fmt.Fprintln(w, "中文简报", path)
+	return nil
 }
 
 func main() {
