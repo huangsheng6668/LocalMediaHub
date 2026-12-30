@@ -642,105 +642,6 @@ func TestPprofOpenModeStillPrivateNetOnly(t *testing.T) {
 	}
 }
 
-// TestRedactMiddleware_TokenRedactedFromLogButVisibleToDownstream verifies
-// the two correctness invariants of the inline redact middleware mounted in
-// registerRoutes (Round 32 Task 5 S2):
-//
-//  1. Downstream handlers see the ORIGINAL ?token= value. This proves
-//     middleware.BearerToken (which has a c.QueryParam("token") fallback for
-//     <img> tags that cannot set Authorization headers) would still receive
-//     the real bearer token. The redaction is log-only.
-//
-//  2. The request's URL.RawQuery captured by the access log contains
-//     "token=REDACTED" — not the real token — so echoMw.Logger cannot leak
-//     bearer tokens into access logs, browser history mirrors, or any log
-//     shipper.
-//
-// This works because Echo middleware runs LIFO on the request side: the
-// redact middleware is registered AFTER echoMw.Logger in registerRoutes, so
-// it executes FIRST. It calls c.QueryParams() to force Echo to parse and
-// cache the query params into its internal context BEFORE mutating RawQuery;
-// downstream c.QueryParam("token") reads from that cached map and returns
-// the original value.
-//
-// We test the middleware function in isolation (not via a full Server boot)
-// because the redact logic is the only thing under test — booting the full
-// router would couple this test to every other middleware's behavior.
-func TestRedactMiddleware_TokenRedactedFromLogButVisibleToDownstream(t *testing.T) {
-	// Captured from the dummy downstream handler.
-	var capturedToken string
-	var capturedOther string
-
-	// redactMiddleware mirrors the inline middleware in registerRoutes
-	// (server.go lines 134-145). Kept in lockstep via the comment block above
-	// the production middleware; if the production middleware moves or
-	// changes shape, this replica must be updated to match.
-	redactMiddleware := func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			_ = c.QueryParams() // force parse + cache into context
-			req := c.Request()
-			q := req.URL.Query()
-			if q.Get("token") != "" {
-				q.Set("token", "REDACTED")
-				req.URL.RawQuery = q.Encode()
-				// Echo Logger 打印 req.RequestURI（请求行原文，不随 URL 同步），必须一并改写
-				req.RequestURI = req.URL.Path + "?" + req.URL.RawQuery
-			}
-			return next(c)
-		}
-	}
-
-	e := echo.New()
-	e.HideBanner = true
-	e.GET("/probe", func(c echo.Context) error {
-		capturedToken = c.QueryParam("token")
-		capturedOther = c.QueryParam("other")
-		return c.String(http.StatusOK, "ok")
-	}, redactMiddleware)
-
-	req := httptest.NewRequest(http.MethodGet, "/probe?token=secret123&other=keep", nil)
-	rec := httptest.NewRecorder()
-	e.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d (body=%q)", rec.Code, rec.Body.String())
-	}
-
-	// (1) Downstream handler saw the REAL token — not "REDACTED". This proves
-	// the redact middleware is log-only and does not break BearerToken's
-	// ?token= fallback for <img> tags.
-	if capturedToken != "secret123" {
-		t.Errorf("downstream c.QueryParam(\"token\") = %q, want %q (redaction must not break downstream auth)",
-			capturedToken, "secret123")
-	}
-	// Sanity: other query params are passed through untouched.
-	if capturedOther != "keep" {
-		t.Errorf("downstream c.QueryParam(\"other\") = %q, want %q", capturedOther, "keep")
-	}
-
-	// (2) The URL.RawQuery (what echoMw.Logger would print) shows the token
-	// redacted. This is the S2 security guarantee.
-	rawQuery := req.URL.RawQuery
-	if !strings.Contains(rawQuery, "token=REDACTED") {
-		t.Errorf("expected RawQuery to contain token=REDACTED, got %q (bearer token would leak to access log)", rawQuery)
-	}
-	if strings.Contains(rawQuery, "secret123") {
-		t.Errorf("RawQuery must NOT contain the raw token value, got %q", rawQuery)
-	}
-
-	// (3) req.RequestURI — the request-line copy echoMw.Logger prints via the
-	// ${uri} tag — is rewritten as well. Mutating URL.RawQuery alone leaves
-	// RequestURI stale, which leaked the raw token to the access log (Phase 9
-	// H-3). Asserting both fields prevents the regression from being tested
-	// only halfway.
-	if !strings.Contains(req.RequestURI, "token=REDACTED") {
-		t.Errorf("expected RequestURI to contain token=REDACTED, got %q", req.RequestURI)
-	}
-	if strings.Contains(req.RequestURI, "secret123") {
-		t.Errorf("RequestURI must NOT contain the raw token value, got %q", req.RequestURI)
-	}
-}
-
 // newAuthTestServer boots a real Server via New(cfg) with the given bearer
 // token (empty string = open mode) and a temporary scan root, so requests
 // through s.Echo exercise the production registerRoutes middleware chain —
@@ -863,76 +764,35 @@ func TestBodyLimitRejectsOversizedPayload(t *testing.T) {
 	}
 }
 
-// TestTokenRedactRewritesRequestURI is the Phase 9 (H-3) end-to-end gate: it
-// boots a REAL Server via New(cfg) so the production registerRoutes middleware
-// chain — including the actual echoMw.Logger() — runs against the request.
-//
-// Background: echoMw.Logger prints ${uri} from req.RequestURI (the request-line
-// copy, see echo v4 middleware/logger.go tagURI), which is NOT kept in sync
-// with req.URL when RawQuery is mutated. The Round 32 S2 redact middleware only
-// rewrote URL.RawQuery, so the access log still leaked ?token=<raw>. This test
-// fails until the production redact middleware also rewrites req.RequestURI.
+// Echo logs RequestURI after the handler returns. Verify both a real
+// query-token-authenticated request and an early rejection by BodyLimit.
 func TestTokenRedactRewritesRequestURI(t *testing.T) {
-	cfg := &config.Config{
-		Server: config.ServerConfig{Host: "127.0.0.1", Port: 0},
-		Scan:   config.ScanConfig{Roots: []string{t.TempDir()}, VideoExtensions: []string{".mp4"}, ImageExtensions: []string{".jpg"}},
-		Thumbnail: config.ThumbnailConfig{
-			CacheDir: filepath.Join(t.TempDir(), "thumb"), MaxSize: 64, Format: "jpeg",
-		},
-	}
-	s, err := New(cfg)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := s.Stop(); err != nil {
-			t.Logf("Stop: %v", err)
+	s := newAuthTestServer(t, "sekrit")
+	var logs bytes.Buffer
+	s.Echo.Logger.SetOutput(&logs)
+	for _, tc := range []struct {
+		contentLength int64
+		wantStatus    int
+	}{
+		{0, http.StatusOK},
+		{5 << 20, http.StatusRequestEntityTooLarge},
+	} {
+		logs.Reset()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/folders?token=sekrit&sig=secret-signature", nil)
+		req.ContentLength = tc.contentLength
+		rec := httptest.NewRecorder()
+		s.Echo.ServeHTTP(rec, req)
+		if rec.Code != tc.wantStatus {
+			t.Fatalf("GET /folders status %d, want %d", rec.Code, tc.wantStatus)
 		}
-	})
-
-	// Capture the real Logger middleware output (echoMw.Logger writes to
-	// e.Logger) so we can assert on the actual access-log line.
-	var logBuf bytes.Buffer
-	s.Echo.Logger.SetOutput(&logBuf)
-
-	// Downstream probe: proves the cached query params still expose the
-	// ORIGINAL token (middleware.BearerToken's ?token= fallback depends on it).
-	var downstreamToken string
-	s.Echo.GET("/api/v1/__test_redact_probe", func(c echo.Context) error {
-		downstreamToken = c.QueryParam("token")
-		return c.NoContent(http.StatusOK)
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/__test_redact_probe?token=sekrit", nil)
-	rec := httptest.NewRecorder()
-	s.Echo.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d (body=%q)", rec.Code, rec.Body.String())
-	}
-
-	// (1) req.RequestURI — the field echoMw.Logger prints via ${uri} — must be
-	// rewritten, not just URL.RawQuery.
-	if strings.Contains(req.RequestURI, "sekrit") {
-		t.Errorf("RequestURI still leaks token: %s", req.RequestURI)
-	}
-	if req.RequestURI != "/api/v1/__test_redact_probe?token=REDACTED" {
-		t.Errorf("unexpected RequestURI: %s", req.RequestURI)
-	}
-
-	// (2) The real echoMw.Logger output must not contain the raw token, and
-	// must show the redacted one.
-	if strings.Contains(logBuf.String(), "sekrit") {
-		t.Errorf("access log leaked raw token, log line: %s", strings.TrimSpace(logBuf.String()))
-	}
-	if !strings.Contains(logBuf.String(), "token=REDACTED") {
-		t.Errorf("expected token=REDACTED in access log, got: %s", strings.TrimSpace(logBuf.String()))
-	}
-
-	// (3) Cached query params still carry the original token for the auth
-	// fallback (redaction must stay log-only).
-	if downstreamToken != "sekrit" {
-		t.Errorf("downstream c.QueryParam(\"token\") = %q, want %q (redaction must not break downstream auth)",
-			downstreamToken, "sekrit")
+		const wantURI = "/api/v1/folders?token=REDACTED&sig=REDACTED"
+		if req.RequestURI != wantURI {
+			t.Errorf("unexpected RequestURI: %s", req.RequestURI)
+		}
+		line := logs.String()
+		if strings.Contains(line, "sekrit") || strings.Contains(line, "secret-signature") ||
+			!strings.Contains(line, "token=REDACTED") || !strings.Contains(line, "sig=REDACTED") {
+			t.Errorf("unexpected access log: %s", line)
+		}
 	}
 }

@@ -23,6 +23,7 @@ import (
 // dedicated ble.token pairs fine (BLE-only grant); with no key material at
 // all there is nothing to distribute and the request 400s.
 func (h *Handler) Pair(c echo.Context) error {
+	c.Response().Header().Set("Cache-Control", "no-store")
 	if !h.cfg.Server.LanPairing {
 		return c.JSON(
 			http.StatusForbidden,
