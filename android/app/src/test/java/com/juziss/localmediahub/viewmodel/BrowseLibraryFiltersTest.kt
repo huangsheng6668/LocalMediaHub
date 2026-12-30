@@ -60,4 +60,32 @@ class BrowseLibraryFiltersTest {
         val result = applyTagFilter(files, emptyMap(), Tag(id = "x", name = "X"))
         assertEquals(0, result.size)
     }
+
+    @Test fun mixedDirectoriesPreserveVideoAndTextAlongsideImages() {
+        val images = listOf(MediaFile("page.jpg", "/m/page.jpg", "page.jpg", 1, "", "image", ".jpg"))
+        assertEquals(true, useImageWaterfall(emptyList(), images))
+        assertEquals(false, useImageWaterfall(emptyList(), images + files))
+        assertEquals(false, useImageWaterfall(folders, images))
+        assertEquals(false, useImageWaterfall(emptyList(), emptyList()))
+    }
+
+    @Test fun batchActionsAndCountsUseTheVisibleIntersection() {
+        val tag = Tag(id = "a", name = "A")
+        val content = BrowseState.Browsed(BrowseResult("m", folders, files))
+        val tags = mapOf("b.txt" to listOf(tag), "v.mp4" to listOf(tag))
+        val visible = visibleBrowseItems(content, favorites, true, ReadingStatus.FINISHED, states, tags, tag)
+        assertEquals(BrowseItems(files = listOf(files[1]), filtered = true), visible)
+        val reset = visibleBrowseItems(content, favorites, false, null, states, tags, null)
+        assertSame(files, reset.files)
+        assertSame(folders, reset.folders)
+        assertEquals(false, reset.filtered)
+    }
+
+    @Test fun rootFavoritesIgnoreChapterStatusAndFileTags() {
+        val visible = visibleBrowseItems(
+            BrowseState.RootFolders(folders), favorites, true, ReadingStatus.FINISHED,
+            states, emptyMap(), Tag(id = "a", name = "A"),
+        )
+        assertEquals(BrowseItems(folders = listOf(folders.first()), filtered = true), visible)
+    }
 }

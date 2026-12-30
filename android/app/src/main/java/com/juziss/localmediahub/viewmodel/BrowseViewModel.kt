@@ -352,7 +352,7 @@ class BrowseViewModel @Inject constructor(
     // ── Search ────────────────────────────────────────────────────
 
     fun updateSearchQuery(query: String) {
-        searchController.updateSearchQuery(query)
+        searchController.updateSearchQuery(query, viewModelScope)
     }
 
     fun search() {
@@ -405,7 +405,7 @@ sealed class SearchState {
     data object Idle : SearchState()
     data object Loading : SearchState()
     data class Results(val result: SearchResult) : SearchState()
-    data class Error(val message: String) : SearchState()
+    data class Error(val message: String, @StringRes val messageRes: Int? = null) : SearchState()
 }
 
 sealed class DeleteState {

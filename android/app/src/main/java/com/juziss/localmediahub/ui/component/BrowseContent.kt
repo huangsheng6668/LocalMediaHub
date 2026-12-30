@@ -21,6 +21,9 @@ import com.juziss.localmediahub.data.LibraryDecoration
 import com.juziss.localmediahub.data.MediaFile
 import com.juziss.localmediahub.ui.component.browse.BrowseContentState
 import com.juziss.localmediahub.viewmodel.SearchState
+import com.juziss.localmediahub.viewmodel.useImageWaterfall
+import com.juziss.localmediahub.ui.component.browse.BrowseStateCard
+import com.juziss.localmediahub.ui.component.browse.BrowseSummary
 import com.juziss.localmediahub.viewmodel.SortOrder
 import kotlinx.coroutines.launch
  
@@ -28,6 +31,11 @@ import kotlinx.coroutines.launch
 internal fun SearchContent(
     searchState: SearchState,
     searchQuery: String,
+    onResetQuery: () -> Unit,
+    onRetry: () -> Unit,
+    isSelected: (String) -> Boolean,
+    videoEnabled: Boolean,
+    onVideoDisabledClick: () -> Unit,
     onFolderClick: (Folder) -> Unit,
     onVideoClick: (MediaFile) -> Unit,
     onImageClick: (MediaFile) -> Unit,
@@ -42,7 +50,7 @@ internal fun SearchContent(
         is SearchState.Idle -> {
             Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    if (searchQuery.isEmpty()) stringResource(R.string.content_search_placeholder) else stringResource(R.string.content_searching),
+                    if (searchQuery.isBlank()) stringResource(R.string.content_search_placeholder) else stringResource(R.string.content_searching),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -53,32 +61,38 @@ internal fun SearchContent(
                 CircularProgressIndicator()
             }
         }
-        is SearchState.Error -> {
-            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    searchState.message,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
+        is SearchState.Error -> BrowseStateCard(
+            title = stringResource(R.string.browse_search_failed),
+            message = searchState.messageRes?.let { stringResource(it) } ?: searchState.message,
+            actionLabel = stringResource(R.string.browse_retry),
+            onAction = onRetry,
+            modifier = modifier,
+        )
         is SearchState.Results -> {
             val result = searchState.result
             if (result.folders.isEmpty() && result.files.isEmpty()) {
-                Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.content_no_results, searchQuery), style = MaterialTheme.typography.bodyLarge)
-                }
+                BrowseStateCard(
+                    title = stringResource(R.string.content_no_results, searchQuery.trim()),
+                    message = stringResource(R.string.browse_search_empty_detail),
+                    actionLabel = stringResource(R.string.browse_search_clear),
+                    onAction = onResetQuery,
+                    modifier = modifier,
+                )
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
+                    columns = GridCells.Adaptive(144.dp),
                     contentPadding = PaddingValues(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = modifier.fillMaxSize(),
                 ) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        BrowseSummary(stringResource(R.string.browse_folder_counts, result.folders.size, result.files.size))
+                    }
                     items(result.folders, key = { it.path }) { folder ->
                         FolderCard(folder = folder, onClick = { onFolderClick(folder) })
                     }
-                    items(result.files, key = { it.relativePath }) { file ->
+                    items(result.files, key = { it.relativePath }, contentType = { it.mediaType }) { file ->
                         val toggle = remember(file, onToggleFavorite) { { onToggleFavorite(file) } }
                         val longClick = remember(file, onFileLongClick) { { onFileLongClick(file) } }
                         when (file.mediaType) {
@@ -87,8 +101,11 @@ internal fun SearchContent(
                                 thumbnailUrl = getThumbnailUrl(file),
                                 isFavorite = isFavorite(file.relativePath),
                                 onToggleFavorite = toggle,
+                                enabled = videoEnabled,
+                                onDisabledClick = onVideoDisabledClick,
                                 onClick = remember(file, onVideoClick) { { onVideoClick(file) } },
                                 onLongClick = longClick,
+                                isSelected = isSelected(file.relativePath),
                             )
                             "image" -> ImageCard(
                                 file = file,
@@ -97,6 +114,7 @@ internal fun SearchContent(
                                 onToggleFavorite = toggle,
                                 onClick = remember(file, onImageClick) { { onImageClick(file) } },
                                 onLongClick = longClick,
+                                isSelected = isSelected(file.relativePath),
                             )
                             "text" -> TextCard(
                                 file = file,
@@ -105,6 +123,7 @@ internal fun SearchContent(
                                 onToggleFavorite = toggle,
                                 onClick = remember(file, onTextClick) { { onTextClick(file) } },
                                 onLongClick = longClick,
+                                isSelected = isSelected(file.relativePath),
                             )
                         }
                     }
@@ -159,41 +178,28 @@ internal fun BrowseContent(
     val fileSortOrder = state.fileSort
     val restorePath = state.restoreScrollTo
     val currentPath = state.currentPath
-    val gridState = rememberLazyGridState(
-        initialFirstVisibleItemIndex = getScrollPosition(currentPath).coerceAtLeast(0),
-    )
-    val staggeredState = rememberLazyStaggeredGridState(
-        initialFirstVisibleItemIndex = getScrollPosition(currentPath).coerceAtLeast(0),
-    )
-    val scope = rememberCoroutineScope()
- 
-    // Cached per list identity: recomputing this O(n) filter on every
-    // recomposition (selection toggles, BLE badge flips) was wasted work —
-    // the ViewModel replaces the list instance whenever its content changes.
-    val images = remember(files) { files.filter { it.mediaType == "image" } }
-    val useStaggeredGrid = folders.isEmpty() && images.isNotEmpty()
- 
-    // Save scroll position whenever it changes (supporting both grid and staggered waterfall grids)
-    LaunchedEffect(
-        gridState.firstVisibleItemIndex,
-        gridState.firstVisibleItemScrollOffset,
-        staggeredState.firstVisibleItemIndex,
-        staggeredState.firstVisibleItemScrollOffset,
-        useStaggeredGrid,
-        currentPath
-    ) {
-        val index = if (useStaggeredGrid) {
-            staggeredState.firstVisibleItemIndex
-        } else {
-            gridState.firstVisibleItemIndex
-        }
-        onSaveScrollPosition(currentPath, index)
+    // A mixed directory must keep every card. The waterfall displays only images.
+    val useStaggeredGrid = remember(folders, files) { useImageWaterfall(folders, files) }
+    // A later page can introduce the first non-image and switch the layout.
+    val gridState = key(currentPath, useStaggeredGrid) {
+        rememberLazyGridState(initialFirstVisibleItemIndex = getScrollPosition(currentPath))
     }
- 
+    val staggeredState = key(currentPath, useStaggeredGrid) {
+        rememberLazyStaggeredGridState(initialFirstVisibleItemIndex = getScrollPosition(currentPath))
+    }
+    val scope = rememberCoroutineScope()
+
+    // Save only when the first visible index changes, without recomposing for every pixel.
+    LaunchedEffect(gridState, staggeredState, useStaggeredGrid, currentPath) {
+        snapshotFlow {
+            if (useStaggeredGrid) staggeredState.firstVisibleItemIndex else gridState.firstVisibleItemIndex
+        }.collect { index -> onSaveScrollPosition(currentPath, index) }
+    }
+
     // Restore scroll position when navigating back
     LaunchedEffect(restorePath) {
-        if (restorePath != null) {
-            val savedIndex = getScrollPosition(restorePath!!)
+        if (restorePath == currentPath) {
+            val savedIndex = getScrollPosition(currentPath)
             if (savedIndex > 0) {
                 if (useStaggeredGrid) {
                     staggeredState.scrollToItem(savedIndex)
@@ -221,22 +227,14 @@ internal fun BrowseContent(
         lastFileSortOrder = fileSortOrder
     }
  
-    // Load-more trigger: derived from the scroll state, so the next page is
-    // requested exactly when the user reaches the tail (no polling).
-    LaunchedEffect(hasMore, files.size, folders.size) {
-        if (!hasMore) return@LaunchedEffect
+    // WaterfallImageGrid owns its own load-more observer.
+    LaunchedEffect(hasMore, files.size, folders.size, useStaggeredGrid) {
+        if (!hasMore || useStaggeredGrid) return@LaunchedEffect
         snapshotFlow {
-            if (useStaggeredGrid) {
-                val info = staggeredState.layoutInfo
-                val total = info.totalItemsCount
-                val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                total > 0 && last >= total - 6
-            } else {
-                val info = gridState.layoutInfo
-                val total = info.totalItemsCount
-                val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                total > 0 && last >= total - 6
-            }
+            val info = gridState.layoutInfo
+            val total = info.totalItemsCount
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            total > 0 && last >= total - 6
         }.collect { nearEnd ->
             if (nearEnd) onLoadMore()
         }
@@ -245,7 +243,7 @@ internal fun BrowseContent(
     Box(modifier = modifier.fillMaxSize()) {
         if (useStaggeredGrid) {
             WaterfallImageGrid(
-                images = images,
+                images = files,
                 onImageClick = onImageClick,
                 getThumbnailUrl = getThumbnailUrl,
                 isFavorite = isFavorite,
@@ -260,7 +258,7 @@ internal fun BrowseContent(
             )
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Adaptive(144.dp),
                 state = gridState,
                 contentPadding = PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -316,22 +314,15 @@ internal fun BrowseContent(
                         )
                     }
                 }
-                if (loadingMore) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "load-more-footer") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                        }
+                if (hasMore) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        BrowsePageFooter(loadingMore, onLoadMore)
                     }
                 }
             }
         }
  
-        val totalItems = if (useStaggeredGrid) images.size else folders.size + files.size
+        val totalItems = folders.size + files.size
         val fabVisibility by remember(useStaggeredGrid, totalItems) {
             derivedStateOf {
                 if (useStaggeredGrid) {
@@ -373,6 +364,15 @@ internal fun BrowseContent(
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = 16.dp),
         )
+    }
+}
+
+/** After a failed fetch or a page with no filter matches the tail can stay visible. */
+@Composable
+internal fun BrowsePageFooter(loading: Boolean, onLoadMore: () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
+        if (loading) CircularProgressIndicator(Modifier.size(28.dp))
+        else TextButton(onClick = onLoadMore) { Text(stringResource(R.string.browse_more_results)) }
     }
 }
 

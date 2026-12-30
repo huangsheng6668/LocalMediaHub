@@ -135,16 +135,9 @@ internal fun WaterfallImageGrid(
                 }
             }
         }
-        if (loadingMore) {
-            item(span = StaggeredGridItemSpan.FullLine, key = "load-more-footer") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                }
+        if (hasMore) {
+            item(span = StaggeredGridItemSpan.FullLine) {
+                BrowsePageFooter(loadingMore, onLoadMore)
             }
         }
     }

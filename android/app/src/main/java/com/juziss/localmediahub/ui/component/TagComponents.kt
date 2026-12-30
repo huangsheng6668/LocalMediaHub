@@ -3,8 +3,8 @@ package com.juziss.localmediahub.ui.component
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -17,54 +17,41 @@ import androidx.compose.ui.unit.dp
 import com.juziss.localmediahub.data.MediaFile
 import com.juziss.localmediahub.data.Tag
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TagFilterBar(
     tags: List<Tag>,
     activeTagFilter: Tag?,
     onTagClick: (Tag) -> Unit,
 ) {
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(
-            text = stringResource(R.string.tag_title),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        // FlowRow wraps overflowing chips onto the next line instead of
-        // clipping them at the screen edge (a fixed Row made the trailing
-        // tags unreachable once the bar exceeded the screen width).
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            tags.forEach { tag ->
-                val isActive = activeTagFilter?.id == tag.id
-                FilterChip(
-                    selected = isActive,
-                    onClick = { onTagClick(tag) },
-                    label = { Text(tag.name) },
-                    leadingIcon = {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .padding(1.dp)
-                        ) {
-                            Canvas(
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                drawCircle(
-                                    color = parseColorHex(tag.color),
-                                )
-                            }
-                        }
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = parseColorHex(tag.color).copy(alpha = 0.2f),
-                    ),
-                )
-            }
+    // Large tag libraries must leave room for the result grid, even in landscape.
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        item {
+            Text(
+                text = stringResource(R.string.tag_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        items(tags, key = { it.id }) { tag ->
+            val color = parseColorHex(tag.color)
+            FilterChip(
+                selected = activeTagFilter?.id == tag.id,
+                onClick = { onTagClick(tag) },
+                label = {
+                    Text(
+                        text = tag.name,
+                        modifier = Modifier.widthIn(max = 180.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = { Canvas(Modifier.size(10.dp)) { drawCircle(color = color) } },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = color.copy(alpha = 0.2f)),
+            )
         }
     }
 }

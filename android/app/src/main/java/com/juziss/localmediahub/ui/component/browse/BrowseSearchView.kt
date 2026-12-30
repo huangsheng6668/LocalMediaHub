@@ -11,6 +11,12 @@ internal fun BrowseSearchView(
     searchState: SearchState,
     searchQuery: String,
     onClearSearch: () -> Unit,
+    onResetQuery: () -> Unit,
+    onRetry: () -> Unit,
+    isSelected: (String) -> Boolean,
+    isSystemBrowse: Boolean,
+    videoEnabled: Boolean,
+    onVideoDisabledClick: () -> Unit,
     onBrowseFolder: (path: String, name: String) -> Unit,
     onVideoClick: (MediaFile) -> Unit,
     onImageClick: (MediaFile, List<MediaFile>) -> Unit,
@@ -24,8 +30,13 @@ internal fun BrowseSearchView(
     SearchContent(
         searchState = searchState,
         searchQuery = searchQuery,
+        onResetQuery = onResetQuery,
+        onRetry = onRetry,
+        isSelected = isSelected,
+        videoEnabled = videoEnabled,
+        onVideoDisabledClick = onVideoDisabledClick,
         onFolderClick = { folder ->
-            val path = if (folder.relativePath.isEmpty()) folder.name else folder.relativePath
+            val path = if (isSystemBrowse) folder.path else folder.relativePath.ifEmpty { folder.name }
             onClearSearch()
             onBrowseFolder(path, folder.name)
         },

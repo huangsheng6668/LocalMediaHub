@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -58,7 +57,6 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
@@ -89,6 +87,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.TextUnit
@@ -102,6 +101,7 @@ import com.juziss.localmediahub.data.ReaderListLayout
 import com.juziss.localmediahub.data.ReadingMode
 import com.juziss.localmediahub.data.ScrollModeChapter
 import com.juziss.localmediahub.data.computeOverallPercent
+import com.juziss.localmediahub.ui.component.reader.ReaderChapterList
 import com.juziss.localmediahub.ui.component.reader.ReaderScrollbar
 import com.juziss.localmediahub.ui.component.ScrollFabGroup
 import com.juziss.localmediahub.ui.component.calculateScrollFabVisibility
@@ -279,6 +279,43 @@ fun TextReaderScreen(
     // 当前阅读模式
     val isScrollMode = settings.readingMode == ReadingMode.SCROLL
 
+    // A chapter load temporarily removes the list. Defer positioning until its
+    // new content is mounted, sharing the same effect as session restoration.
+    data class Jump(val chapter: Int, val paragraph: Int? = null)
+    var pendingJump by remember(book?.path) { mutableStateOf<Jump?>(null) }
+
+    suspend fun jumpTo(target: Jump) {
+        if (viewModel.isLoading.value || target.chapter !in 0 until totalChaptersCount) return
+        viewModel.stopAutoScroll()
+        val item = when {
+            viewModel.error.value != null -> -1
+            isScrollMode -> ReaderListLayout.scrollItemIndex(
+                viewModel.scrollChapters.value, target.chapter, target.paragraph,
+            )
+            target.chapter == viewModel.currentIndex.value ->
+                ReaderListLayout.chapterItemIndex(viewModel.chapterBlocks.value.size, target.paragraph)
+            else -> -1
+        }
+        if (item >= 0) {
+            if (isScrollMode) viewModel.updateCurrentIndex(target.chapter)
+            listState.scrollToItem(item)
+        } else {
+            pendingJump = target
+            if (viewModel.loadChapter(target.chapter, resetScroll = true) && isScrollMode) {
+                viewModel.preloadScrollChapters(3)
+            }
+        }
+    }
+
+    suspend fun retryLoad() {
+        val jump = pendingJump
+        if (jump != null) jumpTo(jump) else viewModel.loadChapter(idx, resetScroll = true)
+    }
+
+    LaunchedEffect(drawerState.isOpen) {
+        if (drawerState.isOpen) viewModel.stopAutoScroll()
+    }
+
     // 书签列表随打开书变化时重新加载
     LaunchedEffect(book?.path) {
         book?.path?.let { viewModel.loadBookmarksFor(it) }
@@ -421,8 +458,8 @@ fun TextReaderScreen(
 
     // ---------- 滚动模式：根据当前可见项更新 currentIndex ----------
     // 每章在 LazyColumn 中占 (1 标题 + blocks.size 段落 + 1 分隔符) 个 item
-    LaunchedEffect(listState, scrollChapters) {
-        if (scrollChapters.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(listState, isScrollMode, scrollChapters) {
+        if (!isScrollMode || scrollChapters.isEmpty()) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex }
             .collect { firstIdx ->
                 var offset = 0
@@ -459,43 +496,17 @@ fun TextReaderScreen(
                         )
                     }
                     when (tocTab) {
-                        0 -> LazyColumn {
-                            itemsIndexed(book?.chapters ?: emptyList()) { _, ch ->
-                                NavigationDrawerItem(
-                                    label = { Text(ch.title) },
-                                    selected = ch.index == idx,
-                                    onClick = {
-                                        scope.launch {
-                                            drawerState.close()
-                                            val targetIdx = ch.index
-                                            if (isScrollMode) {
-                                                val loadedCh = scrollChapters.find { it.chapterIndex == targetIdx }
-                                                if (loadedCh != null) {
-                                                    var itemOffset = 0
-                                                    for (c in scrollChapters) {
-                                                        if (c.chapterIndex == targetIdx) break
-                                                        itemOffset += c.blocks.size + 2
-                                                    }
-                                                    viewModel.updateCurrentIndex(targetIdx)
-                                                    listState.scrollToItem(itemOffset)
-                                                } else {
-                                                    val ok = viewModel.loadChapter(targetIdx, resetScroll = true)
-                                                    if (ok) {
-                                                        viewModel.preloadScrollChapters(3)
-                                                        listState.scrollToItem(0)
-                                                    }
-                                                }
-                                            } else {
-                                                val ok = viewModel.loadChapter(targetIdx, resetScroll = true)
-                                                if (ok) {
-                                                    listState.scrollToItem(0)
-                                                }
-                                            }
-                                        }
-                                    },
-                                )
-                            }
-                        }
+                        0 -> ReaderChapterList(
+                            chapters = book?.chapters.orEmpty(),
+                            currentIndex = idx,
+                            isOpen = drawerState.isOpen,
+                            onSelect = { index ->
+                                scope.launch {
+                                    drawerState.close()
+                                    jumpTo(Jump(index))
+                                }
+                            },
+                        )
                         1 -> LazyColumn {
                             itemsIndexed(bookmarks) { _, bm ->
                                 BookmarkRow(
@@ -504,31 +515,7 @@ fun TextReaderScreen(
                                     onClick = {
                                         scope.launch {
                                             drawerState.close()
-                                            val targetIdx = bm.chapterIndex
-                                            val paraIdx = bm.paragraphIndex.coerceAtLeast(0)
-                                            if (isScrollMode) {
-                                                val loadedCh = scrollChapters.find { it.chapterIndex == targetIdx }
-                                                if (loadedCh != null) {
-                                                    var itemOffset = 0
-                                                    for (c in scrollChapters) {
-                                                        if (c.chapterIndex == targetIdx) break
-                                                        itemOffset += c.blocks.size + 2
-                                                    }
-                                                    viewModel.updateCurrentIndex(targetIdx)
-                                                    listState.scrollToItem((itemOffset + 1 + paraIdx).coerceAtLeast(0))
-                                                } else {
-                                                    val ok = viewModel.loadChapter(targetIdx, resetScroll = true)
-                                                    if (ok) {
-                                                        viewModel.preloadScrollChapters(3)
-                                                        listState.scrollToItem((1 + paraIdx).coerceAtLeast(0))
-                                                    }
-                                                }
-                                            } else {
-                                                if (idx != targetIdx) {
-                                                    viewModel.loadChapter(targetIdx, resetScroll = true)
-                                                }
-                                                listState.scrollToItem((1 + paraIdx).coerceAtLeast(0))
-                                            }
+                                            jumpTo(Jump(bm.chapterIndex, bm.paragraphIndex))
                                         }
                                     },
                                     onDelete = { viewModel.deleteBookmark(bm) },
@@ -537,7 +524,7 @@ fun TextReaderScreen(
                             if (bookmarks.isEmpty()) {
                                 item {
                                     Text(
-                                        "暂无书签，长按段落添加",
+                                        stringResource(R.string.reader_bookmarks_empty),
                                         modifier = Modifier.padding(16.dp),
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
@@ -552,6 +539,10 @@ fun TextReaderScreen(
             val isImmersiveActive = settings.immersiveMode || !chromeVisible
             BackHandler(enabled = isImmersiveActive) {
                 viewModel.exitImmersiveMode()
+            }
+
+            BackHandler(enabled = drawerState.isOpen) {
+                scope.launch { drawerState.close() }
             }
 
             // 动态计算阅读进度
@@ -612,8 +603,19 @@ fun TextReaderScreen(
             // 而非无条件置顶——两个独立 effect 在同帧重启时后执行者胜出，
             // 无条件置顶会覆盖段内恢复，合并进同一 effect 从根上消除该竞争。
             // key 含 blocks.isNotEmpty()：章 0 开书时 idx 不变（0→0），需由 blocks 空→非空触发重启才能执行恢复。
-            LaunchedEffect(idx, isScrollMode, blocks.isNotEmpty()) {
-                if (!isScrollMode) {
+            LaunchedEffect(idx, isScrollMode, blocks.isNotEmpty(), isLoading, error) {
+                if (isLoading || error != null) return@LaunchedEffect
+                val jump = pendingJump
+                if (jump != null && jump.chapter == idx) {
+                    val item = if (isScrollMode) {
+                        ReaderListLayout.scrollItemIndex(viewModel.scrollChapters.value, idx, jump.paragraph)
+                    } else {
+                        ReaderListLayout.chapterItemIndex(blocks.size, jump.paragraph)
+                    }
+                    if (item >= 0) listState.scrollToItem(item)
+                    pendingJump = null
+                    viewModel.consumePendingResume()
+                } else if (!isScrollMode) {
                     val saved = viewModel.pendingResume.value
                     if (saved != null && idx == saved.chapterIndex && blocks.isNotEmpty()) {
                         val lastBlock = (blocks.size - 1).coerceAtLeast(0)
@@ -641,7 +643,13 @@ fun TextReaderScreen(
                             colors = TopAppBarDefaults.topAppBarColors(
                                 containerColor = MaterialTheme.colorScheme.background,
                             ),
-                            title = { Text(book?.chapters?.getOrNull(idx)?.title ?: book?.title ?: "") },
+                            title = {
+                                Text(
+                                    book?.chapters?.getOrNull(idx)?.title ?: book?.title.orEmpty(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
                             navigationIcon = {
                                 IconButton(onClick = onBack) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.reader_back))
@@ -694,12 +702,18 @@ fun TextReaderScreen(
                                             totalChaptersCount,
                                             chapterPercent,
                                         ) + if (isAutoScrolling) stringResource(R.string.reader_speed_suffix, settings.autoScrollSpeed) else "",
-                                        modifier = Modifier.padding(16.dp),
+                                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodyMedium,
                                     )
-                                    Spacer(Modifier.weight(1f))
-                                    TextButton(onClick = { turn(PageTurnDirection.PREV) }) { Text(stringResource(R.string.reader_prev_chapter)) }
+                                    TextButton(
+                                        enabled = !isLoading && idx > 0,
+                                        onClick = { turn(PageTurnDirection.PREV) },
+                                    ) { Text(stringResource(R.string.reader_prev_chapter)) }
                                     // Ink Editorial：下一章 = 墨黑胶囊主操作（primary）。
                                     Button(
+                                        enabled = !isLoading && idx < totalChaptersCount - 1,
                                         onClick = { turn(PageTurnDirection.NEXT) },
                                         shape = RoundedCornerShape(50),
                                     ) { Text(stringResource(R.string.reader_next_chapter)) }
@@ -846,7 +860,7 @@ fun TextReaderScreen(
                                 Button(
                                     onClick = {
                                         scope.launch {
-                                            viewModel.loadChapter(idx, resetScroll = true)
+                                            retryLoad()
                                         }
                                     },
                                 ) {
@@ -858,7 +872,7 @@ fun TextReaderScreen(
                                         onClick = {
                                             bleVm?.autoConnect()
                                             scope.launch {
-                                                viewModel.loadChapter(idx, resetScroll = true)
+                                                retryLoad()
                                             }
                                         },
                                     ) {
@@ -999,24 +1013,7 @@ fun TextReaderScreen(
                             if (!isScrollMode) return@ReaderScrollbar
                             val total = (book?.chapters?.size ?: 1).coerceAtLeast(1)
                             val targetIdx = (p * (total - 1)).roundToInt().coerceIn(0, total - 1)
-                            scope.launch {
-                                val loadedCh = scrollChapters.find { it.chapterIndex == targetIdx }
-                                if (loadedCh != null) {
-                                    var itemOffset = 0
-                                    for (c in scrollChapters) {
-                                        if (c.chapterIndex == targetIdx) break
-                                        itemOffset += c.blocks.size + 2
-                                    }
-                                    viewModel.updateCurrentIndex(targetIdx)
-                                    listState.scrollToItem(itemOffset)
-                                } else {
-                                    val ok = viewModel.loadChapter(targetIdx, resetScroll = true)
-                                    if (ok) {
-                                        viewModel.preloadScrollChapters(3)
-                                        listState.scrollToItem(0)
-                                    }
-                                }
-                            }
+                            scope.launch { jumpTo(Jump(targetIdx)) }
                         },
                         modifier = Modifier.align(Alignment.CenterEnd),
                     )
@@ -1362,19 +1359,27 @@ private fun BookmarkRow(
 ) {
     Row(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .combinedClickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                "$chapterTitle · ${bookmark.preview}",
-                style = MaterialTheme.typography.bodyMedium,
+                chapterTitle,
+                style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
-                stringResource(R.string.reader_bookmark_paragraph, bookmark.paragraphIndex),
+                bookmark.preview,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                stringResource(R.string.reader_bookmark_paragraph, bookmark.paragraphIndex + 1),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
             )
         }

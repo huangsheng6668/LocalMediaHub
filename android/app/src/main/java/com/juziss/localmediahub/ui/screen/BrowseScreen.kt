@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,7 +61,8 @@ import com.juziss.localmediahub.ui.component.browse.BrowseSearchView
 import com.juziss.localmediahub.ui.component.browse.BrowseContentState
 import com.juziss.localmediahub.ui.component.browse.BrowseStateContent
 import com.juziss.localmediahub.ui.component.browse.BrowseTopBar
-import kotlinx.coroutines.delay
+import com.juziss.localmediahub.viewmodel.SearchState
+import com.juziss.localmediahub.viewmodel.visibleBrowseItems
 import kotlinx.coroutines.launch
  
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,7 +87,6 @@ fun BrowseScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchState by viewModel.searchState.collectAsState()
     val favorites by viewModel.favorites.collectAsState()
-    val favoriteFiles by viewModel.favoriteFiles.collectAsState()
     val showFavoritesOnly by viewModel.showFavoritesOnly.collectAsState()
     val statusFilter by viewModel.statusFilter.collectAsState()
     val libraryStates by viewModel.libraryStates.collectAsState()
@@ -97,10 +100,22 @@ fun BrowseScreen(
     val loadingMore by viewModel.loadingMore.collectAsState()
     val contentState = BrowseContentState(folderSort, fileSort, currentPath, restoreScrollTo)
  
-    var isSearchMode by remember { mutableStateOf(false) }
+    var isSearchMode by rememberSaveable { mutableStateOf(false) }
     var showTagMenuForFile by remember { mutableStateOf<MediaFile?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
-    val selectedFiles = remember { mutableStateListOf<MediaFile>() }
+    val visibleItems = remember(browseState, favorites, showFavoritesOnly, statusFilter, libraryStates, fileTags, activeTagFilter) {
+        visibleBrowseItems(browseState, favorites, showFavoritesOnly, statusFilter, libraryStates, fileTags, activeTagFilter)
+    }
+    val visibleFiles = if (isSearchMode) {
+        (searchState as? SearchState.Results)?.result?.files.orEmpty()
+    } else visibleItems.files
+    val selectedPaths = remember { mutableStateMapOf<String, Unit>() }
+    // Downloads and deletion always use the exact visible subset in displayed order.
+    val selectedFiles by remember(visibleFiles) {
+        derivedStateOf {
+            if (selectedPaths.isEmpty()) emptyList() else visibleFiles.filter { it.relativePath in selectedPaths }
+        }
+    }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
 
     // Task 5: Snackbar host for the BLE-degraded "video disabled" message.
@@ -119,7 +134,7 @@ fun BrowseScreen(
 
     LaunchedEffect(currentPath) {
         selectionMode = false
-        selectedFiles.clear()
+        selectedPaths.clear()
         showBatchDeleteConfirm = false
     }
  
@@ -140,20 +155,23 @@ fun BrowseScreen(
         }
     }
  
-    LaunchedEffect(searchQuery) {
-        if (searchQuery.isNotEmpty()) {
-            delay(500)
-            viewModel.search()
+    LaunchedEffect(visibleFiles) {
+        if (selectionMode) {
+            selectedPaths.keys.retainAll(visibleFiles.mapTo(HashSet()) { it.relativePath })
+            if (selectedPaths.isEmpty()) {
+                selectionMode = false
+                showBatchDeleteConfirm = false
+            }
         }
     }
- 
+
     val isCollectionView = browseState is BrowseState.TagCollection
  
     BackHandler(enabled = selectionMode || isSearchMode || showFavoritesOnly || viewModel.canGoBack() || isCollectionView) {
         when {
             selectionMode -> {
                 selectionMode = false
-                selectedFiles.clear()
+                selectedPaths.clear()
             }
             isSearchMode -> {
                 isSearchMode = false
@@ -180,7 +198,7 @@ fun BrowseScreen(
                     navigationIcon = {
                         IconButton(onClick = {
                             selectionMode = false
-                            selectedFiles.clear()
+                            selectedPaths.clear()
                         }) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
@@ -189,19 +207,14 @@ fun BrowseScreen(
                         }
                     },
                     actions = {
-                        val allFilesInFolder = when (val state = browseState) {
-                            is BrowseState.Browsed -> state.result.files
-                            is BrowseState.SystemBrowsed -> state.result.files
-                            else -> emptyList()
-                        }
-                        if (allFilesInFolder.isNotEmpty()) {
-                            val isAllSelected = selectedFiles.size == allFilesInFolder.size
+                        if (visibleFiles.isNotEmpty()) {
+                            val isAllSelected = selectedFiles.size == visibleFiles.size
                             TextButton(onClick = {
                                 if (isAllSelected) {
-                                    selectedFiles.clear()
+                                    selectedPaths.clear()
                                 } else {
-                                    selectedFiles.clear()
-                                    selectedFiles.addAll(allFilesInFolder)
+                                    selectedPaths.clear()
+                                    selectedPaths.putAll(visibleFiles.associate { it.relativePath to Unit })
                                 }
                             }) {
                                 Text(
@@ -221,6 +234,8 @@ fun BrowseScreen(
                     isSearchMode = isSearchMode,
                     searchQuery = searchQuery,
                     onSearchQueryChange = viewModel::updateSearchQuery,
+                    onSearch = viewModel::search,
+                    scopedSearch = currentPath.isNotEmpty(),
                     onClearSearch = {
                         isSearchMode = false
                         viewModel.clearSearch()
@@ -229,9 +244,8 @@ fun BrowseScreen(
                         showFavoritesOnly -> stringResource(R.string.browse_favorites)
                         collectionTitle != null -> collectionTitle
                         isSystemBrowse && currentPath.isEmpty() -> stringResource(R.string.browse_drives)
-                        isSystemBrowse -> currentPath
                         currentPath.isEmpty() -> stringResource(R.string.browse_libraries)
-                        else -> currentPath
+                        else -> currentPath.replace('\\', '/').trimEnd('/').substringAfterLast('/').ifEmpty { currentPath }
                     },
                     onBack = when {
                         showFavoritesOnly -> ({ viewModel.setShowFavoritesOnly(false) })
@@ -240,7 +254,7 @@ fun BrowseScreen(
                         else -> null
                     },
                     showLibraryActions = currentPath.isEmpty() && !showFavoritesOnly && !isCollectionView,
-                    showFavoritesAction = !showFavoritesOnly && !isCollectionView,
+                    showFavoritesAction = !showFavoritesOnly && !isCollectionView && browseState !is BrowseState.SystemDrives,
                     isSystemBrowse = isSystemBrowse,
                     onToggleSystemMode = {
                         if (isSystemBrowse) viewModel.loadRoots() else viewModel.loadSystemDrives()
@@ -264,41 +278,32 @@ fun BrowseScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     ) {
-                        Text(
-                            text = stringResource(R.string.browse_selected_media, selectedFiles.size),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                showBatchDeleteConfirm = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+                            )
                         ) {
-                            androidx.compose.material3.OutlinedButton(
-                                onClick = {
-                                    showBatchDeleteConfirm = true
-                                },
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error
-                                ),
-                                border = BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
-                                )
-                            ) {
-                                Text(stringResource(R.string.browse_delete_selected))
-                            }
-                            Button(
-                                onClick = {
-                                    viewModel.downloadFiles(selectedFiles.toList())
-                                    selectionMode = false
-                                    selectedFiles.clear()
-                                },
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                            ) {
-                                Text(stringResource(R.string.browse_download_selected))
-                            }
+                            Text(stringResource(R.string.browse_delete_selected))
+                        }
+                        Button(
+                            onClick = {
+                                viewModel.downloadFiles(selectedFiles.toList())
+                                selectionMode = false
+                                selectedPaths.clear()
+                            },
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            Text(stringResource(R.string.browse_download_selected))
                         }
                     }
                 }
@@ -314,69 +319,20 @@ fun BrowseScreen(
         val isFavoriteCb: (String) -> Boolean = remember(favorites) {
             { relativePath -> relativePath in favorites }
         }
+        val toggleSelected = remember {
+            { file: MediaFile ->
+                val path = file.relativePath
+                if (path in selectedPaths) selectedPaths.remove(path) else selectedPaths[path] = Unit
+                selectionMode = selectedPaths.isNotEmpty()
+            }
+        }
         val onFileLongClickCb: (MediaFile) -> Unit = remember(selectionMode) {
-            { file ->
-                if (!selectionMode) {
-                    selectionMode = true
-                    selectedFiles.clear()
-                    selectedFiles.add(file)
-                }
-            }
+            { file: MediaFile -> if (!selectionMode) toggleSelected(file) }
         }
-
-        val handleVideoClick = remember(selectionMode, onVideoClick) {
-            { file: MediaFile ->
-                if (selectionMode) {
-                    if (selectedFiles.any { it.relativePath == file.relativePath }) {
-                        selectedFiles.removeAll { it.relativePath == file.relativePath }
-                        if (selectedFiles.isEmpty()) {
-                            selectionMode = false
-                        }
-                    } else {
-                        selectedFiles.add(file)
-                    }
-                } else {
-                    onVideoClick(file)
-                }
-                Unit
-            }
-        }
-
-        val handleImageClick = remember(selectionMode, onImageClick) {
-            { file: MediaFile, list: List<MediaFile> ->
-                if (selectionMode) {
-                    if (selectedFiles.any { it.relativePath == file.relativePath }) {
-                        selectedFiles.removeAll { it.relativePath == file.relativePath }
-                        if (selectedFiles.isEmpty()) {
-                            selectionMode = false
-                        }
-                    } else {
-                        selectedFiles.add(file)
-                    }
-                } else {
-                    onImageClick(file, list)
-                }
-                Unit
-            }
-        }
-
-        val handleTextClick = remember(selectionMode, onTextClick) {
-            { file: MediaFile ->
-                if (selectionMode) {
-                    if (selectedFiles.any { it.relativePath == file.relativePath }) {
-                        selectedFiles.removeAll { it.relativePath == file.relativePath }
-                        if (selectedFiles.isEmpty()) {
-                            selectionMode = false
-                        }
-                    } else {
-                        selectedFiles.add(file)
-                    }
-                } else {
-                    onTextClick(file)
-                }
-                Unit
-            }
-        }
+        val handleVideoClick = if (selectionMode) toggleSelected else onVideoClick
+        val handleTextClick = if (selectionMode) toggleSelected else onTextClick
+        val handleImageClick: (MediaFile, List<MediaFile>) -> Unit =
+            if (selectionMode) { file, _ -> toggleSelected(file) } else onImageClick
         var itemToDelete by remember { mutableStateOf<Any?>(null) }
         var showDeleteConfirm by remember { mutableStateOf(false) }
         var deleteRecursive by remember { mutableStateOf(true) }
@@ -387,6 +343,7 @@ fun BrowseScreen(
             when (val state = deleteState) {
                 is com.juziss.localmediahub.viewmodel.DeleteState.Success -> {
                     Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
+                    if (isSearchMode) viewModel.search()
                     viewModel.clearDeleteState()
                     itemToDelete = null
                     showDeleteConfirm = false
@@ -444,7 +401,7 @@ fun BrowseScreen(
             )
         }
 
-        if (showBatchDeleteConfirm) {
+        if (showBatchDeleteConfirm && selectedFiles.isNotEmpty()) {
             AlertDialog(
                 onDismissRequest = { showBatchDeleteConfirm = false },
                 title = { Text(stringResource(R.string.browse_confirm_delete_title)) },
@@ -455,7 +412,7 @@ fun BrowseScreen(
                             showBatchDeleteConfirm = false
                             viewModel.deletePaths(selectedFiles.map { it.relativePath })
                             selectionMode = false
-                            selectedFiles.clear()
+                            selectedPaths.clear()
                         }
                     ) {
                         Text(stringResource(R.string.browse_delete), color = MaterialTheme.colorScheme.error)
@@ -491,7 +448,7 @@ fun BrowseScreen(
                 .fillMaxSize()
                 .padding(top = innerPadding.calculateTopPadding(), bottom = innerPadding.calculateBottomPadding()),
         ) {
-            if (!isSearchMode && !isCollectionView) {
+            if (!isSearchMode && (browseState is BrowseState.Browsed || browseState is BrowseState.SystemBrowsed)) {
                 BrowseFilterChipsRow(
                     statusFilter = statusFilter,
                     onSelect = {
@@ -509,15 +466,21 @@ fun BrowseScreen(
                             isSearchMode = false
                             viewModel.clearSearch()
                         },
-                        onBrowseFolder = viewModel::browseFolder,
-                        onVideoClick = onVideoClick,
-                        onImageClick = onImageClick,
-                        onTextClick = onTextClick,
+                        onBrowseFolder = if (isSystemBrowse) viewModel::browseSystemPath else viewModel::browseFolder,
+                        onVideoClick = handleVideoClick,
+                        onImageClick = handleImageClick,
+                        onTextClick = handleTextClick,
+                        onRetry = viewModel::search,
+                        onResetQuery = viewModel::clearSearch,
+                        isSystemBrowse = isSystemBrowse,
+                        isSelected = { it in selectedPaths },
+                        videoEnabled = !isBleDegraded || selectionMode,
+                        onVideoDisabledClick = onVideoDisabledClick,
                         onToggleFavorite = onToggleFavoriteCb,
                         isFavorite = isFavoriteCb,
                         getThumbnailUrl = viewModel::getThumbnailUrl,
                         onFileLongClick = onFileLongClickCb,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().imePadding(),
                     )
                     else -> BrowseStateContent(
                         browseState = browseState,
@@ -532,20 +495,19 @@ fun BrowseScreen(
                         isFavorite = isFavoriteCb,
                         onFileLongClick = onFileLongClickCb,
                         onFolderLongClick = { folder -> itemForActions = folder },
-                        onRetry = { if (isSystemBrowse) viewModel.loadSystemDrives() else viewModel.loadRoots() },
+                        onRetry = viewModel::refreshCurrentDirectory,
                         onBrowseFolder = viewModel::browseFolder,
                         onBrowseSystemPath = viewModel::browseSystemPath,
                         onActiveTagFilterChange = viewModel::setActiveTagFilter,
-                        fileTags = fileTags,
                         onSaveScrollPosition = viewModel::saveScrollPosition,
                         onConsumeRestoreScroll = viewModel::consumeRestoreScroll,
                         getScrollPosition = viewModel::getScrollPosition,
                         getThumbnailUrl = viewModel::getThumbnailUrl,
                         innerPadding = PaddingValues(0.dp),
-                        isSelected = { path -> selectedFiles.any { it.relativePath == path } },
+                        isSelected = { it in selectedPaths },
                         // Task 5: video cards render greyed + intercept click to the
                         // Snackbar while BLE degraded mode is active.
-                        videoEnabled = !isBleDegraded,
+                        videoEnabled = !isBleDegraded || selectionMode,
                         onVideoDisabledClick = onVideoDisabledClick,
                         // Paged folder browse: infinite scroll near the grid tail.
                         onLoadMore = viewModel::loadMore,
@@ -553,10 +515,13 @@ fun BrowseScreen(
                         loadingMore = loadingMore,
                         decorationFor = viewModel::decorationFor,
                         onFolderToggleFavorite = viewModel::toggleFavoriteFolder,
-                        favorites = favorites,
-                        showFavoritesOnly = showFavoritesOnly,
-                        statusFilter = statusFilter,
-                        libraryStates = libraryStates,
+                        items = visibleItems,
+                        onResetFilters = {
+                            viewModel.setShowFavoritesOnly(false)
+                            viewModel.setActiveTagFilter(null)
+                            viewModel.setStatusFilter(null)
+                            viewModel.saveScrollPosition(currentPath, 0)
+                        },
                     )
                 }
             }

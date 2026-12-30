@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_filter_reset">清除筛选</string>
+    <string name="browse_folder_counts">%1$d 个文件夹 · %2$d 个文件</string>
+    <string name="browse_loaded_counts">已加载 %1$d 个文件夹 · %2$d 个文件</string>
+    <string name="browse_root_count">%1$d 个共享目录</string>
+    <string name="browse_drive_count">%1$d 个可访问位置</string>
+    <string name="browse_empty_root">暂无可访问的目录</string>
+    <string name="browse_empty_root_detail">请检查电脑上的共享设置和磁盘连接。</string>
+    <string name="browse_empty_directory">目录为空</string>
+    <string name="browse_empty_directory_detail">当前目录没有可显示的媒体或子文件夹。</string>
+    <string name="browse_no_matches">没有符合筛选条件的内容</string>
+    <string name="browse_no_matches_detail">清除筛选后可查看全部内容。</string>
+    <string name="browse_no_matches_yet">已加载的内容中暂无匹配项</string>
+    <string name="browse_more_results">加载更多</string>
+    <string name="browse_search_failed">搜索失败</string>
+    <string name="browse_search_empty_detail">尝试更短的文件名或其他关键词。</string>
+    <string name="browse_search_clear">清空搜索</string>
+    <string name="browse_search_scope">搜索当前目录及子目录</string>
+    <string name="browse_search_library">搜索共享媒体库</string>
+    <string name="reader_find_chapter">搜索章名、卷名或章号</string>
+    <string name="reader_current_chapter">定位当前章</string>
+    <string name="reader_chapters_count">共 %1$d 章</string>
+    <string name="reader_chapters_matched">找到 %1$d 章</string>
+    <string name="reader_chapters_empty">没有匹配的章节</string>
+    <string name="reader_bookmarks_empty">暂无书签，长按正文段落即可添加。</string>
+</resources>

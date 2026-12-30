@@ -55,6 +55,7 @@ internal class BrowseNavigator(
     private val _loadingMore = MutableStateFlow(false)
     val loadingMore: StateFlow<Boolean> = _loadingMore.asStateFlow()
     private var nextPage = 1
+    private var listingVersion = 0L
 
     private companion object {
         const val BROWSE_PAGE_SIZE = 100
@@ -73,13 +74,15 @@ internal class BrowseNavigator(
     }
 
     private fun resetPaging() {
+        listingVersion++
+        _restoreScrollTo.value = null
         _hasMore.value = false
         _loadingMore.value = false
         nextPage = 1
     }
 
     fun saveScrollPosition(path: String, index: Int) {
-        if (index > 0) _scrollPositions[path] = index
+        if (index > 0) _scrollPositions[path] = index else _scrollPositions.remove(path)
     }
 
     fun getScrollPosition(path: String): Int = _scrollPositions[path] ?: 0
@@ -90,6 +93,7 @@ internal class BrowseNavigator(
 
     /** Load root folders. */
     suspend fun loadRoots() {
+        resetPaging()
         sharedState.browseState.value = BrowseState.Loading
         sharedState.isSystemBrowse.value = false
         sharedState.activeTagFilter.value = null
@@ -108,6 +112,7 @@ internal class BrowseNavigator(
 
     /** Load system drives (full filesystem browse mode). */
     suspend fun loadSystemDrives() {
+        resetPaging()
         sharedState.browseState.value = BrowseState.Loading
         sharedState.isSystemBrowse.value = true
         sharedState.activeTagFilter.value = null
@@ -127,8 +132,6 @@ internal class BrowseNavigator(
 
     /** Browse a system path (absolute path, any drive). */
     suspend fun browseSystemPath(absolutePath: String, folderName: String) {
-        // Save current scroll position before navigating
-        saveScrollPosition(sharedState.currentPath.value, 0) // will be updated by UI
         sharedState.browseState.value = BrowseState.Loading
         sharedState.pathStack.value = sharedState.pathStack.value + sharedState.currentPath.value
         sharedState.currentPath.value = absolutePath
@@ -208,6 +211,8 @@ internal class BrowseNavigator(
         val previousPath = stack.last()
         sharedState.pathStack.value = stack.dropLast(1)
 
+        // The departing grid must never record its position under the parent path.
+        sharedState.browseState.value = BrowseState.Loading
         sharedState.currentPath.value = previousPath
 
         if (previousPath.isEmpty()) {
@@ -269,6 +274,9 @@ internal class BrowseNavigator(
         if (_loadingMore.value || !_hasMore.value) return
         val path = sharedState.currentPath.value
         if (path.isEmpty()) return
+        // Ignore late pages after navigation or a sort change, including a return
+        // to the same path while a previous request is still in flight.
+        val version = listingVersion
         _loadingMore.value = true
         val (sort, order) = sharedState.fileSortOrder.value.serverParams()
 
@@ -277,13 +285,15 @@ internal class BrowseNavigator(
                 _loadingMore.value = false
                 return
             }
-            when (val result = repository.browseSystemPath(
+            val result = repository.browseSystemPath(
                 path,
                 sort = sort,
                 order = order,
                 page = nextPage,
                 pageSize = BROWSE_PAGE_SIZE,
-            )) {
+            )
+            if (version != listingVersion) return
+            when (result) {
                 is NetworkResult.Success -> {
                     val accumulated = sharedState.rawFiles.value + result.data.files
                     sharedState.rawFiles.value = accumulated
@@ -311,13 +321,15 @@ internal class BrowseNavigator(
             _loadingMore.value = false
             return
         }
-        when (val result = repository.browseFolder(
+        val result = repository.browseFolder(
             path,
             sort = sort,
             order = order,
             page = nextPage,
             pageSize = BROWSE_PAGE_SIZE,
-        )) {
+        )
+        if (version != listingVersion) return
+        when (result) {
             is NetworkResult.Success -> {
                 // Pages arrive already server-sorted — append verbatim so the
                 // accumulated list keeps the server's global order.
@@ -529,6 +541,7 @@ internal class BrowseNavigator(
      *  re-enter a tag collection. Kept verbatim from BrowseViewModel except for
      *  sharedState substitutions. */
     suspend fun openCollection(tag: Tag) {
+        resetPaging()
         sharedState.browseState.value = BrowseState.Loading
         sharedState.showFavoritesOnly.value = false
         sharedState.activeTagFilter.value = tag

@@ -44,3 +44,38 @@ internal fun applyBrowseFilters(
     }
     return outFolders to outFiles
 }
+
+/** One projection feeds the grid, its counts and batch actions. */
+internal data class BrowseItems(
+    val folders: List<Folder> = emptyList(),
+    val files: List<MediaFile> = emptyList(),
+    val filtered: Boolean = false,
+)
+
+internal fun visibleBrowseItems(
+    state: BrowseState,
+    favorites: Set<String>,
+    favoritesOnly: Boolean,
+    status: ReadingStatus?,
+    decorations: Map<String, LibraryDecoration>,
+    tags: Map<String, List<Tag>>,
+    tag: Tag?,
+): BrowseItems {
+    val (folders, files) = when (state) {
+        is BrowseState.Browsed -> state.result.folders to state.result.files
+        is BrowseState.SystemBrowsed -> state.result.folders to state.result.files
+        is BrowseState.TagCollection -> return BrowseItems(files = state.files)
+        is BrowseState.RootFolders -> return BrowseItems(
+            folders = if (favoritesOnly) state.folders.filter { it.path in favorites } else state.folders,
+            filtered = favoritesOnly,
+        )
+        else -> return BrowseItems()
+    }
+    val (visibleFolders, visibleFiles) = applyBrowseFilters(
+        folders, applyTagFilter(files, tags, tag), favorites, favoritesOnly, status, decorations,
+    )
+    return BrowseItems(visibleFolders, visibleFiles, favoritesOnly || status != null || tag != null)
+}
+
+internal fun useImageWaterfall(folders: List<Folder>, files: List<MediaFile>): Boolean =
+    folders.isEmpty() && files.isNotEmpty() && files.all { it.mediaType == "image" }

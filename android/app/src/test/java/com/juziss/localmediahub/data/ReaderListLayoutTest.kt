@@ -66,4 +66,15 @@ class ReaderListLayoutTest {
         assertEquals(-1, ReaderListLayout.scrollItemIndex(emptyList(), 0, 0))
         assertEquals(-1 to -1, ReaderListLayout.scrollChapterBlock(emptyList(), 0))
     }
+
+    @Test
+    fun headingsAndBookmarksUseOriginalChapterAndClampWithinIt() {
+        assertEquals(0, ReaderListLayout.chapterItemIndex(8, null))
+        assertEquals(8, ReaderListLayout.chapterItemIndex(8, Int.MAX_VALUE))
+        assertEquals(0, ReaderListLayout.chapterItemIndex(0, 3))
+        assertEquals(9, ReaderListLayout.scrollItemIndex(chapters, 5, null))
+        assertEquals(10, ReaderListLayout.scrollItemIndex(chapters, 5, 99))
+        assertEquals(5, ReaderListLayout.scrollItemIndex(chapters, 1, -1))
+        assertEquals(-1, ReaderListLayout.scrollItemIndex(chapters, 4, null))
+    }
 }
