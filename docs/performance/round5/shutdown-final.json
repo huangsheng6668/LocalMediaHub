@@ -1,0 +1,87 @@
+{
+  "rounds": 3,
+  "samples": [
+    {
+      "version": "before",
+      "round": 1,
+      "serverPID": 101988,
+      "ffmpegPID": 102007,
+      "serverExit": 0,
+      "exitWaitMs": 31.9,
+      "orphanFFmpeg": true,
+      "reaped": [
+        {
+          "pid": 102007,
+          "exitCode": -9,
+          "killSent": true
+        }
+      ]
+    },
+    {
+      "version": "after",
+      "round": 1,
+      "serverPID": 102014,
+      "ffmpegPID": 102033,
+      "serverExit": 0,
+      "exitWaitMs": 20.32,
+      "orphanFFmpeg": false,
+      "reaped": []
+    },
+    {
+      "version": "after",
+      "round": 2,
+      "serverPID": 102040,
+      "ffmpegPID": 102059,
+      "serverExit": 0,
+      "exitWaitMs": 20.73,
+      "orphanFFmpeg": false,
+      "reaped": []
+    },
+    {
+      "version": "before",
+      "round": 2,
+      "serverPID": 102066,
+      "ffmpegPID": 102085,
+      "serverExit": 0,
+      "exitWaitMs": 235.48,
+      "orphanFFmpeg": true,
+      "reaped": [
+        {
+          "pid": 102085,
+          "exitCode": -9,
+          "killSent": true
+        }
+      ]
+    },
+    {
+      "version": "before",
+      "round": 3,
+      "serverPID": 102092,
+      "ffmpegPID": 102111,
+      "serverExit": 0,
+      "exitWaitMs": 21.13,
+      "orphanFFmpeg": true,
+      "reaped": [
+        {
+          "pid": 102111,
+          "exitCode": -9,
+          "killSent": true
+        }
+      ]
+    },
+    {
+      "version": "after",
+      "round": 3,
+      "serverPID": 102118,
+      "ffmpegPID": 102137,
+      "serverExit": 0,
+      "exitWaitMs": 36.59,
+      "orphanFFmpeg": false,
+      "reaped": []
+    }
+  ],
+  "orphanCounts": {
+    "before": 3,
+    "after": 0
+  }
+}

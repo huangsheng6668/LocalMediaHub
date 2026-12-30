@@ -1,0 +1,802 @@
+{
+  "before": {
+    "rangeRequests": 960,
+    "playlistRequests": 240,
+    "segmentRequests": 240,
+    "mediaBytes": 155771520,
+    "samples": [
+      {
+        "t": 0.027,
+        "rssKiB": 86540,
+        "peakKiB": 86540,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 5.0,
+        "rssKiB": 87112,
+        "peakKiB": 87112,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 10.0,
+        "rssKiB": 87536,
+        "peakKiB": 87536,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 15.0,
+        "rssKiB": 87724,
+        "peakKiB": 87724,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 20.022,
+        "rssKiB": 87988,
+        "peakKiB": 87988,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 25.0,
+        "rssKiB": 88228,
+        "peakKiB": 88228,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 30.025,
+        "rssKiB": 88484,
+        "peakKiB": 88484,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 35.028,
+        "rssKiB": 88748,
+        "peakKiB": 88748,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 40.024,
+        "rssKiB": 62272,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 45.0,
+        "rssKiB": 61688,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 50.0,
+        "rssKiB": 61844,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 55.002,
+        "rssKiB": 62440,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 60.0,
+        "rssKiB": 64268,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 65.019,
+        "rssKiB": 64320,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 70.004,
+        "rssKiB": 64336,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 75.0,
+        "rssKiB": 64372,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 80.019,
+        "rssKiB": 64384,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 85.023,
+        "rssKiB": 64384,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 90.019,
+        "rssKiB": 64404,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 95.0,
+        "rssKiB": 64404,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 100.0,
+        "rssKiB": 64412,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 105.0,
+        "rssKiB": 64476,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 110.02,
+        "rssKiB": 64480,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 115.0,
+        "rssKiB": 64480,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 120.001,
+        "rssKiB": 64484,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 125.019,
+        "rssKiB": 64556,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 130.0,
+        "rssKiB": 64440,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 135.023,
+        "rssKiB": 64448,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 140.019,
+        "rssKiB": 64460,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 145.0,
+        "rssKiB": 64464,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 150.034,
+        "rssKiB": 64796,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 155.019,
+        "rssKiB": 65164,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 160.019,
+        "rssKiB": 65052,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 165.0,
+        "rssKiB": 65072,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 170.029,
+        "rssKiB": 65100,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 175.004,
+        "rssKiB": 65168,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 180.023,
+        "rssKiB": 65180,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 185.026,
+        "rssKiB": 65188,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 190.005,
+        "rssKiB": 65188,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 195.0,
+        "rssKiB": 65188,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 200.027,
+        "rssKiB": 65252,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 205.02,
+        "rssKiB": 65260,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 210.019,
+        "rssKiB": 65260,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 215.001,
+        "rssKiB": 65260,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 220.001,
+        "rssKiB": 65260,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 225.0,
+        "rssKiB": 65260,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 230.001,
+        "rssKiB": 65292,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 235.019,
+        "rssKiB": 65292,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 240.02,
+        "rssKiB": 65296,
+        "peakKiB": 88520,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      }
+    ]
+  },
+  "after": {
+    "rangeRequests": 960,
+    "playlistRequests": 240,
+    "segmentRequests": 240,
+    "mediaBytes": 155771520,
+    "samples": [
+      {
+        "t": 0.0,
+        "rssKiB": 86528,
+        "peakKiB": 86528,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 5.0,
+        "rssKiB": 86988,
+        "peakKiB": 86988,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 10.0,
+        "rssKiB": 87128,
+        "peakKiB": 87128,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 15.001,
+        "rssKiB": 87232,
+        "peakKiB": 87232,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 20.0,
+        "rssKiB": 87640,
+        "peakKiB": 87640,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 25.016,
+        "rssKiB": 87896,
+        "peakKiB": 87896,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 30.0,
+        "rssKiB": 88136,
+        "peakKiB": 88136,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 35.006,
+        "rssKiB": 88420,
+        "peakKiB": 88420,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 40.001,
+        "rssKiB": 88792,
+        "peakKiB": 88792,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 45.001,
+        "rssKiB": 89032,
+        "peakKiB": 89032,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 50.001,
+        "rssKiB": 89272,
+        "peakKiB": 89272,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 55.0,
+        "rssKiB": 89676,
+        "peakKiB": 89676,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 60.001,
+        "rssKiB": 90068,
+        "peakKiB": 90068,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 65.001,
+        "rssKiB": 91088,
+        "peakKiB": 91088,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 70.002,
+        "rssKiB": 92104,
+        "peakKiB": 92104,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 75.004,
+        "rssKiB": 92964,
+        "peakKiB": 92964,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 80.0,
+        "rssKiB": 93032,
+        "peakKiB": 93032,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 85.0,
+        "rssKiB": 93080,
+        "peakKiB": 93080,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 90.004,
+        "rssKiB": 93112,
+        "peakKiB": 93112,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 95.0,
+        "rssKiB": 93180,
+        "peakKiB": 93180,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 100.0,
+        "rssKiB": 93192,
+        "peakKiB": 93192,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 105.0,
+        "rssKiB": 93192,
+        "peakKiB": 93192,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 110.0,
+        "rssKiB": 93204,
+        "peakKiB": 93204,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 115.003,
+        "rssKiB": 93208,
+        "peakKiB": 93208,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 120.0,
+        "rssKiB": 93212,
+        "peakKiB": 93212,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 125.0,
+        "rssKiB": 93008,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 130.0,
+        "rssKiB": 93008,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 135.002,
+        "rssKiB": 93020,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 140.005,
+        "rssKiB": 93020,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 145.004,
+        "rssKiB": 93020,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 150.002,
+        "rssKiB": 93020,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 155.003,
+        "rssKiB": 93024,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 160.0,
+        "rssKiB": 92824,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 165.005,
+        "rssKiB": 92828,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 170.004,
+        "rssKiB": 92836,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 175.005,
+        "rssKiB": 92848,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 180.001,
+        "rssKiB": 92864,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 185.0,
+        "rssKiB": 92876,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 190.002,
+        "rssKiB": 92912,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 195.007,
+        "rssKiB": 92936,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 200.003,
+        "rssKiB": 92960,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 205.003,
+        "rssKiB": 92976,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 210.009,
+        "rssKiB": 92996,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 215.0,
+        "rssKiB": 93016,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 220.004,
+        "rssKiB": 93016,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 225.001,
+        "rssKiB": 93028,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 230.01,
+        "rssKiB": 93036,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 235.002,
+        "rssKiB": 93036,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      },
+      {
+        "t": 240.013,
+        "rssKiB": 93036,
+        "peakKiB": 93064,
+        "fd": 15,
+        "hlsFiles": 5,
+        "hlsBytes": 1160998
+      }
+    ]
+  }
+}

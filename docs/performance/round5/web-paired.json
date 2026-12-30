@@ -1,0 +1,138 @@
+{
+  "chromium": "156.0.8078.79",
+  "profile": {
+    "latency": 180,
+    "downloadThroughput": 500000,
+    "uploadThroughput": 125000
+  },
+  "directHoldMs": 9500,
+  "stallMs": 11500,
+  "offlineMs": 9500,
+  "returnDeadlineMs": 4500,
+  "samples": {
+    "before": [
+      {
+        "directSilentMs": 10182,
+        "silentRequests": 1,
+        "directMs": 476,
+        "hlsMs": 2911,
+        "seekMs": 1882,
+        "playlists": {
+          "1": 4,
+          "4": 2,
+          "12": 1
+        },
+        "secondFragmentAttempts": 2,
+        "stalls": [
+          7324
+        ],
+        "offlineRequests": 8,
+        "reconnected": false,
+        "reconnectMs": null,
+        "retryButton": true
+      },
+      {
+        "directSilentMs": 10804,
+        "silentRequests": 1,
+        "directMs": 916,
+        "hlsMs": 4476,
+        "seekMs": 2749,
+        "playlists": {
+          "1": 4,
+          "4": 2,
+          "12": 1
+        },
+        "secondFragmentAttempts": 2,
+        "stalls": [
+          7372
+        ],
+        "offlineRequests": 8,
+        "reconnected": false,
+        "reconnectMs": null,
+        "retryButton": true
+      },
+      {
+        "directSilentMs": 10217,
+        "silentRequests": 1,
+        "directMs": 1074,
+        "hlsMs": 3178,
+        "seekMs": 2418,
+        "playlists": {
+          "1": 4,
+          "4": 2,
+          "12": 1
+        },
+        "secondFragmentAttempts": 2,
+        "stalls": [
+          7427
+        ],
+        "offlineRequests": 8,
+        "reconnected": false,
+        "reconnectMs": null,
+        "retryButton": true
+      }
+    ],
+    "after": [
+      {
+        "directSilentMs": 6459,
+        "silentRequests": 2,
+        "directMs": 695,
+        "hlsMs": 2408,
+        "seekMs": 1190,
+        "playlists": {
+          "1": 2,
+          "4": 1,
+          "12": 1
+        },
+        "secondFragmentAttempts": 2,
+        "stalls": [
+          877
+        ],
+        "offlineRequests": 1,
+        "reconnected": true,
+        "reconnectMs": 3001,
+        "retryButton": false
+      },
+      {
+        "directSilentMs": 6889,
+        "silentRequests": 2,
+        "directMs": 482,
+        "hlsMs": 3594,
+        "seekMs": 1728,
+        "playlists": {
+          "1": 2,
+          "4": 1,
+          "12": 1
+        },
+        "secondFragmentAttempts": 2,
+        "stalls": [
+          1145
+        ],
+        "offlineRequests": 1,
+        "reconnected": true,
+        "reconnectMs": 2652,
+        "retryButton": false
+      },
+      {
+        "directSilentMs": 7191,
+        "silentRequests": 2,
+        "directMs": 441,
+        "hlsMs": 1966,
+        "seekMs": 1562,
+        "playlists": {
+          "1": 2,
+          "4": 1,
+          "12": 1
+        },
+        "secondFragmentAttempts": 2,
+        "stalls": [
+          998
+        ],
+        "offlineRequests": 2,
+        "reconnected": true,
+        "reconnectMs": 1445,
+        "retryButton": false
+      }
+    ]
+  }
+}

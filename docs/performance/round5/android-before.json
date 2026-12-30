@@ -1,0 +1,133 @@
+[
+  {
+    "case": "gallery-render",
+    "scrollSteps": 120,
+    "index": 8,
+    "offset": 0,
+    "measures": 10,
+    "placements": 10,
+    "updates": 0
+  },
+  {
+    "case": "link-HEALTHY",
+    "offset": 0,
+    "requests": 1,
+    "ranges": [
+      0
+    ],
+    "outageMs": 0,
+    "errors": [],
+    "delaysMs": [],
+    "bytes": 65536,
+    "firstByteMs": 66,
+    "elapsedMs": 207,
+    "success": true
+  },
+  {
+    "case": "link-SILENT",
+    "offset": 0,
+    "requests": 2,
+    "ranges": [
+      0,
+      0
+    ],
+    "outageMs": 0,
+    "errors": [
+      "IOException"
+    ],
+    "delaysMs": [
+      800
+    ],
+    "bytes": 65536,
+    "firstByteMs": 15934,
+    "elapsedMs": 16068,
+    "success": true
+  },
+  {
+    "case": "link-BUSY",
+    "offset": 3145728,
+    "requests": 2,
+    "ranges": [
+      3145728,
+      3145728
+    ],
+    "outageMs": 0,
+    "errors": [
+      "InvalidResponseCodeException"
+    ],
+    "delaysMs": [
+      800
+    ],
+    "bytes": 65536,
+    "firstByteMs": 948,
+    "elapsedMs": 1083,
+    "success": true
+  },
+  {
+    "case": "link-TRUNCATED",
+    "offset": 1572864,
+    "requests": 2,
+    "ranges": [
+      1572864,
+      1605632
+    ],
+    "outageMs": 0,
+    "errors": [
+      "ProtocolException"
+    ],
+    "delaysMs": [
+      800
+    ],
+    "bytes": 65536,
+    "firstByteMs": 67,
+    "elapsedMs": 1055,
+    "success": true
+  },
+  {
+    "case": "link-SHORT_OUTAGE",
+    "offset": 3145728,
+    "requests": 3,
+    "ranges": [
+      3145728,
+      3145728,
+      3145728
+    ],
+    "outageMs": 1400,
+    "errors": [
+      "InvalidResponseCodeException",
+      "InvalidResponseCodeException"
+    ],
+    "delaysMs": [
+      800,
+      2000
+    ],
+    "bytes": 65536,
+    "firstByteMs": 3032,
+    "elapsedMs": 3168,
+    "success": true
+  },
+  {
+    "case": "link-LONG_OUTAGE",
+    "offset": 3145728,
+    "requests": 3,
+    "ranges": [
+      3145728,
+      3145728,
+      3145728
+    ],
+    "outageMs": 3600,
+    "errors": [
+      "InvalidResponseCodeException",
+      "InvalidResponseCodeException",
+      "InvalidResponseCodeException"
+    ],
+    "delaysMs": [
+      800,
+      2000
+    ],
+    "bytes": 0,
+    "firstByteMs": -1,
+    "elapsedMs": 3018,
+    "success": false
+  }
+]

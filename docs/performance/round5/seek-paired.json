@@ -1,0 +1,26 @@
+{
+  "before": [
+    {
+      "playlists": 4,
+      "encoders": 2,
+      "readyMs": 4325
+    },
+    {
+      "playlists": 4,
+      "encoders": 2,
+      "readyMs": 5256
+    }
+  ],
+  "after": [
+    {
+      "playlists": 3,
+      "encoders": 2,
+      "readyMs": 3401
+    },
+    {
+      "playlists": 4,
+      "encoders": 2,
+      "readyMs": 4999
+    }
+  ]
+}

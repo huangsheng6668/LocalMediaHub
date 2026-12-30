@@ -1,0 +1,65 @@
+{
+  "chromium": "156.0.8078.79",
+  "profile": {
+    "latency": 180,
+    "downloadThroughput": 500000,
+    "uploadThroughput": 125000
+  },
+  "samples": {
+    "before": [
+      {
+        "directMs": 395,
+        "hlsMs": 4506,
+        "playlists": 2
+      },
+      {
+        "directMs": 352,
+        "hlsMs": 4110,
+        "playlists": 2
+      },
+      {
+        "directMs": 324,
+        "hlsMs": 3681,
+        "playlists": 2
+      },
+      {
+        "directMs": 327,
+        "hlsMs": 3935,
+        "playlists": 2
+      },
+      {
+        "directMs": 309,
+        "hlsMs": 3358,
+        "playlists": 2
+      }
+    ],
+    "after": [
+      {
+        "directMs": 365,
+        "hlsMs": 3863,
+        "playlists": 2
+      },
+      {
+        "directMs": 394,
+        "hlsMs": 3083,
+        "playlists": 2
+      },
+      {
+        "directMs": 281,
+        "hlsMs": 2477,
+        "playlists": 2
+      },
+      {
+        "directMs": 303,
+        "hlsMs": 2544,
+        "playlists": 2
+      },
+      {
+        "directMs": 295,
+        "hlsMs": 2604,
+        "playlists": 2
+      }
+    ]
+  },
+  "cold": true
+}

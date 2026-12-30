@@ -1,0 +1,116 @@
+[
+  {
+    "case": "gallery-render",
+    "scrollSteps": 120,
+    "index": 8,
+    "offset": 0,
+    "measures": 0,
+    "placements": 0,
+    "updates": 0
+  },
+  {
+    "case": "link-HEALTHY",
+    "offset": 0,
+    "requests": 1,
+    "ranges": [
+      0
+    ],
+    "outageMs": 0,
+    "errors": [],
+    "delaysMs": [],
+    "bytes": 65536,
+    "firstByteMs": 100,
+    "elapsedMs": 308,
+    "success": true
+  },
+  {
+    "case": "link-SILENT",
+    "offset": 0,
+    "requests": 2,
+    "ranges": [
+      0,
+      0
+    ],
+    "outageMs": 0,
+    "errors": [
+      "IOException"
+    ],
+    "delaysMs": [
+      250
+    ],
+    "bytes": 65536,
+    "firstByteMs": 5446,
+    "elapsedMs": 5582,
+    "success": true
+  },
+  {
+    "case": "link-BUSY",
+    "offset": 3145728,
+    "requests": 2,
+    "ranges": [
+      3145728,
+      3145728
+    ],
+    "outageMs": 0,
+    "errors": [
+      "InvalidResponseCodeException"
+    ],
+    "delaysMs": [
+      250
+    ],
+    "bytes": 65536,
+    "firstByteMs": 409,
+    "elapsedMs": 565,
+    "success": true
+  },
+  {
+    "case": "link-TRUNCATED",
+    "offset": 1572864,
+    "requests": 2,
+    "ranges": [
+      1572864,
+      1605632
+    ],
+    "outageMs": 0,
+    "errors": [
+      "ProtocolException"
+    ],
+    "delaysMs": [
+      250
+    ],
+    "bytes": 65536,
+    "firstByteMs": 71,
+    "elapsedMs": 492,
+    "success": true
+  },
+  {
+    "case": "link-SHORT_OUTAGE",
+    "offset": 3145728,
+    "requests": 1,
+    "ranges": [
+      3145728
+    ],
+    "outageMs": 1400,
+    "errors": [],
+    "delaysMs": [],
+    "bytes": 65536,
+    "firstByteMs": 1611,
+    "elapsedMs": 1757,
+    "success": true
+  },
+  {
+    "case": "link-LONG_OUTAGE",
+    "offset": 3145728,
+    "requests": 1,
+    "ranges": [
+      3145728
+    ],
+    "outageMs": 3600,
+    "errors": [],
+    "delaysMs": [],
+    "bytes": 65536,
+    "firstByteMs": 3682,
+    "elapsedMs": 3826,
+    "success": true
+  }
+]
