@@ -1,4 +1,4 @@
-"""Recompute device transitions, frame tails and host write overlap for the R5/R6 study.
+"""Recompute device transitions, frame tails and host writes in paired device studies.
 
 No summary fields, absolute clocks, raw frames or device identifiers are exported.
 Run the Go analyzer first to validate pair completeness and landing accuracy.
@@ -27,24 +27,68 @@ def frame_stats(frames):
                 max_ms=round(max(times) / 1e6, 3), deadline_p50_ms=round(rank(deadlines, .5) / 1e6, 3))
 
 
-def transport(requests):
-    # The first non-fault request after the host outage resumes the old load.
-    resume = next(i for i, r in enumerate(requests) if r["TimeMS"] >= 13_000 and not r["Offline"])
-    ranges = requests[resume + 1:]
-    if len(ranges) != 10 or ranges[-1]["EndMS"] != 0 or not all(r["EndMS"] for r in ranges[:-1]):
-        raise ValueError("expected exactly nine settled ranges and an open final request")
-    intervals = []
-    for r in ranges[:-1]:
-        start = int(r["Range"].removeprefix("bytes=").removesuffix("-"))
-        intervals.append((start, start + r["Bytes"]))
-    written = sum(b - a for a, b in intervals)
+def coverage(intervals):
     covered = end = 0
     for a, b in sorted(intervals):
         covered += max(0, b - max(a, end))
         end = max(b, end)
-    return dict(ranges=len(ranges), repeated=len(ranges) - len({r["Range"] for r in ranges}),
-                settled_bytes=written, overlap_bytes=written - covered, covered_bytes=covered,
-                resume_after_outage_ms=requests[resume]["TimeMS"] - 13_000)
+    return covered
+
+
+def write_metrics(previous, current):
+    def spans(requests):
+        for r in requests:
+            if r["Bytes"] < 0:
+                raise ValueError("invalid write count")
+            if not r["Bytes"] or r["Offline"]:
+                continue
+            start = int(r["Range"].removeprefix("bytes=").removesuffix("-") or "0")
+            if start < 0:
+                raise ValueError("invalid Range start")
+            yield start, start + r["Bytes"]
+
+    old = list(spans(previous))
+    new = list(spans(current))
+    written = sum(b - a for a, b in new)
+    extra = coverage(old + new) - coverage(old)
+    union = coverage(new)
+    # Attribute each byte to only one class, even when the same offset is
+    # written several times both before and during the gestures.
+    return dict(written=written, within=written - union, earlier=union - extra, new=extra)
+
+
+def transport(requests, followup):
+    # The first non-fault request after the host outage resumes the old load.
+    resume = next(i for i, r in enumerate(requests) if r["TimeMS"] >= 13_000 and not r["Offline"])
+    ranges = requests[resume + 1:]
+    if not ranges or any(not r["Range"] or r["Offline"] for r in ranges):
+        raise ValueError("expected post-resumption ranges")
+    settled = [r for r in ranges if r["EndMS"]]
+    stats = write_metrics(requests[:resume + 1], settled)
+    result = dict(ranges=len(ranges), repeated=len(ranges) - len({r["Range"] for r in ranges}),
+                  settled_bytes=stats["written"], overlap_bytes=stats["within"],
+                  covered_bytes=stats["written"] - stats["within"],
+                  resume_after_outage_ms=requests[resume]["TimeMS"] - 13_000)
+    if followup:
+        result.update(in_flight=len(ranges) - len(settled), closed=stats,
+                      snapshot=write_metrics(requests[:resume + 1], ranges),
+                      total_written=sum(r["Bytes"] for r in requests))
+    return result
+
+
+def frame_details(trace, wakeups, wake_times):
+    stages = trace["FrameStages"]
+    if len(stages) != len(trace["Frames"]) or len(trace["DragHz"]) != 10:
+        raise ValueError("incomplete stage or refresh-rate samples")
+    rows = []
+    for (t, ns, deadline), parts in zip(trace["Frames"], stages):
+        if 18000 <= t < 27000:
+            layout, draw, sync, gpu = [None if n < 0 else round(n / 1e6, 3) for n in parts]
+            rows.append(dict(at_ms=t, duration_ms=round(ns / 1e6, 3), deadline_ms=round(deadline / 1e6, 3),
+                             layout_ms=layout, draw_ms=draw, sync_ms=sync, gpu_ms=gpu, over=ns > deadline))
+    for wake, start in zip(wakeups, wake_times):
+        wake["first"] = next((f for f in rows if start + 300 <= f["at_ms"] < start + 450), None)
+    return dict(drag_hz=trace["DragHz"], over_budget=[f for f in rows if f["over"]])
 
 
 def analyze(sample, windows):
@@ -87,7 +131,8 @@ def analyze(sample, windows):
     durations = [b - a for a, b in zip(buffers, ready)]
     if not durations or min(durations) < 0 or any(b > a for b, a in zip(ready, buffers[1:])):
         raise ValueError("unpaired buffer entry")
-    wakeups = []
+    wakeups, wake_times = [], []
+    followup = sample["Comparison"] == "r6-followup"
     for a, duration in zip(buffers, durations):
         if duration <= 300:
             continue
@@ -95,6 +140,7 @@ def analyze(sample, windows):
         wakeups.append(dict(drag=sum(u[0] <= a for u in ups), wait_ms=duration,
                             callback_ms=first[0] - a if first else None,
                             over=first[1] > first[2] if first else None))
+        wake_times.append(a)
     spikes = [[f for f in ui if a + 240 <= f[0] < a + 400] for a in starts]
     pre_threshold = [[f for f in ui if a <= f[0] < a + 240] for a in starts]
     touching = [f for f in ui if any(d <= f[0] < u[0] for d, u in zip(starts, ups))]
@@ -109,6 +155,13 @@ def analyze(sample, windows):
     # Relative to the last observed buffer entry. A callback can arrive after READY.
     late = [(t - max(a for a in buffers if a <= t), round(ns / 1e6, 3))
             for t, ns, d in ui if ns > d and t >= buffers[0]]
+    extra = {}
+    if followup:
+        extra = frame_details(trace, wakeups, wake_times)
+        first_play = next(up[0] + lag for up, lag in zip(ups, recoveries) if lag is not None)
+        extra.update(first_up_to_first_play_ms=first_play - ups[0][0],
+                     first_gap_ms=ups[1][0] - ups[0][0],
+                     first_pair_play_count=sum(x is not None for x in recoveries[:2]))
     return dict(pair=sample["Round"], end_hz=trace["RefreshHz"], rendered=trace["Rendered"],
                 dropped=trace["Dropped"], release_to_frame_ms=frames, release_to_play_ms=recoveries,
                 release_to_commit_ms=commits, targets_ms=targets, error_ms=errors,
@@ -117,7 +170,8 @@ def analyze(sample, windows):
                 ui=frame_stats(ui), spike=frame_stats(sum(spikes, [])),
                 pre_threshold_drags_with_frames=sum(bool(group) for group in pre_threshold),
                 affected_drags=sum(any(ns > deadline for _, ns, deadline in group) for group in spikes),
-                over_after_buffer_ms=late, long_buffer_callbacks=wakeups, host=transport(sample["Requests"]))
+                over_after_buffer_ms=late, long_buffer_callbacks=wakeups,
+                host=transport(sample["Requests"], followup), **extra)
 
 
 def summarize(samples, version):
@@ -143,6 +197,6 @@ if __name__ == "__main__":
     parser.add_argument("results", type=Path)
     args = parser.parse_args()
     samples = json.loads(args.results.read_text(encoding="utf-8"))
-    if len(samples) != 6 or any(s.get("Comparison") != "r5-r6" for s in samples):
-        parser.error("expected the R5/R6 three-pair test")
+    if len(samples) != 6 or {s.get("Comparison") for s in samples} not in ({"r5-r6"}, {"r6-followup"}):
+        parser.error("expected one R5/R6 or 1.6.4/1.6.5 three-pair study")
     print(json.dumps({v: summarize(samples, v) for v in ("before", "after")}, indent=2))

@@ -1,0 +1,1415 @@
+{
+  "before": {
+    "runs": [
+      {
+        "pair": 1,
+        "end_hz": 30,
+        "rendered": 774,
+        "dropped": 0,
+        "release_to_frame_ms": [
+          null,
+          null,
+          308,
+          325,
+          105,
+          46,
+          51,
+          46,
+          66,
+          197
+        ],
+        "release_to_play_ms": [
+          null,
+          null,
+          347,
+          409,
+          109,
+          54,
+          56,
+          52,
+          69,
+          204
+        ],
+        "release_to_commit_ms": [
+          3,
+          2,
+          2,
+          3,
+          2,
+          2,
+          2,
+          3,
+          3,
+          2
+        ],
+        "targets_ms": [
+          43650,
+          59650,
+          43650,
+          59727,
+          43742,
+          60050,
+          44417,
+          60784,
+          45156,
+          61508
+        ],
+        "error_ms": [
+          20,
+          0,
+          0,
+          12,
+          0,
+          0,
+          0,
+          0,
+          10,
+          0
+        ],
+        "before_next_down_play": 8,
+        "before_next_down_frame": 8,
+        "buffer_to_ready_ms": [
+          2137,
+          403,
+          104,
+          49,
+          49,
+          45,
+          63,
+          197
+        ],
+        "buffering_sum_ms": 3047,
+        "ui": {
+          "frames": 305,
+          "over": 4,
+          "above_33ms": 1,
+          "p95_ms": 11.098,
+          "p99_ms": 24.043,
+          "max_ms": 34.112,
+          "deadline_p50_ms": 38.817
+        },
+        "spike": {
+          "frames": 77,
+          "over": 2,
+          "above_33ms": 1,
+          "p95_ms": 17.898,
+          "p99_ms": 34.112,
+          "max_ms": 34.112,
+          "deadline_p50_ms": 16.6
+        },
+        "pre_threshold_drags_with_frames": 4,
+        "affected_drags": 2,
+        "over_after_buffer_ms": [
+          [
+            367,
+            33.273
+          ],
+          [
+            736,
+            34.112
+          ],
+          [
+            351,
+            24.846
+          ]
+        ],
+        "long_buffer_callbacks": [
+          {
+            "drag": 1,
+            "wait_ms": 2137,
+            "callback_ms": 367,
+            "over": true,
+            "first": {
+              "at_ms": 18856,
+              "duration_ms": 33.273,
+              "deadline_ms": 16.6,
+              "layout_ms": 6.945,
+              "draw_ms": 1.825,
+              "sync_ms": 0.058,
+              "gpu_ms": 0.274,
+              "over": true
+            }
+          },
+          {
+            "drag": 4,
+            "wait_ms": 403,
+            "callback_ms": 351,
+            "over": true,
+            "first": {
+              "at_ms": 21536,
+              "duration_ms": 24.846,
+              "deadline_ms": 16.6,
+              "layout_ms": 6.0,
+              "draw_ms": 1.683,
+              "sync_ms": 0.043,
+              "gpu_ms": 0.357,
+              "over": true
+            }
+          }
+        ],
+        "host": {
+          "ranges": 10,
+          "repeated": 0,
+          "settled_bytes": 3145728,
+          "overlap_bytes": 76794,
+          "covered_bytes": 3068934,
+          "resume_after_outage_ms": 490,
+          "in_flight": 1,
+          "closed": {
+            "written": 3145728,
+            "within": 76794,
+            "earlier": 1868136,
+            "new": 1200798
+          },
+          "snapshot": {
+            "written": 4358144,
+            "within": 89950,
+            "earlier": 3067396,
+            "new": 1200798
+          },
+          "total_written": 12042240
+        },
+        "drag_hz": [
+          30,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "over_budget": [
+          {
+            "at_ms": 18321,
+            "duration_ms": 17.898,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.173,
+            "draw_ms": 1.5,
+            "sync_ms": 0.293,
+            "gpu_ms": 0.443,
+            "over": true
+          },
+          {
+            "at_ms": 18856,
+            "duration_ms": 33.273,
+            "deadline_ms": 16.6,
+            "layout_ms": 6.945,
+            "draw_ms": 1.825,
+            "sync_ms": 0.058,
+            "gpu_ms": 0.274,
+            "over": true
+          },
+          {
+            "at_ms": 19225,
+            "duration_ms": 34.112,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.063,
+            "draw_ms": 2.485,
+            "sync_ms": 0.075,
+            "gpu_ms": 0.291,
+            "over": true
+          },
+          {
+            "at_ms": 21536,
+            "duration_ms": 24.846,
+            "deadline_ms": 16.6,
+            "layout_ms": 6.0,
+            "draw_ms": 1.683,
+            "sync_ms": 0.043,
+            "gpu_ms": 0.357,
+            "over": true
+          }
+        ],
+        "first_up_to_first_play_ms": 2144,
+        "first_gap_ms": 897,
+        "first_pair_play_count": 0
+      },
+      {
+        "pair": 2,
+        "end_hz": 30,
+        "rendered": 766,
+        "dropped": 0,
+        "release_to_frame_ms": [
+          null,
+          null,
+          437,
+          321,
+          81,
+          34,
+          46,
+          73,
+          85,
+          197
+        ],
+        "release_to_play_ms": [
+          null,
+          null,
+          474,
+          368,
+          84,
+          38,
+          51,
+          78,
+          89,
+          206
+        ],
+        "release_to_commit_ms": [
+          3,
+          2,
+          2,
+          2,
+          3,
+          4,
+          2,
+          3,
+          3,
+          3
+        ],
+        "targets_ms": [
+          43634,
+          59634,
+          43634,
+          59634,
+          43678,
+          60019,
+          44403,
+          60774,
+          45114,
+          61444
+        ],
+        "error_ms": [
+          22,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "before_next_down_play": 7,
+        "before_next_down_frame": 7,
+        "buffer_to_ready_ms": [
+          2265,
+          364,
+          77,
+          30,
+          45,
+          72,
+          83,
+          198
+        ],
+        "buffering_sum_ms": 3134,
+        "ui": {
+          "frames": 305,
+          "over": 3,
+          "above_33ms": 1,
+          "p95_ms": 10.586,
+          "p99_ms": 16.925,
+          "max_ms": 44.635,
+          "deadline_p50_ms": 27.617
+        },
+        "spike": {
+          "frames": 79,
+          "over": 1,
+          "above_33ms": 0,
+          "p95_ms": 11.132,
+          "p99_ms": 16.685,
+          "max_ms": 16.685,
+          "deadline_p50_ms": 27.602
+        },
+        "pre_threshold_drags_with_frames": 4,
+        "affected_drags": 1,
+        "over_after_buffer_ms": [
+          [
+            382,
+            44.635
+          ],
+          [
+            365,
+            30.153
+          ]
+        ],
+        "long_buffer_callbacks": [
+          {
+            "drag": 1,
+            "wait_ms": 2265,
+            "callback_ms": 382,
+            "over": true,
+            "first": {
+              "at_ms": 18870,
+              "duration_ms": 44.635,
+              "deadline_ms": 16.6,
+              "layout_ms": 7.375,
+              "draw_ms": 2.062,
+              "sync_ms": 0.08,
+              "gpu_ms": 0.409,
+              "over": true
+            }
+          },
+          {
+            "drag": 4,
+            "wait_ms": 364,
+            "callback_ms": 365,
+            "over": true,
+            "first": {
+              "at_ms": 21550,
+              "duration_ms": 30.153,
+              "deadline_ms": 16.6,
+              "layout_ms": 6.282,
+              "draw_ms": 1.769,
+              "sync_ms": 0.065,
+              "gpu_ms": 0.321,
+              "over": true
+            }
+          }
+        ],
+        "host": {
+          "ranges": 10,
+          "repeated": 0,
+          "settled_bytes": 3129344,
+          "overlap_bytes": 143736,
+          "covered_bytes": 2985608,
+          "resume_after_outage_ms": 521,
+          "in_flight": 1,
+          "closed": {
+            "written": 3129344,
+            "within": 143736,
+            "earlier": 1784810,
+            "new": 1200798
+          },
+          "snapshot": {
+            "written": 4423680,
+            "within": 155983,
+            "earlier": 3066899,
+            "new": 1200798
+          },
+          "total_written": 12107776
+        },
+        "drag_hz": [
+          30,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "over_budget": [
+          {
+            "at_ms": 18280,
+            "duration_ms": 16.685,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.358,
+            "draw_ms": 2.178,
+            "sync_ms": 0.283,
+            "gpu_ms": 0.699,
+            "over": true
+          },
+          {
+            "at_ms": 18870,
+            "duration_ms": 44.635,
+            "deadline_ms": 16.6,
+            "layout_ms": 7.375,
+            "draw_ms": 2.062,
+            "sync_ms": 0.08,
+            "gpu_ms": 0.409,
+            "over": true
+          },
+          {
+            "at_ms": 21550,
+            "duration_ms": 30.153,
+            "deadline_ms": 16.6,
+            "layout_ms": 6.282,
+            "draw_ms": 1.769,
+            "sync_ms": 0.065,
+            "gpu_ms": 0.321,
+            "over": true
+          }
+        ],
+        "first_up_to_first_play_ms": 2272,
+        "first_gap_ms": 897,
+        "first_pair_play_count": 0
+      },
+      {
+        "pair": 3,
+        "end_hz": 30,
+        "rendered": 771,
+        "dropped": 0,
+        "release_to_frame_ms": [
+          null,
+          null,
+          343,
+          348,
+          98,
+          30,
+          48,
+          61,
+          88,
+          204
+        ],
+        "release_to_play_ms": [
+          null,
+          null,
+          374,
+          368,
+          103,
+          33,
+          52,
+          68,
+          93,
+          215
+        ],
+        "release_to_commit_ms": [
+          3,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          3,
+          3,
+          3
+        ],
+        "targets_ms": [
+          43634,
+          59634,
+          43634,
+          59687,
+          43736,
+          60060,
+          44452,
+          60824,
+          45171,
+          61494
+        ],
+        "error_ms": [
+          23,
+          0,
+          0,
+          10,
+          0,
+          10,
+          11,
+          10,
+          0,
+          0
+        ],
+        "before_next_down_play": 8,
+        "before_next_down_frame": 8,
+        "buffer_to_ready_ms": [
+          2163,
+          363,
+          97,
+          27,
+          46,
+          62,
+          86,
+          208
+        ],
+        "buffering_sum_ms": 3052,
+        "ui": {
+          "frames": 304,
+          "over": 3,
+          "above_33ms": 0,
+          "p95_ms": 11.177,
+          "p99_ms": 17.59,
+          "max_ms": 32.909,
+          "deadline_p50_ms": 27.682
+        },
+        "spike": {
+          "frames": 78,
+          "over": 1,
+          "above_33ms": 0,
+          "p95_ms": 11.918,
+          "p99_ms": 17.59,
+          "max_ms": 17.59,
+          "deadline_p50_ms": 16.6
+        },
+        "pre_threshold_drags_with_frames": 4,
+        "affected_drags": 1,
+        "over_after_buffer_ms": [
+          [
+            364,
+            32.909
+          ],
+          [
+            722,
+            17.59
+          ],
+          [
+            350,
+            26.252
+          ]
+        ],
+        "long_buffer_callbacks": [
+          {
+            "drag": 1,
+            "wait_ms": 2163,
+            "callback_ms": 364,
+            "over": true,
+            "first": {
+              "at_ms": 18854,
+              "duration_ms": 32.909,
+              "deadline_ms": 16.6,
+              "layout_ms": 6.961,
+              "draw_ms": 2.346,
+              "sync_ms": 0.091,
+              "gpu_ms": 0.457,
+              "over": true
+            }
+          },
+          {
+            "drag": 4,
+            "wait_ms": 363,
+            "callback_ms": 350,
+            "over": true,
+            "first": {
+              "at_ms": 21535,
+              "duration_ms": 26.252,
+              "deadline_ms": 16.6,
+              "layout_ms": 6.166,
+              "draw_ms": 1.691,
+              "sync_ms": 0.048,
+              "gpu_ms": 0.397,
+              "over": true
+            }
+          }
+        ],
+        "host": {
+          "ranges": 10,
+          "repeated": 0,
+          "settled_bytes": 3129344,
+          "overlap_bytes": 90328,
+          "covered_bytes": 3039016,
+          "resume_after_outage_ms": 508,
+          "in_flight": 1,
+          "closed": {
+            "written": 3129344,
+            "within": 90328,
+            "earlier": 1838218,
+            "new": 1200798
+          },
+          "snapshot": {
+            "written": 4456448,
+            "within": 103484,
+            "earlier": 3152166,
+            "new": 1200798
+          },
+          "total_written": 12140544
+        },
+        "drag_hz": [
+          30,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "over_budget": [
+          {
+            "at_ms": 18854,
+            "duration_ms": 32.909,
+            "deadline_ms": 16.6,
+            "layout_ms": 6.961,
+            "draw_ms": 2.346,
+            "sync_ms": 0.091,
+            "gpu_ms": 0.457,
+            "over": true
+          },
+          {
+            "at_ms": 19212,
+            "duration_ms": 17.59,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.082,
+            "draw_ms": 3.241,
+            "sync_ms": 0.113,
+            "gpu_ms": 0.328,
+            "over": true
+          },
+          {
+            "at_ms": 21535,
+            "duration_ms": 26.252,
+            "deadline_ms": 16.6,
+            "layout_ms": 6.166,
+            "draw_ms": 1.691,
+            "sync_ms": 0.048,
+            "gpu_ms": 0.397,
+            "over": true
+          }
+        ],
+        "first_up_to_first_play_ms": 2171,
+        "first_gap_ms": 897,
+        "first_pair_play_count": 0
+      }
+    ],
+    "windows": {
+      "ui": {
+        "frames": 914,
+        "over": 10,
+        "above_33ms": 2,
+        "p95_ms": 11.098,
+        "p99_ms": 22.402,
+        "max_ms": 44.635,
+        "deadline_p50_ms": 27.64
+      },
+      "spike": {
+        "frames": 234,
+        "over": 4,
+        "above_33ms": 1,
+        "p95_ms": 11.918,
+        "p99_ms": 19.427,
+        "max_ms": 34.112,
+        "deadline_p50_ms": 27.577
+      },
+      "first": {
+        "frames": 15,
+        "over": 2,
+        "above_33ms": 0,
+        "p95_ms": 17.898,
+        "p99_ms": 17.898,
+        "max_ms": 17.898,
+        "deadline_p50_ms": 16.6
+      },
+      "drags2and3": {
+        "frames": 83,
+        "over": 2,
+        "above_33ms": 1,
+        "p95_ms": 16.587,
+        "p99_ms": 34.112,
+        "max_ms": 34.112,
+        "deadline_p50_ms": 27.64
+      },
+      "pre_threshold": {
+        "frames": 261,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 7.267,
+        "p99_ms": 11.446,
+        "max_ms": 14.591,
+        "deadline_p50_ms": 27.664
+      },
+      "touching": {
+        "frames": 611,
+        "over": 4,
+        "above_33ms": 1,
+        "p95_ms": 8.414,
+        "p99_ms": 16.685,
+        "max_ms": 34.112,
+        "deadline_p50_ms": 27.621
+      },
+      "buffer300to450": {
+        "frames": 49,
+        "over": 6,
+        "above_33ms": 1,
+        "p95_ms": 32.909,
+        "p99_ms": 44.635,
+        "max_ms": 44.635,
+        "deadline_p50_ms": 27.499
+      }
+    },
+    "target_error_p95_ms": 22,
+    "target_error_max_ms": 23,
+    "rendered": 2311,
+    "dropped": 0,
+    "frame_before_next_down": 23,
+    "play_before_next_down": 23,
+    "restored": 24,
+    "buffering_median_ms": 3052,
+    "affected_drags": 4,
+    "settled_bytes": 9404416,
+    "overlap_bytes": 310858
+  },
+  "after": {
+    "runs": [
+      {
+        "pair": 1,
+        "end_hz": 30,
+        "rendered": 783,
+        "dropped": 0,
+        "release_to_frame_ms": [
+          null,
+          113,
+          426,
+          101,
+          42,
+          552,
+          78,
+          179,
+          83,
+          199
+        ],
+        "release_to_play_ms": [
+          null,
+          120,
+          484,
+          108,
+          46,
+          586,
+          82,
+          190,
+          90,
+          207
+        ],
+        "release_to_commit_ms": [
+          3,
+          4,
+          3,
+          3,
+          2,
+          3,
+          2,
+          3,
+          3,
+          2
+        ],
+        "targets_ms": [
+          43668,
+          59668,
+          43973,
+          59973,
+          44286,
+          60665,
+          44665,
+          61009,
+          45244,
+          61568
+        ],
+        "error_ms": [
+          21,
+          0,
+          0,
+          0,
+          10,
+          2,
+          0,
+          11,
+          11,
+          0
+        ],
+        "before_next_down_play": 7,
+        "before_next_down_frame": 7,
+        "buffer_to_ready_ms": [
+          1009,
+          478,
+          101,
+          40,
+          577,
+          76,
+          183,
+          83,
+          201
+        ],
+        "buffering_sum_ms": 2748,
+        "ui": {
+          "frames": 111,
+          "over": 0,
+          "above_33ms": 0,
+          "p95_ms": 10.216,
+          "p99_ms": 12.961,
+          "max_ms": 13.791,
+          "deadline_p50_ms": 16.6
+        },
+        "spike": {
+          "frames": 50,
+          "over": 0,
+          "above_33ms": 0,
+          "p95_ms": 9.599,
+          "p99_ms": 10.887,
+          "max_ms": 10.887,
+          "deadline_p50_ms": 16.6
+        },
+        "pre_threshold_drags_with_frames": 3,
+        "affected_drags": 0,
+        "over_after_buffer_ms": [],
+        "long_buffer_callbacks": [
+          {
+            "drag": 1,
+            "wait_ms": 1009,
+            "callback_ms": 327,
+            "over": false,
+            "first": {
+              "at_ms": 18818,
+              "duration_ms": 9.991,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.234,
+              "draw_ms": 2.29,
+              "sync_ms": 0.092,
+              "gpu_ms": 0.553,
+              "over": false
+            }
+          },
+          {
+            "drag": 3,
+            "wait_ms": 478,
+            "callback_ms": 333,
+            "over": false,
+            "first": {
+              "at_ms": 20620,
+              "duration_ms": 5.023,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.098,
+              "draw_ms": 1.197,
+              "sync_ms": 0.08,
+              "gpu_ms": 0.21,
+              "over": false
+            }
+          },
+          {
+            "drag": 6,
+            "wait_ms": 577,
+            "callback_ms": 332,
+            "over": false,
+            "first": {
+              "at_ms": 23321,
+              "duration_ms": 6.714,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.098,
+              "draw_ms": 1.191,
+              "sync_ms": 0.07,
+              "gpu_ms": 0.407,
+              "over": false
+            }
+          }
+        ],
+        "host": {
+          "ranges": 8,
+          "repeated": 0,
+          "settled_bytes": 2310144,
+          "overlap_bytes": 222674,
+          "covered_bytes": 2087470,
+          "resume_after_outage_ms": 493,
+          "in_flight": 1,
+          "closed": {
+            "written": 2310144,
+            "within": 222674,
+            "earlier": 886672,
+            "new": 1200798
+          },
+          "snapshot": {
+            "written": 3620864,
+            "within": 235947,
+            "earlier": 2184119,
+            "new": 1200798
+          },
+          "total_written": 11304960
+        },
+        "drag_hz": [
+          30,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "over_budget": [],
+        "first_up_to_first_play_ms": 1017,
+        "first_gap_ms": 897,
+        "first_pair_play_count": 1
+      },
+      {
+        "pair": 2,
+        "end_hz": 30,
+        "rendered": 783,
+        "dropped": 0,
+        "release_to_frame_ms": [
+          null,
+          246,
+          412,
+          130,
+          34,
+          512,
+          70,
+          171,
+          81,
+          115
+        ],
+        "release_to_play_ms": [
+          null,
+          253,
+          476,
+          139,
+          40,
+          577,
+          75,
+          177,
+          88,
+          121
+        ],
+        "release_to_commit_ms": [
+          4,
+          4,
+          3,
+          6,
+          4,
+          5,
+          4,
+          3,
+          3,
+          2
+        ],
+        "targets_ms": [
+          43647,
+          59647,
+          43818,
+          59818,
+          44088,
+          60472,
+          44472,
+          60819,
+          45068,
+          61397
+        ],
+        "error_ms": [
+          21,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          14,
+          0
+        ],
+        "before_next_down_play": 7,
+        "before_next_down_frame": 8,
+        "buffer_to_ready_ms": [
+          1143,
+          466,
+          127,
+          31,
+          566,
+          66,
+          171,
+          81,
+          115
+        ],
+        "buffering_sum_ms": 2766,
+        "ui": {
+          "frames": 111,
+          "over": 1,
+          "above_33ms": 0,
+          "p95_ms": 12.223,
+          "p99_ms": 14.385,
+          "max_ms": 17.839,
+          "deadline_p50_ms": 16.6
+        },
+        "spike": {
+          "frames": 50,
+          "over": 0,
+          "above_33ms": 0,
+          "p95_ms": 10.511,
+          "p99_ms": 13.838,
+          "max_ms": 13.838,
+          "deadline_p50_ms": 16.6
+        },
+        "pre_threshold_drags_with_frames": 3,
+        "affected_drags": 0,
+        "over_after_buffer_ms": [
+          [
+            26,
+            17.839
+          ]
+        ],
+        "long_buffer_callbacks": [
+          {
+            "drag": 1,
+            "wait_ms": 1143,
+            "callback_ms": 339,
+            "over": false,
+            "first": {
+              "at_ms": 18829,
+              "duration_ms": 6.394,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.103,
+              "draw_ms": 1.161,
+              "sync_ms": 0.08,
+              "gpu_ms": 0.443,
+              "over": false
+            }
+          },
+          {
+            "drag": 3,
+            "wait_ms": 466,
+            "callback_ms": 341,
+            "over": false,
+            "first": {
+              "at_ms": 20629,
+              "duration_ms": 4.436,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.136,
+              "draw_ms": 1.208,
+              "sync_ms": 0.051,
+              "gpu_ms": 0.468,
+              "over": false
+            }
+          },
+          {
+            "drag": 6,
+            "wait_ms": 566,
+            "callback_ms": 330,
+            "over": false,
+            "first": {
+              "at_ms": 23321,
+              "duration_ms": 9.533,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.105,
+              "draw_ms": 1.206,
+              "sync_ms": 0.088,
+              "gpu_ms": 0.613,
+              "over": false
+            }
+          }
+        ],
+        "host": {
+          "ranges": 8,
+          "repeated": 0,
+          "settled_bytes": 2195456,
+          "overlap_bytes": 194112,
+          "covered_bytes": 2001344,
+          "resume_after_outage_ms": 518,
+          "in_flight": 1,
+          "closed": {
+            "written": 2195456,
+            "within": 194112,
+            "earlier": 800546,
+            "new": 1200798
+          },
+          "snapshot": {
+            "written": 3538944,
+            "within": 209959,
+            "earlier": 2128187,
+            "new": 1200798
+          },
+          "total_written": 11223040
+        },
+        "drag_hz": [
+          30,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "over_budget": [
+          {
+            "at_ms": 18516,
+            "duration_ms": 17.839,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.114,
+            "draw_ms": 1.755,
+            "sync_ms": 0.142,
+            "gpu_ms": 0.479,
+            "over": true
+          }
+        ],
+        "first_up_to_first_play_ms": 1152,
+        "first_gap_ms": 899,
+        "first_pair_play_count": 1
+      },
+      {
+        "pair": 3,
+        "end_hz": 30,
+        "rendered": 785,
+        "dropped": 0,
+        "release_to_frame_ms": [
+          null,
+          125,
+          462,
+          85,
+          38,
+          564,
+          88,
+          216,
+          95,
+          77
+        ],
+        "release_to_play_ms": [
+          null,
+          136,
+          523,
+          90,
+          45,
+          596,
+          95,
+          226,
+          106,
+          84
+        ],
+        "release_to_commit_ms": [
+          3,
+          3,
+          4,
+          3,
+          4,
+          5,
+          4,
+          5,
+          4,
+          5
+        ],
+        "targets_ms": [
+          43654,
+          59654,
+          43952,
+          59952,
+          44285,
+          60665,
+          44665,
+          60993,
+          45191,
+          61505
+        ],
+        "error_ms": [
+          20,
+          0,
+          12,
+          0,
+          0,
+          4,
+          0,
+          0,
+          11,
+          0
+        ],
+        "before_next_down_play": 7,
+        "before_next_down_frame": 7,
+        "buffer_to_ready_ms": [
+          1026,
+          513,
+          83,
+          37,
+          585,
+          87,
+          215,
+          96,
+          73
+        ],
+        "buffering_sum_ms": 2715,
+        "ui": {
+          "frames": 111,
+          "over": 1,
+          "above_33ms": 0,
+          "p95_ms": 13.367,
+          "p99_ms": 15.914,
+          "max_ms": 18.323,
+          "deadline_p50_ms": 16.6
+        },
+        "spike": {
+          "frames": 50,
+          "over": 0,
+          "above_33ms": 0,
+          "p95_ms": 12.189,
+          "p99_ms": 15.734,
+          "max_ms": 15.734,
+          "deadline_p50_ms": 16.6
+        },
+        "pre_threshold_drags_with_frames": 3,
+        "affected_drags": 0,
+        "over_after_buffer_ms": [
+          [
+            550,
+            18.323
+          ]
+        ],
+        "long_buffer_callbacks": [
+          {
+            "drag": 1,
+            "wait_ms": 1026,
+            "callback_ms": 337,
+            "over": false,
+            "first": {
+              "at_ms": 18827,
+              "duration_ms": 7.976,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.103,
+              "draw_ms": 1.227,
+              "sync_ms": 0.083,
+              "gpu_ms": 0.426,
+              "over": false
+            }
+          },
+          {
+            "drag": 3,
+            "wait_ms": 513,
+            "callback_ms": 338,
+            "over": false,
+            "first": {
+              "at_ms": 20629,
+              "duration_ms": 3.656,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.102,
+              "draw_ms": 1.236,
+              "sync_ms": 0.087,
+              "gpu_ms": 0.433,
+              "over": false
+            }
+          },
+          {
+            "drag": 6,
+            "wait_ms": 585,
+            "callback_ms": 342,
+            "over": false,
+            "first": {
+              "at_ms": 23332,
+              "duration_ms": 5.488,
+              "deadline_ms": 16.6,
+              "layout_ms": 0.106,
+              "draw_ms": 1.174,
+              "sync_ms": 0.1,
+              "gpu_ms": 0.182,
+              "over": false
+            }
+          }
+        ],
+        "host": {
+          "ranges": 8,
+          "repeated": 0,
+          "settled_bytes": 2162688,
+          "overlap_bytes": 173522,
+          "covered_bytes": 1989166,
+          "resume_after_outage_ms": 533,
+          "in_flight": 1,
+          "closed": {
+            "written": 2162688,
+            "within": 173522,
+            "earlier": 788368,
+            "new": 1200798
+          },
+          "snapshot": {
+            "written": 3522560,
+            "within": 187708,
+            "earlier": 2134054,
+            "new": 1200798
+          },
+          "total_written": 11190272
+        },
+        "drag_hz": [
+          30,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "over_budget": [
+          {
+            "at_ms": 20841,
+            "duration_ms": 18.323,
+            "deadline_ms": 16.6,
+            "layout_ms": 0.195,
+            "draw_ms": 2.744,
+            "sync_ms": 0.156,
+            "gpu_ms": 0.378,
+            "over": true
+          }
+        ],
+        "first_up_to_first_play_ms": 1034,
+        "first_gap_ms": 898,
+        "first_pair_play_count": 1
+      }
+    ],
+    "windows": {
+      "ui": {
+        "frames": 333,
+        "over": 2,
+        "above_33ms": 0,
+        "p95_ms": 11.782,
+        "p99_ms": 15.734,
+        "max_ms": 18.323,
+        "deadline_p50_ms": 16.6
+      },
+      "spike": {
+        "frames": 150,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 10.887,
+        "p99_ms": 13.912,
+        "max_ms": 15.734,
+        "deadline_p50_ms": 16.6
+      },
+      "first": {
+        "frames": 15,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 10.821,
+        "p99_ms": 10.821,
+        "max_ms": 10.821,
+        "deadline_p50_ms": 16.6
+      },
+      "drags2and3": {
+        "frames": 30,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 13.912,
+        "p99_ms": 15.734,
+        "max_ms": 15.734,
+        "deadline_p50_ms": 16.6
+      },
+      "pre_threshold": {
+        "frames": 24,
+        "over": 1,
+        "above_33ms": 0,
+        "p95_ms": 13.367,
+        "p99_ms": 18.323,
+        "max_ms": 18.323,
+        "deadline_p50_ms": 16.6
+      },
+      "touching": {
+        "frames": 264,
+        "over": 1,
+        "above_33ms": 0,
+        "p95_ms": 10.821,
+        "p99_ms": 13.912,
+        "max_ms": 18.323,
+        "deadline_p50_ms": 16.6
+      },
+      "buffer300to450": {
+        "frames": 18,
+        "over": 0,
+        "above_33ms": 0,
+        "p95_ms": 13.367,
+        "p99_ms": 13.367,
+        "max_ms": 13.367,
+        "deadline_p50_ms": 16.6
+      }
+    },
+    "target_error_p95_ms": 21,
+    "target_error_max_ms": 21,
+    "rendered": 2351,
+    "dropped": 0,
+    "frame_before_next_down": 22,
+    "play_before_next_down": 21,
+    "restored": 27,
+    "buffering_median_ms": 2748,
+    "affected_drags": 0,
+    "settled_bytes": 6668288,
+    "overlap_bytes": 590308
+  }
+}
