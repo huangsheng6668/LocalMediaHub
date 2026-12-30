@@ -106,6 +106,7 @@ type StreamingService struct {
 	// ---- HLS transcode sessions (spec 2026-09-03-hls-transcode) ----
 	hlsDir        string
 	hlsMu         sync.Mutex
+	hlsWorkers    sync.WaitGroup
 	hlsSessions   map[string]*hlsSession
 	hlsReaperOnce sync.Once
 	hlsStop       chan struct{}

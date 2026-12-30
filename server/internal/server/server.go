@@ -530,14 +530,14 @@ func (s *Server) Stop() error {
 	// so Ctrl+C / tray-quit doesn't corrupt a half-written download.
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := s.httpServer.Shutdown(ctx); err != nil {
-		return err
-	}
-	// Kill any still-running HLS transcodes AFTER draining requests (HLS
-	// responses are static files, so draining never depends on ffmpeg);
-	// completed sessions stay on disk as cache for the next process.
-	s.Streaming.CloseHLS()
-	return nil
+	return s.drainHTTP(ctx)
+}
+
+// Give active responses a chance to drain before stopping transcodes. On a
+// timeout, still release queued jobs and reap ffmpeg before returning.
+func (s *Server) drainHTTP(ctx context.Context) error {
+	defer s.Streaming.CloseHLS()
+	return s.httpServer.Shutdown(ctx)
 }
 
 // getAllLocalIPs delegates to the shared netutil implementation so the CORS

@@ -165,6 +165,11 @@ func (s *hlsSession) ClientPlaylist(sourcePath string, startSec int64) ([]byte, 
 // can jump anywhere in a not-yet-transcoded file; the playlist's media
 // timeline then runs 0..(duration-startSec) with 0 ≡ absolute startSec.
 func (s *StreamingService) GetOrCreateHlsSession(path string, modTime time.Time, startSec int64) (*hlsSession, error) {
+	select {
+	case <-s.hlsStop:
+		return nil, ErrTranscodeSlotUnavailable
+	default:
+	}
 	if startSec < 0 {
 		startSec = 0
 	}
@@ -172,6 +177,14 @@ func (s *StreamingService) GetOrCreateHlsSession(path string, modTime time.Time,
 	key := hlsSessionKey(filepath.Clean(path), modTime, enc.Name, startSec)
 
 	s.hlsMu.Lock()
+	// The encoder probe may have overlapped shutdown. Registration and the
+	// final admission check must be atomic with respect to CloseHLS.
+	select {
+	case <-s.hlsStop:
+		s.hlsMu.Unlock()
+		return nil, ErrTranscodeSlotUnavailable
+	default:
+	}
 	if sess, ok := s.hlsSessions[key]; ok {
 		s.hlsMu.Unlock()
 		sess.Touch()
@@ -191,6 +204,8 @@ func (s *StreamingService) GetOrCreateHlsSession(path string, modTime time.Time,
 		cancel:     cancel,
 	}
 	s.hlsSessions[key] = sess
+	s.hlsWorkers.Add(1)
+	defer s.hlsWorkers.Done()
 	s.hlsMu.Unlock()
 
 	// Spec 2026-09-06-hls-seek-restart: a fresh anchor for this file
@@ -245,8 +260,8 @@ func buildHlsArgs(safePath string, startSec int64, enc resolvedEncoder, segDir, 
 		// -force_key_frames is silently ignored by NVENC (spec 2026-10-30).
 		"-g", "120",
 		"-acodec", "aac",
-		"-sn",  // discard subtitle streams (PGS/VobSub would fail HLS muxing)
-		"-dn",  // discard data streams
+		"-sn", // discard subtitle streams (PGS/VobSub would fail HLS muxing)
+		"-dn", // discard data streams
 		"-f", "hls",
 		"-hls_time", "4",
 		"-hls_list_size", "0",
@@ -322,7 +337,7 @@ func (s *StreamingService) startHlsFFmpeg(sess *hlsSession, path string, enc res
 	}
 	slog.Info("hls transcode session started", "key", sess.key, "encoder", enc.Name, "file", filepath.Base(path))
 
-	go func() {
+	s.hlsWorkers.Go(func() {
 		defer close(sess.done)
 		waitErr := cmd.Wait()
 		sess.cancel()
@@ -343,7 +358,7 @@ func (s *StreamingService) startHlsFFmpeg(sess *hlsSession, path string, enc res
 		sess.size = hlsDirSize(sess.dir)
 		sess.mu.Unlock()
 		slog.Info("hls transcode session complete", "key", sess.key, "bytes", sess.size)
-	}()
+	})
 
 	// Wait (bounded) for the first playlist + segment so the initial client
 	// request can be served synchronously.
@@ -411,7 +426,7 @@ func hlsDirSize(dir string) int64 {
 // startHlsReaper lazily starts the single background reaper loop.
 func (s *StreamingService) startHlsReaper() {
 	s.hlsReaperOnce.Do(func() {
-		go func() {
+		s.hlsWorkers.Go(func() {
 			ticker := time.NewTicker(time.Minute)
 			defer ticker.Stop()
 			for {
@@ -422,7 +437,7 @@ func (s *StreamingService) startHlsReaper() {
 					s.reapHlsSessions()
 				}
 			}
-		}()
+		})
 	})
 }
 
@@ -468,19 +483,20 @@ func (s *StreamingService) reapHlsSessions() {
 // sessions stay on disk as cache for the next process. Wired into
 // Server.Stop.
 func (s *StreamingService) CloseHLS() {
+	s.hlsMu.Lock()
 	select {
 	case <-s.hlsStop:
-		return // already closed
 	default:
 		close(s.hlsStop)
-	}
-	s.hlsMu.Lock()
-	defer s.hlsMu.Unlock()
-	for _, sess := range s.hlsSessions {
-		if sess.Running() && sess.cancel != nil {
-			sess.cancel()
+		for _, sess := range s.hlsSessions {
+			if sess.Running() && sess.cancel != nil {
+				sess.cancel()
+			}
 		}
 	}
+	s.hlsMu.Unlock()
+	// Cleanup of a failed process uses hlsMu to drop its session.
+	s.hlsWorkers.Wait()
 }
 
 // HlsStatus reports session counts for the admin status endpoint.
