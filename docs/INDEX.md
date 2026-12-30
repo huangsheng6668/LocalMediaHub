@@ -57,6 +57,7 @@
 
 ### 相关 spec/plan
 
+- [第二轮媒体浏览、图片预览与阅读体验](superpowers/specs/2026-12-30-media-experience-design.md) · [实施计划与验证](superpowers/plans/2026-12-30-media-experience.md)
 - [各端首页、局域网连接与媒体概览](superpowers/specs/2026-12-30-library-overview-design.md) · [实施计划](superpowers/plans/2026-12-30-library-overview.md)
 - `docs/superpowers/specs/2026-07-05-server-perf-design.md`
 - `docs/superpowers/specs/2026-07-08-thumbnail-pipeline-perf-design.md`
