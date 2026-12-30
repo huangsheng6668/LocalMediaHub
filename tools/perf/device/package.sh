@@ -62,7 +62,7 @@ for variant, version in zip(("before", "after"), versions):
         if version in ('1.6.6', '1.6.7'):
             markers.add(b'validatedAt')
         if version == '1.6.7':
-            markers.add(b'openedAtPosition')
+            markers.add(b'replayStart')
         for item in apk.namelist():
             if item.endswith('.dex'):
                 data = apk.read(item)

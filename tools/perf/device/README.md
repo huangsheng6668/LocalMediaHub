@@ -53,7 +53,7 @@
 
 ## 从仓库重建
 
-需要项目的 Android、Rust 和 NDK 构建环境，另需 Bash、Go 1.22+、Python 3 和带 libx264 的 FFmpeg。脚本从 Git 归档取出隔离工程，仅对临时工程插入采样代码。以下命令产生 `.cache/r6d/LocalMediaHub-Android-1.6.6-1.6.7.zip`。两版播放器分别取自 744db5c 和 86f8d91，需要本地保留这两个提交。
+需要项目的 Android、Rust 和 NDK 构建环境，另需 Bash、Go 1.22+、Python 3 和带 libx264 的 FFmpeg。脚本从 Git 归档取出隔离工程，仅对临时工程插入采样代码。以下命令产生 `.cache/r6d/LocalMediaHub-Android-1.6.6-1.6.7.zip`。两版播放器分别取自 744db5c 和 d1db72f，需要本地保留这两个提交。
 
 ```sh
 export LMH_COMPARE=r6-reuse

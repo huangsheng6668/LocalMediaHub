@@ -7,7 +7,7 @@ case "${LMH_COMPARE:-r5-r6}" in
     r5-r6) out="$root/.cache/r6"; baseline=ceae000; candidate=5cc492a ;;
     r6-followup) out="$root/.cache/r6b"; baseline=5cc492a; candidate=433a163 ;;
     r6-recovery) out="$root/.cache/r6c"; baseline=4414eb0; candidate=81dddaf ;;
-    r6-reuse) out="$root/.cache/r6d"; baseline=744db5c; candidate=86f8d91 ;;
+    r6-reuse) out="$root/.cache/r6d"; baseline=744db5c; candidate=d1db72f ;;
     *) echo 'Unknown LMH_COMPARE' >&2; exit 2 ;;
 esac
 variant=${1:-}
