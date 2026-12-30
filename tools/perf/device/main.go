@@ -213,8 +213,12 @@ type trace struct {
 	Frames    [][]int64
 	// Optional parallel arrays from the follow-up probe. Keep nanoseconds,
 	// including the platform's -1 sentinel for unavailable GPU metrics.
-	FrameStages       [][]int64 `json:",omitempty"`
-	DragHz            []float64 `json:",omitempty"`
+	FrameStages [][]int64 `json:",omitempty"`
+	DragHz      []float64 `json:",omitempty"`
+	// An empty array means the probe ran without displaying the badge.
+	// A missing array in older traces means we cannot count its draws.
+	BadgeDrawMS       []int64   `json:"badgeDrawMS"`
+	SourceReads       [][]int64 `json:",omitempty"`
 	Missing           int
 	Rendered, Dropped *int
 	Events            [][]any
@@ -269,7 +273,15 @@ func (r *recovery) observe(kind string, elapsed int64) {
 	}
 }
 
+type gestureResult struct {
+	PlayingMS  *int64 // elapsed from ACTION_UP, nil when there was no callback
+	Continuous bool
+}
+
 type summary struct {
+	Gestures                             []gestureResult `json:",omitempty"`
+	BadgeDraws, InteractiveDraws         *int64
+	LaterBytes, OpenRequests             *int64
 	currentProbe                         bool
 	dragHz                               []float64
 	endHz                                float64
@@ -295,6 +307,8 @@ func versionNames(id string) ([2]string, bool) {
 	switch id {
 	case "r5-r6":
 		return [2]string{"第五轮", "第六轮"}, true
+	case "r6-recovery":
+		return [2]string{"1.6.5", "1.6.6"}, true
 	case "r6-followup":
 		return [2]string{"1.6.4", "1.6.5"}, true
 	}
@@ -365,10 +379,13 @@ func summarize(t trace) (summary, error) {
 		// A new ACTION_DOWN does not supersede playback. A seek can still
 		// finish during the next drag until the user actually releases it.
 		if up > 0 && applied > 0 && (kind == "drag-up" || kind == "end") {
-			if s.FromApplied.PlayingMS != nil {
+			g := &s.Gestures[len(s.Gestures)-1]
+			if s.FromRelease.PlayingMS != nil {
+				g.PlayingMS = s.FromRelease.PlayingMS
 				s.GestureRecoveries++
 			} else if uninterrupted && pos > landed && pos <= landed+(at-applied)+100 {
 				s.GestureRecoveries++
+				g.Continuous = true
 				s.GestureContinuous++
 			}
 		}
@@ -415,6 +432,7 @@ func summarize(t trace) (summary, error) {
 			resetGesture()
 			dragging = false
 			s.Releases++
+			s.Gestures = append(s.Gestures, gestureResult{})
 			up = at
 		case "seek-applied":
 			if s.Drags == 0 {
@@ -475,6 +493,18 @@ func summarize(t trace) (summary, error) {
 	if !ended || last < frameEndMS {
 		return summary{}, errors.New("missing end of measurement")
 	}
+	if t.BadgeDrawMS != nil {
+		count := int64(len(t.BadgeDrawMS))
+		s.BadgeDraws, s.InteractiveDraws = &count, new(int64)
+		for _, at := range t.BadgeDrawMS {
+			if at < 0 || at > last {
+				return summary{}, fmt.Errorf("invalid badge draw time %d", at)
+			}
+			if at >= frameStartMS && at < frameEndMS {
+				(*s.InteractiveDraws)++
+			}
+		}
+	}
 	for _, frame := range t.Frames {
 		if len(frame) != 3 {
 			return summary{}, errors.New("invalid frame tuple")
@@ -531,7 +561,12 @@ func (m *summary) requests(reqs []request, complete bool) {
 		}
 		if m.LaterRanges == nil {
 			m.LaterRanges, m.RepeatedRanges = new(int64), new(int64)
+			m.LaterBytes, m.OpenRequests = new(int64), new(int64)
 			continue
+		}
+		*m.LaterBytes += r.Bytes
+		if r.EndMS == 0 {
+			(*m.OpenRequests)++
 		}
 		if r.Range != "" {
 			(*m.LaterRanges)++
@@ -558,6 +593,10 @@ func (s *sample) recalculate() ([]int64, error) {
 	_, identified := versionNames(s.Comparison)
 	s.Summary.currentProbe = identified || s.Summary.Releases > 0
 	s.Summary.requests(s.Requests, s.Summary.complete())
+	// R5/R6 only stored byte counts once each HTTP handler finished.
+	if n := s.Summary.OpenRequests; n != nil && *n > 0 && s.Comparison != "r6-followup" && s.Comparison != "r6-recovery" {
+		s.Summary.LaterBytes = nil
+	}
 	return s.Summary.times, nil
 }
 
@@ -684,8 +723,12 @@ func printResults(w io.Writer, samples []sample, brief io.Writer) error {
 	}
 	fmt.Fprintf(w, "Matched complete rounds with ten gestures: %d. Each row pairs only observed values.\n", len(pairs))
 	printMeasurements(w, runs, pairs)
+	versions, ok := versionNames(samples[0].Comparison)
+	if ok {
+		writeGestureTable(w, pairs, versions)
+		fmt.Fprintln(w, "Host bytes exclude the first resume request. Open requests are measured only through export.")
+	}
 	if brief != nil {
-		versions, ok := versionNames(samples[0].Comparison)
 		if !ok {
 			return errors.New("unknown kit identifier")
 		}

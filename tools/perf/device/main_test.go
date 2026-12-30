@@ -499,3 +499,73 @@ func TestIncompleteStageRecordsRejected(t *testing.T) {
 		t.Fatal("incomplete stage tuple")
 	}
 }
+
+func TestRecoveryKitBadgeAndWriteSnapshots(t *testing.T) {
+	var records []sample
+	for _, v := range []string{"before", "after"} {
+		s := gestureFixture(v)
+		s.Comparison = "r6-recovery"
+		s.Trace.BadgeDrawMS = []int64{501, 18000, 26999, 27000}
+		if v == "after" {
+			s.Trace.BadgeDrawMS = []int64{}
+		}
+		s.Trace.SourceReads = [][]int64{{79, 0, 25712, 1200}, {19422, 4567, 0, 789}}
+		s.Requests[2].Bytes = 600000 // first resume request is excluded
+		s.Requests[3].Bytes, s.Requests[3].EndMS = 120, 14000
+		s.Requests[4].Bytes, s.Requests[4].EndMS = 100, 14800
+		s.Requests[5].Bytes = 40 // still open
+		s.Trace.Events = append(s.Trace.Events, []any{29000.0, "end", 58435.0})
+		records = append(records, s)
+	}
+	data, err := json.Marshal(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte(`"badgeDrawMS":[]`)) {
+		t.Fatal("measured zero dropped")
+	}
+	var decoded []sample
+	if err = json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	var md bytes.Buffer
+	if err = printResults(io.Discard, decoded, &md); err != nil {
+		t.Fatal(err)
+	}
+	if got := decoded[0].Trace.SourceReads; len(got) != 2 || got[1][3] != 789 {
+		t.Fatal(got)
+	}
+	for _, want := range []string{"1.6.6 减 1.6.5", "| 缓冲提示实际出现（全程，次） | 1 | 4 | 0 |", "| 其中交互窗口内（次） | 1 | 2 | 0 |", "| 续传后已写出（字节） | 1 | 260 | 260 |", "| 其中未结束请求（条） | 1 | 1 | 1 |", "| 10 | 1/1（100.0%） | 1 | — |"} {
+		if !strings.Contains(md.String(), want) {
+			t.Fatalf("missing %s in %s", want, md.String())
+		}
+	}
+	old := records[0]
+	old.Comparison = "r5-r6"
+	old.Trace.BadgeDrawMS = nil
+	if _, err = old.recalculate(); err != nil || old.Summary.BadgeDraws != nil || old.Summary.LaterBytes != nil {
+		t.Fatal("old trace missing data treated as zero", err)
+	}
+}
+
+func TestRecoveryRowsKeepMissingAndContinuousSeparate(t *testing.T) {
+	var pairs [][2]*summary
+	for _, ms := range []int64{596, 577, 586} {
+		a := summary{Gestures: []gestureResult{{}, {Continuous: true}}}
+		b := summary{Gestures: []gestureResult{{}, {PlayingMS: &ms}}}
+		pairs = append(pairs, [2]*summary{&a, &b})
+	}
+	var out bytes.Buffer
+	versions, _ := versionNames("r6-recovery")
+	writeGestureTable(&out, pairs, versions)
+	for _, want := range []string{"| 1 | 0/3（0.0%） | 0 | — | 0/3（0.0%） | 0 | — |", "| 2 | 3/3（100.0%） | 3 | — | 3/3（100.0%） | 0 | 586（3） |"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatal(out.String())
+		}
+	}
+	out.Reset()
+	writeGestureTable(&out, [][2]*summary{{{}, {}}}, versions)
+	if out.Len() != 0 {
+		t.Fatal("unobserved releases printed")
+	}
+}
