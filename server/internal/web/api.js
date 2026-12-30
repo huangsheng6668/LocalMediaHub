@@ -81,31 +81,72 @@ export async function apiRequest(url, options = {}) {
 // Book / text-reader helpers (Task 15): thin wrappers over the books API so
 // textReader.js does not hard-code URLs. They use the shared apiRequest helper
 // which injects the Authorization header and surfaces 401 via AUTH_REQUIRED.
-export async function getBookInfo(path) {
-    return apiRequest(`/api/v1/books/info?path=${encodeURIComponent(path)}`);
+export async function getBookInfo(path, signal) {
+    return apiRequest(`/api/v1/books/info?path=${encodeURIComponent(path)}`, { signal, cache: 'no-cache' });
 }
 
 const CHAPTER_CACHE_MAX = 100;
+const CHAPTER_CACHE_BYTES = 8 * 1024 * 1024;
+const CHAPTER_TTL = 5 * 60 * 1000;
 const chapterCache = new Map();
+const pendingChapters = new Map();
+let chapterBytes = 0;
+let authRevision = state.authRevision;
 
 export function clearChapterCache() {
     chapterCache.clear();
+    pendingChapters.clear();
+    chapterBytes = 0;
+    authRevision = state.authRevision;
 }
 
-export async function getBookChapter(path, index) {
-    const key = `${path}::${index}`;
-    if (chapterCache.has(key)) {
-        return chapterCache.get(key);
+function evictChapter(key) {
+    chapterBytes -= chapterCache.get(key).bytes;
+    chapterCache.delete(key);
+}
+
+// Estimate UTF-16 payload and block overhead without making a second full
+// serialized copy. A very large chapter can still be read without retaining it.
+function cacheChapter(key, data) {
+    let bytes = 2 * (key.length + (data.title?.length || 0) + (data.content?.length || 0));
+    for (const block of data.blocks || []) {
+        bytes += 96 + 2 * ((block?.value?.length || 0) + (block?.src?.length || 0));
     }
-    const data = await apiRequest(
-        `/api/v1/books/chapter?path=${encodeURIComponent(path)}&index=${encodeURIComponent(index)}`
-    );
-    if (chapterCache.size >= CHAPTER_CACHE_MAX) {
-        const oldestKey = chapterCache.keys().next().value;
-        chapterCache.delete(oldestKey);
+    if (bytes > CHAPTER_CACHE_BYTES) return;
+    while (chapterCache.size >= CHAPTER_CACHE_MAX || chapterBytes + bytes > CHAPTER_CACHE_BYTES) {
+        evictChapter(chapterCache.keys().next().value);
     }
-    chapterCache.set(key, data);
-    return data;
+    chapterCache.set(key, { data, bytes, expires: Date.now() + CHAPTER_TTL });
+    chapterBytes += bytes;
+}
+
+export async function getBookChapter(path, index, revision = '', signal) {
+    if (signal?.aborted) throw signal.reason;
+    if (state.authRevision !== authRevision) clearChapterCache();
+    const key = JSON.stringify([path, revision, index]);
+    const cached = chapterCache.get(key);
+    if (cached && cached.expires > Date.now()) {
+        chapterCache.delete(key);
+        chapterCache.set(key, cached);
+        return cached.data;
+    }
+    if (cached) evictChapter(key);
+
+    // Share reads only inside the same reader lifetime. A previous book's
+    // canceled or late response cannot populate a new session's cache.
+    const active = pendingChapters.get(key);
+    if (active && active.signal === signal) return active.promise;
+    const url = `/api/v1/books/chapter?path=${encodeURIComponent(path)}&index=${encodeURIComponent(index)}`
+        + (revision ? '&v=' + encodeURIComponent(revision) : '');
+    const pending = { signal, promise: apiRequest(url, { signal, cache: 'no-cache' }) };
+    pendingChapters.set(key, pending);
+    try {
+        const data = await pending.promise;
+        if (pendingChapters.get(key) === pending && authRevision === state.authRevision) cacheChapter(key, data);
+        return data;
+    } finally {
+        if (pendingChapters.get(key) === pending) pendingChapters.delete(key);
+    }
 }
 
 // hls.js resolves segment URLs independently of the original playlist.

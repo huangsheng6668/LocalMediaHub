@@ -740,3 +740,75 @@ test('renderTextReader: delegates bookmark clicks and does not attach per-button
         teardownJsdom();
     }
 });
+
+test('reader deduplicates TXT headings without renumbering the bookmarked text', async () => {
+    setupJsdom();
+    const container = viewContainer();
+    try {
+        installEnv({ chapter: { title: '序章', blocks: [
+            { type: 'text', value: ' 序章 ' }, { type: 'text', value: '山中一夜' },
+        ] } });
+        const { renderTextReader } = await import('./textReader.js');
+        await renderTextReader(container, '/test/heading.txt', 0, null);
+        assert.equal(container.querySelectorAll('.text-reader__p').length, 1);
+        assert.equal(container.querySelector('.text-reader__p').dataset.paraIndex, '1');
+        assert.equal(container.querySelector('h2').textContent, '序章');
+    } finally {
+        container._cleanupReader?.();
+        delete global.fetch;
+        teardownJsdom();
+    }
+});
+
+test('a delayed book response cannot replace a newly opened book', async () => {
+    setupJsdom();
+    const container = viewContainer();
+    try {
+        installEnv();
+        const respond = global.fetch;
+        let release, oldSignal;
+        global.fetch = (url, opts) => {
+            if (url.includes('older.txt')) {
+                oldSignal = opts.signal;
+                return new Promise(resolve => { release = () => resolve(Response.json({ ...mockBook, title: 'old' })); });
+            }
+            return respond(url, opts);
+        };
+        const { renderTextReader } = await import('./textReader.js');
+        const slow = renderTextReader(container, '/older.txt', 0, null);
+        await renderTextReader(container, '/newer.txt', 0, null);
+        release();
+        await slow;
+        assert.equal(oldSignal.aborted, true);
+        assert.equal(state.path, '/newer.txt');
+        assert.equal(state.book.title, mockBook.title);
+    } finally {
+        container._cleanupReader?.();
+        delete global.fetch;
+        teardownJsdom();
+    }
+});
+
+test('a failed first chapter exposes a working retry without reopening the book', async () => {
+    setupJsdom();
+    const container = viewContainer();
+    try {
+        installEnv();
+        const respond = global.fetch;
+        let requests = 0;
+        global.fetch = async (url, opts) => {
+            if (url.includes('/books/chapter') && requests++ === 0) throw new Error('offline');
+            return respond(url, opts);
+        };
+        const { renderTextReader } = await import('./textReader.js');
+        await renderTextReader(container, '/retry.txt', 0, null);
+        container.querySelector('.reader-load-error button').click();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(requests, 2);
+        assert.ok(container.querySelector('.text-reader__chapter-title'));
+    } finally {
+        container._cleanupReader?.();
+        delete global.fetch;
+        teardownJsdom();
+    }
+});

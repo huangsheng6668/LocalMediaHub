@@ -48,11 +48,13 @@ export const state = {
     thumbMax: 300,
 
     // Auth token for API authentication
+    authRevision: 0,
     authToken: (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('lmh_auth_token')) || ''
 };
 
 // Auth token setter with sessionStorage sync
 export function setAuthToken(token) {
+    if (token !== state.authToken) state.authRevision++;
     state.authToken = token;
     if (token) {
         sessionStorage.setItem('lmh_auth_token', token);

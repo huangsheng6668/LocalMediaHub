@@ -28,7 +28,7 @@ export function resolveDragOutcome(dxRatio) {
     return { action: 'commit', direction: dxRatio < 0 ? 'next' : 'prev' };
 }
 
-export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCurrentIdx, getChapterCount }) {
+export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCurrentIdx, getChapterCount, onCommit }) {
     let busy = false;
 
     function resolveStyle() {
@@ -63,7 +63,7 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
             const finish = () => {
                 if (done) return;
                 done = true;
-                contentEl.removeChild(oldSection);
+                if (oldSection.parentNode === contentEl) contentEl.removeChild(oldSection);
                 newSection.classList.remove('text-reader__page--incoming');
                 newSection.style.transition = '';
                 newSection.style.transform = '';
@@ -95,7 +95,7 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
             const finish = () => {
                 if (done) return;
                 done = true;
-                contentEl.removeChild(oldSection);
+                if (oldSection.parentNode === contentEl) contentEl.removeChild(oldSection);
                 newSection.style.transition = '';
                 newSection.style.transform = '';
                 contentEl.scrollTop = 0;
@@ -107,7 +107,7 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
     }
 
     async function turnTo(direction) {
-        if (busy) return false;
+        if (busy || drag.tookOver) return false;
         if (direction !== 'next' && direction !== 'prev') return false;
         const idx = getCurrentIdx();
         const count = getChapterCount();
@@ -117,6 +117,8 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
         try {
             const style = resolveStyle();
             const newSection = await loadChapterSection(target);
+            if (!newSection) return null;
+            onCommit?.(newSection);
             const oldSection = contentEl.querySelector('.text-reader__chapter-section');
             if (style === 'NONE' || !oldSection) {
                 await swapInstant(newSection);
@@ -176,7 +178,7 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
         // 只响应主键 / 触摸 / 笔；忽略右键等。
         if (e.button != null && e.button !== 0) return;
         if (getStyle() !== 'DRAG') return; // 非 DRAG 不启动序列
-        if (drag.active) return;
+        if (busy || drag.active) return;
         drag.active = true;
         drag.tookOver = false;
         drag.startX = e.clientX;
@@ -284,10 +286,19 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
         const width = drag.width || 1;
         // 抓取在途加载 Promise（可能仍 pending）；松手时等它落地，再判定 commit/revert。
         const loadPromise = drag.loadPromise;
+        const preview = drag.targetSection;
         // 终结本次序列。注意：这里**不** bump loadToken——onPointerUp 是终点，
         // 在途的 loadPromise 必须有机会落地（token 仅用于丢弃"中途换方向"的旧结果）。
         resetDrag();
         if (!wasTaken) return; // 未接管 → 视为 tap，交给现有 click 热区逻辑
+
+        // Do not commit a preview after a pointer cancellation. Invalidate
+        // pending work so it cannot attach itself after the page snaps back.
+        if (e.type === 'pointercancel') {
+            drag.loadToken++;
+            await revertDrag({ oldSection, targetSection: preview, direction });
+            return;
+        }
 
         // 等目标章加载完（若已加载完则立即返回）。
         let targetSection = null;
@@ -300,7 +311,8 @@ export function renderPageTurn({ contentEl, getStyle, loadChapterSection, getCur
         try {
             const outcome = resolveDragOutcome(dx / width);
             const state = { direction, oldSection, targetSection, width };
-            if (outcome.action === 'commit' && outcome.direction === direction) {
+            if (targetSection && outcome.action === 'commit' && outcome.direction === direction) {
+                onCommit?.(targetSection);
                 await commitDrag(state);
             } else {
                 await revertDrag(state);

@@ -106,7 +106,14 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
         </div>
     `;
 
+    const session = new AbortController();
+    const { signal } = session;
+    let navigationSeq = 0;
     const els = bindEls(container);
+    els.back.addEventListener('click', () => {
+        if (window.history.length > 1) window.history.back();
+        else window.location.hash = '#/dashboard';
+    });
     state.els = els;
     state.path = path;
     state.settings = readerPrefs.getSettings();
@@ -263,17 +270,40 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
         mediaDark.removeEventListener('change', onSystemColorSchemeChange);
     };
 
-    // ===== Fetch book info =====
+    // Register cleanup before even the first fetch. Rapid route changes
+    // must not let an older book replace the current reader singleton.
+    container._cleanupReader = () => {
+        session.abort();
+        cleanupEarlyListeners();
+    };
+    function showRetry(message, retry) {
+        const notice = document.createElement('div');
+        notice.className = 'reader-load-error';
+        notice.setAttribute('role', 'status');
+        notice.textContent = message;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-primary';
+        button.textContent = '重试';
+        button.addEventListener('click', () => {
+            button.disabled = true;
+            retry();
+        });
+        notice.append(button);
+        els.content.replaceChildren(notice);
+    }
     let book;
     try {
-        book = await getBookInfo(path);
+        book = await getBookInfo(path, signal);
+        if (signal.aborted) return;
     } catch (e) {
+        if (signal.aborted) return;
         cleanupEarlyListeners();
         els.title.textContent = '加载失败';
-        els.content.textContent = '无法加载书籍信息: ' + e.message;
-        showToast('加载书籍失败: ' + e.message, 'error');
+        showRetry('无法加载书籍信息', () => renderTextReader(container, path, chapterParam, paraParam));
         return;
     }
+    const readChapter = idx => getBookChapter(path, idx, book.mod_time, signal);
     state.book = book;
     state.chapterCount = (book.chapters || []).length;
     const chapterCount = state.chapterCount;
@@ -287,7 +317,7 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
     if (chapterParam == null && paraParam == null) {
         fetchState(path).then(async (res) => {
             const srv = res && res.state;
-            if (!srv || !srv.last_read_at) return;
+            if (signal.aborted || !srv || !srv.last_read_at) return;
             const local = loadProgress(path);
             if (!local || srv.last_read_at > (local.lastReadAt || 0)) {
                 const merged = {
@@ -297,6 +327,7 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
                 };
                 saveProgress(path, merged);
                 await initialLoadDone;
+                if (signal.aborted || navigationSeq > 1) return;
                 if (merged.paraIndex > 0 || merged.chapterIndex !== state.currentIdx) {
                     // 跨章必须走 onNavigate（先 loadChapter 再滚动）——scrollToParagraph
                     // 在目标章 section 不在 DOM 时会 fallback 命中当前章同号段落。
@@ -319,13 +350,13 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
         if (s.readingMode === 'scroll') {
             let sec = els.content.querySelector(`.text-reader__chapter-section[data-chapter-index="${chapterIdx}"]`);
             if (!sec) {
-                await loadChapter(chapterIdx, true);
+                if (!await loadChapter(chapterIdx, true)) return;
                 sec = els.content.querySelector(`.text-reader__chapter-section[data-chapter-index="${chapterIdx}"]`);
             }
             if (sec && paraIdx === undefined) sec.scrollIntoView({ behavior: 'smooth' });
             else if (paraIdx !== undefined) scrollToParagraph(paraIdx, chapterIdx);
         } else {
-            if (state.currentIdx !== chapterIdx) await loadChapter(chapterIdx);
+            if (state.currentIdx !== chapterIdx && !await loadChapter(chapterIdx)) return;
             if (paraIdx !== undefined) scrollToParagraph(paraIdx);
         }
         tocApi.closeDrawer();
@@ -447,41 +478,50 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
         contentEl: els.content,
         getStyle: () => readerPrefs.getSettings().pageTurnStyle,
         loadChapterSection: async (idx) => {
-            const ch = await getBookChapter(path, idx);
+            const seq = navigationSeq;
+            let ch;
+            try {
+                ch = await readChapter(idx);
+            } catch {
+                if (!signal.aborted) showToast('加载章节失败，请重试', 'error');
+                return null;
+            }
+            if (signal.aborted || seq !== navigationSeq) return null;
+            return renderBlocks(ch.blocks || blocksFromLegacyContent(ch.content), ch.title, idx);
+        },
+        onCommit: sec => {
+            if (signal.aborted) return;
+            const idx = Number(sec.dataset.chapterIndex);
+            navigationSeq++;
+            isLoadingChapter = false;
             // Mirror the bookkeeping loadChapter does for CHAPTER mode: update
             // current idx / title / progress / scrubber / saved progress so a
             // page-turn produces the same side effects as an instant load.
             setCurrentIdx(idx);
-            els.title.textContent = formatHeaderTitle(ch.title, book.title);
-            const sec = renderBlocks(ch.blocks || blocksFromLegacyContent(ch.content), ch.title, idx);
+            els.title.textContent = formatHeaderTitle(sec.querySelector('h2')?.textContent, book.title);
             updateProgressUI();
             if (scrubberApi) scrubberApi.update();
             saveProgress(path, { chapterIndex: idx, paraIndex: 0, lastReadAt: Date.now() });
-            return sec;
         },
         getCurrentIdx: () => state.currentIdx,
         getChapterCount: () => chapterCount,
     });
 
     // ===== Chrome button bindings =====
-    els.back.addEventListener('click', () => {
-        if (window.history.length > 1) window.history.back();
-        else window.location.hash = '#/dashboard';
-    });
     els.prev.addEventListener('click', () => {
         // SCROLL 模式保持现状（直接 loadChapter），仅 CHAPTER 模式走翻页控制器。
         if (readerPrefs.getSettings().readingMode === 'scroll') {
-            if (state.currentIdx > 0) loadChapter(Math.max(0, state.currentIdx - 1));
+            if (state.currentIdx > 0) onNavigate(state.currentIdx - 1);
             return;
         }
-        pageTurnApi.turnTo('prev').then((ok) => { if (!ok) showToast('已经是第一章了', 'info'); });
+        pageTurnApi.turnTo('prev').then((ok) => { if (ok === false && !signal.aborted) showToast('已经是第一章了', 'info'); });
     });
     els.next.addEventListener('click', () => {
         if (readerPrefs.getSettings().readingMode === 'scroll') {
-            if (state.currentIdx < chapterCount - 1) loadChapter(Math.min(chapterCount - 1, state.currentIdx + 1));
+            if (state.currentIdx < chapterCount - 1) onNavigate(state.currentIdx + 1);
             return;
         }
-        pageTurnApi.turnTo('next').then((ok) => { if (!ok) showToast('已经是最后一章了', 'info'); });
+        pageTurnApi.turnTo('next').then((ok) => { if (ok === false && !signal.aborted) showToast('已经是最后一章了', 'info'); });
     });
     els.toc.addEventListener('click', () => tocApi.toggleDrawer());
 
@@ -519,9 +559,9 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
         if (readerPrefs.getSettings().readingMode === 'scroll') return;
         const ratio = hotzoneRatio(e.clientX, els.content.getBoundingClientRect());
         if (ratio < 0.20) {
-            pageTurnApi.turnTo('prev').then((ok) => { if (!ok) showToast('已经是第一章了', 'info'); });
+            pageTurnApi.turnTo('prev').then((ok) => { if (ok === false && !signal.aborted) showToast('已经是第一章了', 'info'); });
         } else if (ratio > 0.80) {
-            pageTurnApi.turnTo('next').then((ok) => { if (!ok) showToast('已经是最后一章了', 'info'); });
+            pageTurnApi.turnTo('next').then((ok) => { if (ok === false && !signal.aborted) showToast('已经是最后一章了', 'info'); });
         }
     });
 
@@ -689,6 +729,7 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
     container._cleanupReader = () => {
         if (cleanedUp) return;
         cleanedUp = true;
+        session.abort();
         if (scrollRafId !== null) cancelAnimationFrame(scrollRafId);
         if (cursorRafId !== null) cancelAnimationFrame(cursorRafId);
         if (progressSaveTimer) clearTimeout(progressSaveTimer);
@@ -715,8 +756,8 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
 
     syncBookmarkCount();
     try {
-        await loadChapter(startIdx, true);
-        if (resumePara !== null) scrollToParagraph(resumePara, startIdx);
+        const loaded = await loadChapter(startIdx, true);
+        if (loaded && resumePara !== null) scrollToParagraph(resumePara, startIdx);
     } finally {
         // 无论初始加载成败都放行门闩：跨章合并导航不应被永久挂起
         // （加载失败时导航可能同样失败，由 onNavigate 内部容错）。
@@ -764,6 +805,9 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
                 return;
             }
             const text = (block && typeof block.value === 'string') ? block.value : '';
+            // TXT chapters can include the heading again as block zero.
+            // Keep the other paragraph indexes unchanged for saved bookmarks.
+            if (idx === 0 && chapterTitle && text.trim() === chapterTitle.trim() && list.length > 1) return;
             const p = document.createElement('p');
             p.textContent = text;
             p.dataset.blockIndex = String(idx);
@@ -796,7 +840,7 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
                     }
                 } else showToast('已经是最后一章了', 'info');
             } else {
-                pageTurnApi.turnTo('next').then((ok) => { if (!ok) showToast('已经是最后一章了', 'info'); });
+                pageTurnApi.turnTo('next').then((ok) => { if (ok === false && !signal.aborted) showToast('已经是最后一章了', 'info'); });
             }
         });
         section.appendChild(end);
@@ -804,11 +848,13 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
     }
 
     async function loadChapter(idx, resetScroll = false) {
-        if (isLoadingChapter || idx < 0 || idx >= chapterCount) return;
+        if (signal.aborted || idx < 0 || idx >= chapterCount) return false;
+        const seq = ++navigationSeq;
         isLoadingChapter = true;
-        setCurrentIdx(idx);
         try {
-            const chapter = await getBookChapter(path, idx);
+            const chapter = await readChapter(idx);
+            if (signal.aborted || seq !== navigationSeq) return false;
+            setCurrentIdx(idx);
             const chTitle = (chapter.title || '').trim();
             const bkTitle = (book.title || '').trim();
             if (!chTitle || chTitle === bkTitle) {
@@ -839,17 +885,26 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
                 saveProgress(path, { chapterIndex: idx, paraIndex: 0, lastReadAt: Date.now() });
             }
         } catch (e) {
-            els.content.textContent = '加载章节失败: ' + e.message;
-            showToast('加载章节失败: ' + e.message, 'error');
+            if (signal.aborted || seq !== navigationSeq) return false;
+            if (els.content.querySelector('.text-reader__chapter-section')) {
+                showToast('加载章节失败，已保留原章节', 'error');
+            } else {
+                showRetry('加载章节失败', async () => {
+                    if (await loadChapter(idx, resetScroll) && resumePara !== null) scrollToParagraph(resumePara, idx);
+                });
+            }
+            return false;
         } finally {
-            isLoadingChapter = false;
+            if (seq === navigationSeq) isLoadingChapter = false;
         }
         if (readerPrefs.getSettings().readingMode === 'scroll') {
             setTimeout(() => {
+                if (signal.aborted || seq !== navigationSeq) return;
                 checkAndFillScrollBuffer();
                 if (minLoadedIdx > 0) loadPrevScrollChapter();
             }, 50);
         }
+        return true;
     }
 
     // Scroll-mode DOM windowing: chapters read and scrolled past accumulate
@@ -903,28 +958,32 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
     }
 
     async function loadNextScrollChapter() {
-        if (isLoadingChapter || maxLoadedIdx >= chapterCount - 1) return false;
+        if (signal.aborted || isLoadingChapter || maxLoadedIdx >= chapterCount - 1) return false;
+        const seq = navigationSeq;
         isLoadingChapter = true;
         const nextIdx = maxLoadedIdx + 1;
         try {
-            const ch = await getBookChapter(path, nextIdx);
+            const ch = await readChapter(nextIdx);
+            if (signal.aborted || seq !== navigationSeq) return false;
             els.content.appendChild(renderBlocks(ch.blocks || blocksFromLegacyContent(ch.content), ch.title, nextIdx));
             maxLoadedIdx = nextIdx;
             trimScrollWindow();
             return true;
         } catch (e) {
-            showToast('加载下一章失败: ' + e.message, 'error');
+            if (!signal.aborted && seq === navigationSeq) showToast('加载下一章失败，请重试', 'error');
             return false;
         } finally {
-            isLoadingChapter = false;
+            if (seq === navigationSeq) isLoadingChapter = false;
         }
     }
     async function loadPrevScrollChapter() {
-        if (isLoadingChapter || minLoadedIdx <= 0) return false;
+        if (signal.aborted || isLoadingChapter || minLoadedIdx <= 0) return false;
+        const seq = navigationSeq;
         isLoadingChapter = true;
         const prevIdx = minLoadedIdx - 1;
         try {
-            const ch = await getBookChapter(path, prevIdx);
+            const ch = await readChapter(prevIdx);
+            if (signal.aborted || seq !== navigationSeq) return false;
             const sec = renderBlocks(ch.blocks || blocksFromLegacyContent(ch.content), ch.title, prevIdx);
             const oldH = els.content.scrollHeight;
             const oldTop = els.content.scrollTop;
@@ -934,10 +993,10 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
             trimScrollWindow();
             return true;
         } catch (e) {
-            showToast('加载上一章失败: ' + e.message, 'error');
+            if (!signal.aborted && seq === navigationSeq) showToast('加载上一章失败，请重试', 'error');
             return false;
         } finally {
-            isLoadingChapter = false;
+            if (seq === navigationSeq) isLoadingChapter = false;
         }
     }
     async function checkAndFillScrollBuffer() {
@@ -951,13 +1010,16 @@ export async function renderTextReader(container, path, chapterParam, paraParam)
     function scrollToParagraph(paraIdx, chIdx) {
         let attempts = 0;
         const maxAttempts = 15;
+        const seq = navigationSeq;
         function tryScroll() {
+            if (signal.aborted || seq !== navigationSeq) return;
             let target = null;
             if (chIdx !== undefined && chIdx !== null) {
                 const sec = els.content.querySelector(`.text-reader__chapter-section[data-chapter-index="${chIdx}"]`);
-                if (sec) target = sec.querySelector(`p[data-para-index="${paraIdx}"]`);
+                if (sec) target = sec.querySelector(`p[data-para-index="${paraIdx}"]`) ||
+                    (paraIdx === 0 ? sec.querySelector('h2') : null);
             }
-            if (!target) target = els.content.querySelector(`p[data-para-index="${paraIdx}"]`);
+            if (chIdx == null) target = els.content.querySelector(`p[data-para-index="${paraIdx}"]`);
             if (target) {
                 // 目标 Y 必须相对滚动容器计算：.text-reader__chapter-section 是
                 // position:relative（reader.css），p.offsetTop 只是章内偏移；

@@ -976,3 +976,4 @@ body[data-reader-immersive="on"] .scroll-fab-group {
     opacity: .65;
 }
 .toc-list .text-reader__drawer-item--active { background: var(--accent-soft); }
+.reader-load-error { display: grid; justify-items: center; gap: 16px; padding: 48px 12px; }

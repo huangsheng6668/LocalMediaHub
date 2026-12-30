@@ -257,3 +257,61 @@ test('apiRequest: refuses non-API destinations before sending the bearer header'
         assert.equal(calls, 0);
     } finally { setAuthToken(''); teardownJsdom(); }
 });
+
+test('chapter reads deduplicate, expire and isolate revisions, credentials and failed requests', async t => {
+    setupJsdom();
+    const { getBookChapter, clearChapterCache, setAuthToken } = await import('./api.js');
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    clearChapterCache();
+    let calls = 0;
+    let fail = false;
+    const read = v => getBookChapter('/book.txt', 1, v);
+    try {
+        await withFetch(async () => {
+            calls++;
+            if (fail) throw new Error('offline');
+            return fakeResponse(JSON.stringify({ title: 'chapter ' + calls }));
+        }, async () => {
+            const [first, other] = await Promise.all([read('rev1'), read('rev1')]);
+            assert.equal(first, other);
+            assert.equal(calls, 1);
+            await read('rev2');
+            setAuthToken('other');
+            await read('rev2');
+            assert.equal(calls, 3);
+            now += 301000;
+            await read('rev2');
+            assert.equal(calls, 4);
+            fail = true;
+            await assert.rejects(read('rev3'), /offline/);
+            fail = false;
+            await read('rev3');
+            assert.equal(calls, 6);
+        });
+    } finally { setAuthToken(''); clearChapterCache(); teardownJsdom(); }
+});
+
+test('a cache clear discards in-flight entries, and a huge chapter never displaces hot entries', async () => {
+    setupJsdom();
+    const { getBookChapter, clearChapterCache } = await import('./api.js');
+    clearChapterCache();
+    let calls = 0;
+    try {
+        await withFetch(async url => {
+            calls++;
+            return { ok: true, status: 200, json: async () => ({
+                blocks: [{ type: 'text', value: url.includes('index=7') ? 'x'.repeat(4194304) : 'hello' }],
+            }) };
+        }, async () => {
+            const first = getBookChapter('/large.txt', 1);
+            clearChapterCache();
+            await first;
+            await getBookChapter('/large.txt', 1);
+            await getBookChapter('/large.txt', 7);
+            await getBookChapter('/large.txt', 7);
+            await getBookChapter('/large.txt', 1);
+            assert.equal(calls, 4);
+        });
+    } finally { clearChapterCache(); teardownJsdom(); }
+});

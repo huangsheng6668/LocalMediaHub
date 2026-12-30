@@ -230,3 +230,33 @@ test('turnTo resets contentEl.scrollTop to 0 across styles', async () => {
         teardownJsdom();
     }
 });
+
+test('canceling a drag while its chapter is loading keeps the current chapter and position', async () => {
+    setupJsdom();
+    const contentEl = document.createElement('div');
+    const current = makeSection(0, 'current');
+    contentEl.appendChild(current);
+    const commits = [];
+    let release;
+    const api = renderPageTurn({
+        contentEl, getStyle: () => 'DRAG',
+        loadChapterSection: idx => new Promise(resolve => { release = () => resolve(makeSection(idx, 'preview')); }),
+        getCurrentIdx: () => 0,
+        getChapterCount: () => 3,
+        onCommit: section => commits.push(section.dataset.chapterIndex),
+    });
+    try {
+        const pointer = (name, clientX) => contentEl.dispatchEvent(new window.MouseEvent(name, { clientX, clientY: 50 }));
+        pointer('pointerdown', 300);
+        pointer('pointermove', 60);
+        pointer('pointercancel', 60);
+        release();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(commits, []);
+        assert.equal(contentEl.childElementCount, 1);
+        assert.equal(contentEl.firstElementChild, current);
+    } finally {
+        api.dispose();
+        teardownJsdom();
+    }
+});
