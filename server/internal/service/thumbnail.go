@@ -43,6 +43,11 @@ var thumbBufPool = sync.Pool{
 // 限速（server.go 路由层）挡请求频率，本上限兜底磁盘总量。
 const defaultDiskCacheCapBytes int64 = 512 << 20
 
+const (
+	maxMemoryThumbnails = 200
+	maxMemoryJPEGBytes  = 20 << 20
+)
+
 type ThumbnailService struct {
 	cacheDir   string
 	maxSize    int
@@ -58,7 +63,9 @@ type ThumbnailService struct {
 	// hit from either path returns byte-identical output for the same source
 	// file. If the two pipelines ever diverge (different maxSize per path),
 	// the key MUST be namespaced (e.g. "regular:" / "system:" prefix).
-	memCache *lru.Cache[string, []byte]
+	memCache           *lru.Cache[string, []byte]
+	memWriteMu         sync.Mutex
+	memLimit, memBytes int
 
 	// sf 防止多客户端同时请求同一未缓存视频时重复 fork ffmpeg/ffprobe。
 	// Do 的 key 用 thumbnailCacheKey(sourcePath, modTime)，含 modTime 所以
@@ -89,6 +96,7 @@ type ThumbnailService struct {
 	durMu           sync.RWMutex
 	durPersistMu    sync.Mutex
 	durCache        *simplelru.LRU[string, durationEntry]
+	durVersions     map[string]string // source path -> only resident version, protected by durMu
 	durRetry        *simplelru.LRU[string, time.Time]
 	durDirty        bool
 	durTimerPending bool
@@ -116,14 +124,15 @@ func NewThumbnailService(cacheDir string, maxSize int, format string, ffmpegPath
 	if err := os.MkdirAll(cacheDir, 0755); err != nil {
 		return nil, err
 	}
-	// golang-lru/v2 returns no error when size > 0; the explicit discard is
-	// documented. 200 entries ≈ 20 MB heap at ~100 KB per thumbnail.
-	memCache, _ := lru.NewWithEvict[string, []byte](200, nil)
+	memCache, _ := lru.New[string, []byte](maxMemoryThumbnails)
 	// hotTracker 容量与 memCache 对齐：200 个最近交互请求的 path。
 	// golang-lru/v2 在 size>0 时不返回 error，显式丢弃是文档化的。
 	hotTracker, _ := lru.New[string, struct{}](200)
 
-	durCache, _ := simplelru.NewLRU[string, durationEntry](maxDurationEntries, nil)
+	versions := make(map[string]string)
+	durCache, _ := simplelru.NewLRU[string, durationEntry](maxDurationEntries, func(key string, _ durationEntry) {
+		delete(versions, durationSource(key))
+	})
 	durRetry, _ := simplelru.NewLRU[string, time.Time](maxDurationRetries, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &ThumbnailService{
@@ -133,12 +142,14 @@ func NewThumbnailService(cacheDir string, maxSize int, format string, ffmpegPath
 		sem:        make(chan struct{}, runtime.NumCPU()),
 		ffmpegPath: ffmpegPath,
 		memCache:   memCache,
+		memLimit:   maxMemoryJPEGBytes,
 		hotTracker: hotTracker,
 		// hotDirs 在 NewThumbnailService 中先于 loadDurationCache 初始化：
 		// 它会种子自 hot_directories.json，并启动 flushLoop。两者的 cacheDir
 		// 相同但写入不同文件，互不干扰。
 		hotDirs:       newHotDirTracker(cacheDir, 256),
 		durCache:      durCache,
+		durVersions:   versions,
 		durRetry:      durRetry,
 		probeDuration: probeVideoDuration,
 		videoSlots:    make(chan struct{}, maxVideoJobs),
@@ -582,13 +593,33 @@ func (s *ThumbnailService) generateBytesVia(
 		if err != nil {
 			return nil, err
 		}
-		s.memCache.Add(cacheKey, bytes)
+		s.cacheJPEG(cacheKey, bytes)
 		return bytes, nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return val.([]byte), nil
+}
+
+// Charge the retained backing array, not just the visible JPEG bytes.
+// Serialize writers only. LRU hits still take just the cache's own lock.
+func (s *ThumbnailService) cacheJPEG(key string, data []byte) {
+	if cap(data) > s.memLimit {
+		return
+	}
+	s.memWriteMu.Lock()
+	defer s.memWriteMu.Unlock()
+	if old, ok := s.memCache.Peek(key); ok {
+		s.memCache.Remove(key)
+		s.memBytes -= cap(old)
+	}
+	for s.memCache.Len() >= maxMemoryThumbnails || s.memBytes+cap(data) > s.memLimit {
+		_, oldest, _ := s.memCache.RemoveOldest()
+		s.memBytes -= cap(oldest)
+	}
+	s.memBytes += cap(data)
+	s.memCache.Add(key, data)
 }
 
 // GenerateThumbnailBytes is the bytes-equivalent of GenerateThumbnail.

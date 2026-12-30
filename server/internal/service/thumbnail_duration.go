@@ -129,7 +129,19 @@ func (s *ThumbnailService) VideoDurationContext(ctx context.Context, sourcePath 
 			s.durRetry.Add(key, time.Now().Add(durationFailureTTL))
 			return nil, err
 		}
-		s.durCache.Add(key, durationEntry{Duration: d, ModTime: fi.ModTime()})
+		// A concurrent probe of a replacement may have already published.
+		// Recheck only on a version change, outside the lock (possibly a
+		// network drive), and never displace a result published during Stat.
+		if prev := s.durVersions[sourcePath]; prev != "" && prev != key {
+			s.durMu.Unlock()
+			current, statErr := os.Stat(sourcePath)
+			s.durMu.Lock()
+			if statErr != nil || !current.ModTime().Equal(fi.ModTime()) || !os.SameFile(fi, current) ||
+				s.durVersions[sourcePath] != prev {
+				return d, nil
+			}
+		}
+		s.putDuration(key, durationEntry{Duration: d, ModTime: fi.ModTime()})
 		s.markDurDirty()
 		return d, nil
 	})
@@ -170,6 +182,25 @@ type durationEntry struct {
 	Order    int       `json:"order,omitempty"`
 }
 
+// A Unix filename can itself contain '|'. The timestamp cannot.
+func durationSource(key string) string {
+	if pos := strings.LastIndexByte(key, '|'); pos >= 0 {
+		return key[:pos]
+	}
+	return key
+}
+
+// Called under durMu or during construction. The LRU eviction callback
+// removes the reverse index entry, including on explicit removal.
+func (s *ThumbnailService) putDuration(key string, entry durationEntry) {
+	path := durationSource(key)
+	if prev, ok := s.durVersions[path]; ok && prev != key {
+		s.durCache.Remove(prev)
+	}
+	s.durCache.Add(key, entry)
+	s.durVersions[path] = key
+}
+
 func (s *ThumbnailService) loadDurationCache() {
 	data, err := os.ReadFile(filepath.Join(s.cacheDir, "durations.json"))
 	if err != nil {
@@ -196,8 +227,8 @@ func (s *ThumbnailService) loadDurationCache() {
 		}
 		return keys[i] < keys[j]
 	})
-	for _, key := range keys[max(0, len(keys)-maxDurationEntries):] {
-		s.durCache.Add(key, entries[key])
+	for _, key := range keys {
+		s.putDuration(key, entries[key])
 	}
 	s.durDirty = len(entries) != s.durCache.Len()
 }
