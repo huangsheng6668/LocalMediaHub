@@ -21,8 +21,14 @@ beforeEach(() => {
 });
 after(teardownJsdom);
 
+function pendingResponse() {
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    return { promise, resolve };
+}
+
 test('overview requests two panels and renders video buttons before transcode status resolves', async t => {
-    const slow = Promise.withResolvers();
+    const slow = pendingResponse();
     const name = '<strong>视频</strong> "season".mp4';
     const file = { name, path: '/videos/test.mp4', size: 512, modified_time: '2026-11-01T00:00:00Z' };
     const calls = t.mock.method(global, 'fetch', async url => {
@@ -67,7 +73,7 @@ test('unavailable counts differ from a successful empty result and retry refresh
 });
 
 test('a late response cannot replace a newer dashboard', async t => {
-    const first = Promise.withResolvers();
+    const first = pendingResponse();
     let firstSignal;
     t.mock.method(global, 'fetch', async (url, opts) => {
         if (url.endsWith('/status')) return Response.json(status);
