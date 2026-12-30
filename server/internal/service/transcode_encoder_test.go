@@ -203,3 +203,31 @@ func TestEncoderProberRealFFmpeg(t *testing.T) {
 	}
 	t.Logf("real probe resolved auto=%s usable=%v", got.Name, p.status().Usable)
 }
+
+func TestEncoderStatusDoesNotPublishPartialProbe(t *testing.T) {
+	p := newEncoderProber([]string{"h264_nvenc", "h264_qsv"})
+	p.lister = func(context.Context) string { return cannedEncodersOutput }
+	entered, resume := make(chan struct{}), make(chan struct{})
+	p.validator = func(_ context.Context, name string) bool {
+		if name == "h264_qsv" {
+			close(entered)
+			<-resume
+		}
+		return true
+	}
+	resolved := make(chan struct{})
+	go func() {
+		p.resolve()
+		close(resolved)
+	}()
+	<-entered
+	during := p.status()
+	close(resume)
+	<-resolved
+	if during.Auto != "" || len(during.Usable) != 0 {
+		t.Fatalf("status leaked partial probe: %+v", during)
+	}
+	if got := p.status(); got.Auto != "h264_nvenc" || len(got.Usable) != 2 {
+		t.Fatalf("incomplete probe status after resolution: %+v", got)
+	}
+}

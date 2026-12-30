@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -60,7 +61,7 @@ type encoderProber struct {
 	once     sync.Once
 	resolved resolvedEncoder
 	usable   map[string]bool
-	probed   bool
+	probed   atomic.Bool
 
 	// lister returns "ffmpeg -hide_banner -encoders" output. Injected by
 	// tests; nil = real subprocess.
@@ -138,7 +139,6 @@ func listEncodersStatic(ctx context.Context) string {
 // explicit vcodec requests can be validated.
 func (p *encoderProber) resolve() resolvedEncoder {
 	p.once.Do(func() {
-		p.probed = true
 		lister := p.lister
 		if lister == nil {
 			lister = listEncodersStatic
@@ -182,6 +182,9 @@ func (p *encoderProber) resolve() resolvedEncoder {
 			}
 		}
 		p.resolved = auto
+		// The status endpoint must stay nonblocking during a slow driver
+		// probe. Publish only after the auto choice and usable map are final.
+		p.probed.Store(true)
 		slog.Info("transcode: encoder chain resolved", "auto", auto.Name, "usable", strings.Join(sortedKeys(p.usable), ","))
 	})
 	return p.resolved
@@ -202,7 +205,7 @@ type transcodeProbeStatus struct {
 }
 
 func (p *encoderProber) status() transcodeProbeStatus {
-	if !p.probed {
+	if !p.probed.Load() {
 		// Not probed yet: report the preference without forcing a probe.
 		return transcodeProbeStatus{Auto: "", Usable: []string{}, Preference: append([]string(nil), p.preference...)}
 	}
@@ -264,8 +267,8 @@ func buildTranscodeArgs(srcPath string, startSec float64, enc resolvedEncoder) [
 	}
 	args = append(args,
 		"-acodec", "aac",
-		"-sn",  // discard subtitle streams (PGS/VobSub would fail fMP4 muxing)
-		"-dn",  // discard data streams
+		"-sn", // discard subtitle streams (PGS/VobSub would fail fMP4 muxing)
+		"-dn", // discard data streams
 		"-f", "mp4",
 		"-movflags", "frag_keyframe+empty_moov",
 		"pipe:1",
