@@ -1,0 +1,444 @@
+{
+  "before": {
+    "history": {
+      "case": "seek-history",
+      "requests": 285,
+      "headers": 1437,
+      "blocks": 2856,
+      "networkBytes": 253766296,
+      "verifiedBytes": 473780103,
+      "replayBytes": 220013807,
+      "stepNetworkBytes": [
+        13837552,
+        0,
+        14018449,
+        0,
+        13642515,
+        0,
+        6894136,
+        0,
+        5269436
+      ]
+    },
+    "churn": {
+      "case": "seek-churn",
+      "requests": 100,
+      "headers": 500,
+      "blocks": 800,
+      "networkBytes": 52428800
+    },
+    "windows": [
+      {
+        "case": "seek-window",
+        "delayMs": 300,
+        "bytesPerMs": 250,
+        "requests": 210,
+        "networkBytes": 31494000,
+        "stepNetworkBytes": [
+          6279250,
+          0,
+          6314500,
+          0,
+          6302500,
+          0,
+          6295750,
+          0,
+          6302000
+        ],
+        "emptyRequests": 0,
+        "covered": 297,
+        "stepCovered": [
+          0,
+          42,
+          3,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42
+        ],
+        "shortAtEnd": 6
+      },
+      {
+        "case": "seek-window",
+        "delayMs": 180,
+        "bytesPerMs": 500,
+        "requests": 170,
+        "networkBytes": 51286185,
+        "stepNetworkBytes": [
+          15078500,
+          0,
+          15149000,
+          0,
+          14730185,
+          0,
+          4718182,
+          0,
+          1610318
+        ],
+        "emptyRequests": 0,
+        "covered": 336,
+        "stepCovered": [
+          0,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42
+        ],
+        "shortAtEnd": 0
+      },
+      {
+        "case": "seek-window",
+        "delayMs": 50,
+        "bytesPerMs": 1250,
+        "requests": 89,
+        "networkBytes": 51164400,
+        "stepNetworkBytes": [
+          44518561,
+          0,
+          0,
+          0,
+          0,
+          0,
+          5974455,
+          0,
+          671384
+        ],
+        "emptyRequests": 0,
+        "covered": 378,
+        "stepCovered": [
+          42,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42
+        ],
+        "shortAtEnd": 0
+      }
+    ],
+    "http": {
+      "fixture": true,
+      "headerMs": 180,
+      "blockBytes": 16384,
+      "blockMs": 33,
+      "rounds": 3
+    },
+    "outage": {
+      "requests": 8,
+      "networkBytes": 6071056,
+      "replayBytes": 5181163,
+      "verifiedBytes": 11252219,
+      "stepNetworkBytes": [
+        4774163,
+        328688,
+        0,
+        330137,
+        0,
+        289884,
+        0,
+        135192,
+        0,
+        212992
+      ],
+      "ranges": [
+        9651853,
+        12043917,
+        12043917,
+        8451055,
+        8779743,
+        9109880,
+        9399764,
+        9534956
+      ],
+      "conditional": [
+        false,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true
+      ],
+      "delaysMs": [
+        250,
+        2000
+      ],
+      "elapsedUs": [
+        17162975,
+        16832909,
+        16727887
+      ],
+      "medianElapsedUs": 16832909,
+      "lastReadUs": [
+        643902,
+        624809,
+        684927
+      ],
+      "medianLastUs": 643902
+    },
+    "overlap": {
+      "requests": 3,
+      "networkBytes": 1566368,
+      "replayBytes": 658825,
+      "verifiedBytes": 2225193,
+      "stepNetworkBytes": [
+        676688,
+        658825,
+        230855
+      ],
+      "ranges": [
+        8858268,
+        8451055,
+        9109880
+      ],
+      "conditional": [
+        false,
+        false,
+        true
+      ],
+      "delaysMs": [],
+      "elapsedUs": [
+        3946640,
+        3858031,
+        3928282
+      ],
+      "medianElapsedUs": 3928282,
+      "lastReadUs": [
+        714310,
+        672395,
+        698312
+      ],
+      "medianLastUs": 698312
+    }
+  },
+  "after": {
+    "history": {
+      "case": "seek-history",
+      "requests": 285,
+      "headers": 285,
+      "blocks": 2016,
+      "networkBytes": 253766296,
+      "verifiedBytes": 473780103,
+      "replayBytes": 220013807,
+      "stepNetworkBytes": [
+        13837552,
+        0,
+        14018449,
+        0,
+        13642515,
+        0,
+        6894136,
+        0,
+        5269436
+      ]
+    },
+    "churn": {
+      "case": "seek-churn",
+      "requests": 100,
+      "headers": 100,
+      "blocks": 16,
+      "networkBytes": 52428800
+    },
+    "windows": [
+      {
+        "case": "seek-window",
+        "delayMs": 300,
+        "bytesPerMs": 250,
+        "requests": 210,
+        "networkBytes": 31494000,
+        "stepNetworkBytes": [
+          6279250,
+          0,
+          6314500,
+          0,
+          6302500,
+          0,
+          6295750,
+          0,
+          6302000
+        ],
+        "emptyRequests": 0,
+        "covered": 297,
+        "stepCovered": [
+          0,
+          42,
+          3,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42
+        ],
+        "shortAtEnd": 6
+      },
+      {
+        "case": "seek-window",
+        "delayMs": 180,
+        "bytesPerMs": 500,
+        "requests": 170,
+        "networkBytes": 51286185,
+        "stepNetworkBytes": [
+          15078500,
+          0,
+          15149000,
+          0,
+          14730185,
+          0,
+          4718182,
+          0,
+          1610318
+        ],
+        "emptyRequests": 0,
+        "covered": 336,
+        "stepCovered": [
+          0,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42
+        ],
+        "shortAtEnd": 0
+      },
+      {
+        "case": "seek-window",
+        "delayMs": 50,
+        "bytesPerMs": 1250,
+        "requests": 89,
+        "networkBytes": 51164400,
+        "stepNetworkBytes": [
+          44518561,
+          0,
+          0,
+          0,
+          0,
+          0,
+          5974455,
+          0,
+          671384
+        ],
+        "emptyRequests": 0,
+        "covered": 378,
+        "stepCovered": [
+          42,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42,
+          42
+        ],
+        "shortAtEnd": 0
+      }
+    ],
+    "http": {
+      "fixture": true,
+      "headerMs": 180,
+      "blockBytes": 16384,
+      "blockMs": 33,
+      "rounds": 3
+    },
+    "outage": {
+      "requests": 8,
+      "networkBytes": 6071056,
+      "replayBytes": 5181163,
+      "verifiedBytes": 11252219,
+      "stepNetworkBytes": [
+        4774163,
+        328688,
+        0,
+        330137,
+        0,
+        289884,
+        0,
+        135192,
+        0,
+        212992
+      ],
+      "ranges": [
+        9651853,
+        12043917,
+        12043917,
+        8451055,
+        8779743,
+        9109880,
+        9399764,
+        9534956
+      ],
+      "conditional": [
+        false,
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true
+      ],
+      "delaysMs": [
+        250,
+        2000
+      ],
+      "elapsedUs": [
+        17458515,
+        16440016,
+        16134010
+      ],
+      "medianElapsedUs": 16440016,
+      "lastReadUs": [
+        602400,
+        631478,
+        591217
+      ],
+      "medianLastUs": 602400
+    },
+    "overlap": {
+      "requests": 2,
+      "networkBytes": 1335513,
+      "replayBytes": 889680,
+      "verifiedBytes": 2225193,
+      "stepNetworkBytes": [
+        676688,
+        658825,
+        0
+      ],
+      "ranges": [
+        8858268,
+        8451055
+      ],
+      "conditional": [
+        false,
+        false
+      ],
+      "delaysMs": [],
+      "elapsedUs": [
+        3158561,
+        3177994,
+        3118065
+      ],
+      "medianElapsedUs": 3158561,
+      "lastReadUs": [
+        1118,
+        2115,
+        571
+      ],
+      "medianLastUs": 1118
+    }
+  }
+}

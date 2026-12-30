@@ -5,10 +5,12 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import com.juziss.localmediahub.ui.component.SeekState
+import com.juziss.localmediahub.ui.screen.DIRECT_LOAD_CHECK_BYTES
 import com.juziss.localmediahub.ui.screen.DirectTransfer
 import com.juziss.localmediahub.ui.screen.SeekLoadControl
 import com.juziss.localmediahub.ui.screen.SeekRangeDataSource
 import com.juziss.localmediahub.ui.screen.seekTarget
+import java.io.InterruptedIOException
 import java.util.Arrays
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -40,14 +42,16 @@ class SeekReplayTest {
     private fun points(target: Long) = checkpoints.getValue(checkpoints.keys.last { it <= target })
 
     @Test fun gesturesAndByteOffsets() {
+        assertEquals(128 * 1024, DIRECT_LOAD_CHECK_BYTES)
         assertEquals((1..60).toList(), releases.keys.toList())
         assertEquals((19..60).toList(), demands.keys.toList())
         for ((run, steps) in releases) {
             assertEquals((1..10).toList(), steps.map { it.step })
             for (s in steps) {
                 assertEquals(run > 6, s.up != null && s.expected != null)
-                val delta = s.expected?.minus(s.base) ?: if (s.step % 2 == 0) 16_000L else -16_000L
+                val delta = if (s.step % 2 == 0) 16_000L else -16_000L
                 val aim = SeekState(false, delta, s.base).seekTarget(84_000L)
+                if (s.expected != null) assertTrue(kotlin.math.abs(aim - s.expected) <= 100L)
                 assertTrue("run $run step ${s.step}", kotlin.math.abs(aim - s.target) <= 100L)
             }
             val reads = demands[run] ?: continue
@@ -93,6 +97,7 @@ class SeekReplayTest {
             start = dataSpec.position.toInt()
             position = start
             timeUs = minOf(stopUs, timeUs + delayMs * 1000L)
+            if (timeUs >= stopUs) throw InterruptedIOException("superseded during open")
             active = policy.transfer.opened(call)
             return (movie.size - start).toLong()
         }
@@ -179,6 +184,8 @@ class SeekReplayTest {
             "networkBytes" to total, "verifiedBytes" to verified, "replayBytes" to verified - total,
             "stepNetworkBytes" to network)
         assertEquals(473_780_103L, verified)
+        assertTrue(requests <= 285 && total <= 253_766_296L)
+        for (step in listOf(2, 4, 6, 8)) assertEquals(0L, network[step - 1])
         if (!baseline) {
             assertEquals(requests, headers)
             assertTrue(blocks <= 42 * 48)
@@ -199,11 +206,18 @@ class SeekReplayTest {
     }
 
     @Test fun pacingAcrossActualReleaseWindows() {
-        for ((delay, rate) in listOf(300 to 250, 180 to 500, 50 to 1250)) {
+        // Do not trade coverage for traffic. Guard the two independently.
+        data class Budget(val delay: Int, val rate: Int, val opens: Int, val bytes: Long, val covered: Int, val short: Int)
+        for (budget in listOf(
+            Budget(300, 250, 210, 31_494_000L, 297, 6),
+            Budget(180, 500, 170, 51_286_185L, 336, 0),
+            Budget(50, 1250, 89, 51_164_400L, 378, 0),
+        )) {
+            val (delay, rate) = budget
             val network = LongArray(9)
             val starts = IntArray(9)
             var requests = 0
-            var drained = 0
+            var shortAtEnd = 0
             var late = 0
             for ((run, input) in demands) {
                 val link = Link()
@@ -223,8 +237,8 @@ class SeekReplayTest {
                     var consumed = 0
                     var startUs: Long? = null
                     var coverage = 0L
-                    link.begin(points.first().offset)
                     try {
+                        link.begin(points.first().offset)
                         for (point in points) {
                             if (!link.consume(point.offset + consumed, point.consumed - consumed)) break
                             consumed = point.consumed
@@ -243,11 +257,13 @@ class SeekReplayTest {
                             }
                             if (link.timeUs == link.stopUs) break
                         }
+                    } catch (cancelled: InterruptedIOException) {
+                        if (link.timeUs != link.stopUs) throw cancelled
                     } finally {
                         link.cache.close()
                     }
                     check(link.stopUs - link.timeUs < 10) { "packet fixture exhausted" }
-                    if (startUs != null && coverage < link.stopUs - startUs) drained++
+                    if (startUs != null && coverage < link.stopUs - startUs) shortAtEnd++
                     network[index] += (link.bytes - before).toLong()
                     requests += link.requests - opens
                     if (link.requests != opens && link.bytes == before) late++
@@ -255,7 +271,14 @@ class SeekReplayTest {
             }
             reportWorkload("seek-window", "delayMs" to delay, "bytesPerMs" to rate, "requests" to requests,
                 "networkBytes" to network.sum(), "stepNetworkBytes" to network, "emptyRequests" to late,
-                "covered" to starts.sum(), "stepCovered" to starts, "drainedAtEnd" to drained)
+                "covered" to starts.sum(), "stepCovered" to starts, "shortAtEnd" to shortAtEnd)
+            assertEquals("empty opens at $rate B/ms", 0, late)
+            assertTrue("range budget at $rate B/ms", requests <= budget.opens && network.sum() <= budget.bytes)
+            assertTrue("coverage at $rate B/ms", starts.sum() >= budget.covered && shortAtEnd <= budget.short)
+            for (step in listOf(2, 4, 6, 8)) {
+                assertEquals(0L, network[step - 1])
+                assertEquals(42, starts[step - 1])
+            }
         }
     }
 }

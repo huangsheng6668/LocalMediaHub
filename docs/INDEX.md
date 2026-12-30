@@ -4,6 +4,8 @@
 
 ## 快速跳转
 
+- [Android 1.6.10 与 1.6.11 无设备回放、弱网压测和回归界限](performance/round7.md) · [测试结果](performance/round7/seek-regression.json) · [设计](superpowers/specs/2026-12-31-android-seek-replay-design.md)
+- [Android 1.6.8 与 1.6.9 六组真机复盘及 1.6.10 定位优化](performance/round6-tail.md) · [逐次数据](performance/round6/seek-tail.csv)
 - [Android 1.6.7 与 1.6.8 六组真机复盘及 1.6.9 连续定位优化](performance/round6-early.md) · [逐次数据](performance/round6/seek-early.csv) · [同机复测工具](../tools/perf/device/README.md)
 - [Android 1.6.6 与 1.6.7 六组真机复盘及 1.6.8 续传和预读优化](performance/round6-budget.md) · [逐次数据](performance/round6/seek-budget.csv) · [同机复测工具](../tools/perf/device/README.md)
 - [Android 1.6.5 与 1.6.6 真机复盘及 1.6.7 缓存和关闭优化](performance/round6-reuse.md) · [同机复测工具](../tools/perf/device/README.md) · [设计](superpowers/specs/2026-12-31-android-range-reuse-design.md) · [实施计划](superpowers/plans/2026-12-31-android-range-reuse.md)
