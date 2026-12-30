@@ -2,7 +2,7 @@
 # Package only named files. Never include device traces, serials or debug keys.
 set -euo pipefail
 cd "$(dirname "$0")"
-out="$PWD/../../../.cache/r5"
+out="$PWD/../../../.cache/r6"
 kit="$out/device-kit"
 mkdir -p "$kit"
 cp "$out"/{before,after}.apk run.sh README.md "$kit/"
@@ -26,21 +26,29 @@ from zipfile import ZipFile, ZIP_DEFLATED
 files = ['README.md', 'run.cmd', 'run.sh', 'device-test.exe', 'device-test-linux',
          'device-test-macos', 'device-test-macos-arm64', 'movie.mp4', 'before.apk', 'after.apk']
 # Refuse stale probes and production APKs, even if an APK was renamed.
-for variant in ('before', 'after'):
+for variant, version in (('before', '1.6.3'), ('after', '1.6.4')):
     with ZipFile(variant + '.apk') as apk:
         app = 'com.juziss.localmediahub.measure.' + variant
         manifest = apk.read('AndroidManifest.xml')
-        if not any(app.encode(codec) in manifest for codec in ('utf-8', 'utf-16-le')):
-            raise SystemExit('Unexpected application ID for ' + variant)
-        if not any(b'seek-applied' in apk.read(item) for item in apk.namelist() if item.endswith('.dex')):
-            raise SystemExit('Rebuild ' + variant + ' with the current frame probe')
+        for marker in (app, version, '.BenchActivity'):
+            if not any(marker.encode(codec) in manifest for codec in ('utf-8', 'utf-16-le')):
+                raise SystemExit('Wrong APK for ' + variant + ', expected ' + marker)
+        markers = {b'seek-applied', b'drag-up'}
+        if variant == 'after':
+            markers.add(b'SeekRangeDataSource;')
+        for item in apk.namelist():
+            if item.endswith('.dex'):
+                data = apk.read(item)
+                markers = {s for s in markers if s not in data}
+        if markers:
+            raise SystemExit('Stale ' + variant + ' APK, missing ' + str(markers))
 def checksum(name):
     return hashlib.sha256(Path(name).read_bytes()).hexdigest() + '  ' + name + '\n'
 Path('SHA256SUMS').write_text(''.join(map(checksum, files)))
-name = '../LocalMediaHub-Android-AB.zip'
+name = '../LocalMediaHub-Android-R5-R6.zip'
 with ZipFile(name, 'w', ZIP_DEFLATED, compresslevel=2) as z:
     for item in files + ['SHA256SUMS']:
-        z.write(item, 'LocalMediaHub-Android-AB/' + item)
+        z.write(item, 'LocalMediaHub-Android-R5-R6/' + item)
 with ZipFile(name) as z:
     assert z.testzip() is None
 print(checksum(name))

@@ -1,30 +1,39 @@
-# Android 同机对比
+# Android 第五轮与第六轮同机对比
 
-工具包自带第四轮和第五轮两个独立的调试 APK、84 秒无声合成视频和电脑端程序。只供本地测试，请勿对外分发。电脑端无需编译项目、配置媒体库或安装 FFmpeg。
+整包包含第五轮 1.6.3（before）、第六轮 1.6.4（after）两个独立调试 APK，84 秒无声合成视频及电脑端程序。仅供本地测试，请勿对外分发。无需编译、配置媒体库或另装 FFmpeg。
 
-## 运行
+## 一键运行
 
-1. 先完整解压到可写目录。手机需支持 arm64-v8a、Android 8 或更高版本，USB 调试已授权。电脑需有 Android SDK Platform-Tools，终端中 `adb devices` 能看到状态为 `device` 的手机。程序也会查找 ANDROID_HOME、ANDROID_SDK_ROOT 和 Windows 默认 SDK 目录。
-2. 只连接目标手机，解锁并保持测试窗口在前台。如系统提示允许安装测试应用，请确认两次。不要操作屏幕、切换应用、锁屏或拔线。保持屏幕刷新率和电源模式一致，避免过热。
-3. Windows x64 双击 `run.cmd`。macOS 或 Linux x64 在解压目录执行 `bash run.sh`。如解压器未保留可执行权限，给对应的 device-test 程序增加执行权限。默认交替运行三对，通常约 3 至 4 分钟。多台已授权设备时用 `run.cmd -serial 设备序列号` 或 `bash run.sh -serial 设备序列号`。也可设 ANDROID_SERIAL。用 `-rounds 1` 做一对预检，最多 20 对。
-4. 查看窗口汇总和同目录 `results-日期-时间.毫秒.json`。每次测量单独保存，出错时保留已有结果。只需这份 JSON 即可复核。用 `run.cmd -analyze 文件名.json` 或 `bash run.sh -analyze 文件名.json` 离线重算，无需连接手机。
+1. 完整解压到可写目录。手机需支持 arm64-v8a、Android 8 或以上，USB 调试已授权。电脑需有 Android SDK Platform-Tools，运行 `adb devices` 时手机应为 `device`。工具也会查找 ANDROID_HOME、ANDROID_SDK_ROOT 和 Windows 默认 SDK 目录。
+2. 只连接待测手机，解锁并保持测试窗口在前台。如系统提示允许安装测试应用，请确认两次。保持同一刷新率和电源模式，避免过热。测试期间不要操作屏幕、切换应用、锁屏或拔线。
+3. **Windows x64 双击 `run.cmd`**。macOS（Apple 芯片或 Intel）或 Linux x64 在解压目录执行 `bash run.sh`。如解压器丢失执行权限，给对应的 device-test 程序加执行权限。默认交替测试三对（旧新、新旧、旧新），通常需要 3 至 4 分钟。
+4. 同目录生成 `results-日期-时间.毫秒.json`，每轮保存一次。完成后可直接阅读同名 `.md` 中文简报。复核只需要 JSON。出错时已有记录会保留。
 
-## 如何读结果
+多设备时用 `run.cmd -serial 设备序列号` 或 `bash run.sh -serial 设备序列号`，也可设 ANDROID_SERIAL。加 `-rounds 1` 做一对预检，最多 20 对。用 `run.cmd -analyze 文件名.json` 或 `bash run.sh -analyze 文件名.json` 离线重算，不需要连接手机。旧版第四轮与第五轮结果也能读取，其中 before/after 仍指原来的两版，缺少的松手时间不会补算。
 
-- 每轮在生产视频 Activity 的首次 prepare 前计时。first 是首个 Media3 渲染回调，要求早于第 6 秒。第 6 秒定位到 48 秒，seek 是从发出定位到第 18 秒前首次收到目标位置附近（±100 ms）的 STATE_READY。这个信号不能证明新画面已经上屏。
-- 第 18 到第 27 秒对播放器窗口安排 10 次左右交替的 42 dp 水平拖动，第 29 秒导出。UI P95 取该窗口内所有有效 FrameMetrics.TOTAL_DURATION 的第 95 百分位。over budget 用 Android 12 起每帧 DEADLINE，缺失时按屏幕刷新周期估算。分母仅含可确定预算的帧。missing callbacks 是监听器丢失的统计回调，和视频解码器计数 Rendered、Dropped 分开看。
-- success 要求首帧、定位就绪、有效交互帧和至少一次拖动引起的定位。applied drags 显示交互窗口内 Media3 报告的定位次数和开始的拖动数，两个版本相差较大时应先核查焦点和控件遮挡。缺数据不按零毫秒计。首帧和定位的 P50、P95 按各自有效轮次取最近秩，小样本 P95 通常就是最大值。锁屏或失焦的轮次应重测。调试包有插桩开销，结果只宜同机对照。
-- 电脑通过 ADB 反向转发提供固定的 H.264 MP4（960×540、30 fps），响应延迟 180 ms，每条连接约 500000 B/s。电脑从首个请求起第 11 至 13 秒中断传输，新请求返回 503。检查 Interrupted、Offline、Range 和播放事件判断播放器是否读到了故障。缓冲充足时可能没有停顿。电脑和手机计时起点不同，不能直接相减。该实验不切换真实 Wi-Fi，不触发局域网离线回调。
+## 先看这几项
+
+| 指标 | 读法 |
+|---|---|
+| target within 100 ms | 每轮应有 10 次有效拖动。按按下时的位置及脚本最后一个 MOVE 推算 ±16 秒，与 Media3 报告的定位比较。这能检查定位提交精度，无法验证解码帧的实际时间戳。 |
+| release→frame / READY / playing | 最后一次松手到新画面首帧回调、播放器就绪、恢复播放的毫秒数，含请求合并等待。commit→playing 与旧版报告口径相同。命中缓冲后若播放未中断，单列 continuous，缺失回调显示 n/a。 |
+| spike | 每次手势开始后 [240, 400) ms 的窗口帧，重点看超预算比例、P95 和最大耗时。回调时间不能精确定位绘制开始时间。 |
+| host later / repeat Ranges | 电脑确认中断后，排除故障结束后首个续传请求，统计后续 Range 总数及完全相同的重复请求数。该区间可能包含播放器预读。ClientClosed 按全程计数，EndMS 为 0 的请求尚未结算。 |
+
+- 每轮在首次 prepare 前计时。first 为第 6 秒前的首次渲染回调。第 6 秒跳至 48 秒，initial seek READY 取到第 18 秒前目标附近（±100 ms）的首次就绪事件。
+- 第 18 秒起每隔 900 ms 在播放器窗口交替左右拖动 42 dp，历时约 480 ms，第 29 秒导出。UI 统计 [18, 27) 秒窗口的 FrameMetrics.TOTAL_DURATION，Android 12 起优先用每帧 DEADLINE，缺失时按刷新周期估算。Missing 是统计回调丢失，视频解码器 Dropped、Rendered 单独报告。
+- 优先读配对结果。相同编号、同一探针格式的两版都需要有效起播、单跳和交互帧、10 次准确定位、末次恢复播放或持续播放、无播放器错误和有效尖峰窗口数据。按指标再选双方都有观测值的组。每版各自取最近秩 P50、P95，小样本 P95 通常就是最大值。关注失败、缺失及配对数量，调试包结果只宜同机对照。
+- ADB 反向转发提供同一 H.264 MP4（960×540、30 fps）。响应前延迟 180 ms，每条连接约 500000 B/s。电脑从首个请求起第 11 到 13 秒中断传输，新请求返回 503。两版均采用与正式直连路径一致的 Last-Modified 和 Range 语义，旧工具使用 no-store。请在新工具中重测两版。电脑和手机时间不能直接相减。实验不切换真实 Wi-Fi。
 
 ## 隔离和故障排查
 
-仅绑定电脑回环地址，用手机端 tcp:19765 转发到电脑随机端口。不上传数据，不要求 root、开放公网端口或改手机系统设置。只在测试窗口内分发手势。测试包名为 `com.juziss.localmediahub.measure.before` 和 `com.juziss.localmediahub.measure.after`。预检遇到同名包或已占用的端口会停止。程序用 run-as 读取测试包私有帧记录，正常退出或 Ctrl+C 时尝试卸载自己安装的测试包并移除本次转发。正式应用和其中的数据不参与测试。
+仅绑定电脑回环地址，手机 tcp:19765 转发到电脑随机端口。不上传数据，不要求 root、开放公网端口或修改系统设置。只在测试窗口内分发手势。测试包名是 `com.juziss.localmediahub.measure.before` 和 `com.juziss.localmediahub.measure.after`。预检遇到同名包或已被占用的转发会停止。工具通过 run-as 读取测试包私有记录，正常退出或 Ctrl+C 时尝试卸载本次安装的测试包，移除本次转发。正式应用及其数据保持不变。
 
-若手机不允许 USB 安装、adb reverse 或 run-as，工具会报错。异常断线或强行关闭终端可能导致残留。确认是本轮临时包后，可在手机设置里只移除 LMH Test before / after，使用 `adb reverse --list` 确认转发状态。不要卸载正式应用。SHA256SUMS 可用于核对解压后的文件。
+若手机不允许 USB 安装、adb reverse 或 run-as，工具会报错。断线或强行关闭终端可能留下临时包。确认属于本次测试后，可在手机设置里只移除 LMH Test before / after，并用 `adb reverse --list` 确认转发。SHA256SUMS 可核对整包内容。
 
-## 从仓库构建
+## 从仓库重建
 
-需具备项目的 Android、Rust 和 NDK 构建环境，另需 Bash、Go 1.22+、Python 3 和带 libx264 的 FFmpeg。在仓库根目录运行以下命令。脚本从 Git 归档创建隔离构建目录，仅向这两个临时包插入采集逻辑，产物位于 `.cache/r5/LocalMediaHub-Android-AB.zip`。
+需要项目的 Android、Rust 和 NDK 构建环境，另需 Bash、Go 1.22+、Python 3 和带 libx264 的 FFmpeg。脚本从 Git 归档取出隔离工程，基线固定 ceae000，仅对临时工程插入采样代码。产物为 `.cache/r6/LocalMediaHub-Android-R5-R6.zip`。
 
 ```sh
 bash tools/perf/device/build.sh before
