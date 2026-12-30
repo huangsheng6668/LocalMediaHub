@@ -75,7 +75,7 @@ internal class SeekRangeDataSource(
     private val recent = ArrayList<Prefix>(2)
     private var generation = -1L
     private var active: Prefix? = null
-    private var openedAtPosition = 0L
+    private var replayStart = 0L
     private var position = 0L
     private var fetching = false
     private var replayHeaders: Map<String, List<String>> = emptyMap()
@@ -88,13 +88,16 @@ internal class SeekRangeDataSource(
         val eligible = dataSpec.canReplay()
         if (version != generation || !eligible) recent.clear()
         generation = version
-        openedAtPosition = dataSpec.position
+        // A retry at the first unread byte is an ordinary continuation.
+        // Only an actual hit can give up blocks before the new seek target.
+        replayStart = 0L
         position = dataSpec.position
         if (eligible) {
             val time = now()
             recent.removeAll { it.expired(time) || !it.spec.sameMedia(dataSpec) }
             val hit = recent.lastOrNull { position - it.spec.position in 0L until it.count.toLong() }
             if (hit != null) {
+                replayStart = position
                 recent.remove(hit)
                 recent.add(hit)
                 active = hit
@@ -205,7 +208,7 @@ internal class SeekRangeDataSource(
             if (position == prefix.end) {
                 // Preserve the existing spare-slot path when only one range
                 // is live. Never slide an unrelated interval or bridge a gap.
-                val keepFrom = if (recent.size == 2) openedAtPosition else prefix.spec.position
+                val keepFrom = if (recent.size == 2) replayStart else prefix.spec.position
                 prefix.append(buffer, offset, n, keepFrom)
             }
             position += n
