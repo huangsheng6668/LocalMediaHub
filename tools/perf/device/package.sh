@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Package only named files. Never include device traces, serials or debug keys.
+set -euo pipefail
+cd "$(dirname "$0")"
+out="$PWD/../../../.cache/r5"
+kit="$out/device-kit"
+mkdir -p "$kit"
+cp "$out"/{before,after}.apk run.sh README.md "$kit/"
+sed 's/\r*$/\r/' run.cmd > "$kit/run.cmd"
+export CGO_ENABLED=0
+build() {
+    GOOS=$1 GOARCH=$2 go build -trimpath -ldflags="-s -w" -o "$kit/$3" .
+}
+build windows amd64 device-test.exe
+build linux amd64 device-test-linux
+build darwin arm64 device-test-macos-arm64
+build darwin amd64 device-test-macos
+cd "$kit"
+ffmpeg -nostdin -loglevel error -y -f lavfi -i 'testsrc2=duration=84:size=960x540:rate=30' \
+    -threads 1 -preset veryfast -c:v libx264 -pix_fmt yuv420p -g 60 -b:v 1600k -maxrate 1800k \
+    -bufsize 3200k -movflags +faststart -an movie.mp4
+python3 - <<'PY'
+import hashlib
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+files = ['README.md', 'run.cmd', 'run.sh', 'device-test.exe', 'device-test-linux',
+         'device-test-macos', 'device-test-macos-arm64', 'movie.mp4', 'before.apk', 'after.apk']
+def checksum(name):
+    return hashlib.sha256(Path(name).read_bytes()).hexdigest() + '  ' + name + '\n'
+Path('SHA256SUMS').write_text(''.join(map(checksum, files)))
+name = '../LocalMediaHub-Android-AB.zip'
+with ZipFile(name, 'w', ZIP_DEFLATED, compresslevel=2) as z:
+    for item in files + ['SHA256SUMS']:
+        z.write(item, 'LocalMediaHub-Android-AB/' + item)
+with ZipFile(name) as z:
+    assert z.testzip() is None
+print(checksum(name))
+PY

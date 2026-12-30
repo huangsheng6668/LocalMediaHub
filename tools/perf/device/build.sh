@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Create separate, disposable source trees. Never edit production manifests.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+root=$PWD
+variant=${1:-}
+case "$variant" in
+    before) rev=4ada4d8 ;;
+    after) rev=${2:-HEAD} ;;
+    *) echo 'usage: bash tools/perf/device/build.sh before|after [revision]' >&2; exit 2 ;;
+esac
+mkdir -p "$root/.cache/r5"
+dest=$(mktemp -d "$root/.cache/r5/device-$variant.XXXXXXXX")
+echo "Building $variant from $(git rev-parse "$rev") in $dest"
+git archive "$rev" android docs/sbom | tar -x -C "$dest"
+cd "$dest/android"
+cp "$root/tools/perf/device/BenchActivity.kt" app/src/main/java/com/juziss/localmediahub/
+python3 - "$variant" <<'PY'
+from pathlib import Path
+import sys
+def patch(file, old, new):
+    path = Path(file)
+    text = path.read_text()
+    assert text.count(old) == 1, (file,old)
+    path.write_text(text.replace(old,new))
+pkg = 'com.juziss.localmediahub.measure.'+sys.argv[1]
+patch('app/build.gradle.kts','applicationId = "com.juziss.localmediahub"',f'applicationId = "{pkg}"')
+manifest = 'app/src/main/AndroidManifest.xml'
+patch(manifest, 'com.juziss.localmediahub.video',pkg+'.video')
+patch(manifest, 'android:name=".MainActivity"', 'android:name=".BenchActivity"')
+patch('app/src/main/res/values/strings.xml','name="app_name">LocalMediaHub<', 'name="app_name">LMH Test '+sys.argv[1]+'<')
+patch('app/src/main/java/com/juziss/localmediahub/ui/screen/VideoPlayerScreen.kt', '                prepare()\n', '                com.juziss.localmediahub.BenchProbe.install(context, this)\n                prepare()\n')
+PY
+if [[ -x "$root/android/build/verify/run-media-checks.sh" || -f "$root/android/build/verify/run-media-checks.sh" ]]; then
+    mkdir -p build
+    if [[ ! -e build/verify ]]; then ln -s "$root/android/build/verify" build/verify; fi
+    bash build/verify/run-media-checks.sh assembleDebug --offline
+else
+    bash gradlew assembleDebug
+fi
+cp app/build/outputs/apk/debug/app-debug.apk "$root/.cache/r5/$variant.apk"
