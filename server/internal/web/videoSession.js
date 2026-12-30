@@ -19,7 +19,7 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
     let generation = 0;
     let strategy = null;
     let offset = 0;
-    let directStart = 0;
+    let pendingDirectSeek = null;
     let wantPlay = true;
     let detach = null;
     let warmup = null;
@@ -64,12 +64,17 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
         listeners.push(() => video.removeEventListener(type, listener));
     }
 
+    function canHandle() {
+        return !lifetime.signal.aborted && !selecting && !warmup && !recovery.pending;
+    }
+
     function resume() {
-        if (wantPlay && !lifetime.signal.aborted) video.play().catch(() => {});
+        if (wantPlay && canHandle()) video.play().catch(() => {});
     }
 
     function position() {
-        return offset + (video.currentTime || (!video.readyState ? directStart : 0));
+        // While loading, the media element may still show the previous clock.
+        return selecting?.start ?? pendingDirectSeek ?? (offset + (video.currentTime || 0));
     }
 
     function clearStatus() {
@@ -102,7 +107,7 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
         detach?.();
         strategy = kind;
         const direct = kind === 'direct';
-        directStart = direct ? start : 0;
+        pendingDirectSeek = direct && start > 0 ? start : null;
         offset = direct ? 0 : start;
         onSource(!direct);
         // Range playback normally supplies duration in the first metadata
@@ -115,7 +120,7 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
         const url = direct ? buildDirectStreamUrl(apiBase, file.path)
             : kind === 'none' ? buildTranscodeStreamUrl(apiBase, file.path, start)
                 : buildHlsPlaylistUrl(apiBase, file.path, start);
-        detach = attachVideo(video, { url, strategy, start: directStart, resume, onFailure: failed });
+        detach = attachVideo(video, { url, strategy, canHandle, resume, onFailure: failed });
     }
 
     async function select(transcode, start) {
@@ -180,7 +185,13 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
         }
     });
     listen('loadedmetadata', () => {
-        if (!video.videoWidth) fallback('浏览器无法解码该视频画面，已自动切换转码');
+        if (strategy !== 'direct' || selecting) return;
+        if (!video.videoWidth && video.currentSrc) {
+            fallback('浏览器无法解码该视频画面，已自动切换转码');
+        } else if (pendingDirectSeek !== null) {
+            video.currentTime = pendingDirectSeek;
+            pendingDirectSeek = null;
+        }
     });
     listen('durationchange', () => {
         if (strategy === 'direct') acceptDuration(video.duration);
@@ -193,12 +204,14 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
         }, 300);
     });
     listen('playing', () => {
-        if (warmup || video.paused) return;
+        // Buffered frames can play after stopLoad. Only a successful retry
+        // can restore the loader, so a stray playing event must not cancel it.
+        if (!canHandle() || video.paused) return;
         recovery.playing(Date.now());
         clearStatus();
     });
     listen('timeupdate', () => {
-        if (!video.paused && video.readyState >= 3 && !recovery.pending) recovery.playing(Date.now());
+        if (canHandle() && !video.paused && video.readyState >= 3) recovery.playing(Date.now());
     });
     listen('canplay', clearStatus);
     listen('seeked', clearStatus);
@@ -213,14 +226,14 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
             return select(!shouldTryDirectPlay(file.name) || incompatible.has(file.path), start);
         },
         toggle() {
-            wantPlay = video.paused;
+            wantPlay = canHandle() ? video.paused : !wantPlay;
             if (wantPlay) resume();
             else video.pause();
             return wantPlay;
         },
         switchSource() {
             const transcode = !selecting && strategy === 'direct';
-            const start = selecting?.start ?? Math.floor(position());
+            const start = Math.floor(position());
             cancelPending();
             return select(transcode, start);
         },
@@ -233,7 +246,10 @@ export function createVideoSession(video, { file, apiBase, onStatus, onSource, o
             const end = range.length ? range.end(range.length - 1) : null;
             const superseded = !!warmup || recovery.pending;
             cancelPending();
-            if (strategy !== 'direct' && (superseded || needsHlsRestart(target, offset, end))) {
+            if (strategy === 'direct') {
+                if (superseded) return select(false, target);
+                pendingDirectSeek = video.readyState ? null : target;
+            } else if (superseded || needsHlsRestart(target, offset, end)) {
                 return reanchor(target);
             }
             video.currentTime = Math.max(0, target - offset);

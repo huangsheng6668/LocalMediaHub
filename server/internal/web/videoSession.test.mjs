@@ -172,3 +172,70 @@ test('a server busy response keeps its minimum wait and closing cancels the retr
     assert.equal(requests, 2);
     assert.equal(instances.length, 1);
 });
+
+test('playing buffered frames cannot cancel a fatal loader retry', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    t.mock.method(global, 'fetch', async () => Response.json({ duration: 90 }));
+    const { session, video, instances, statuses } = fixture(t);
+    await session.start(0);
+    Object.defineProperty(video, 'paused', { value: false });
+    const starts = [];
+    const hls = instances[0];
+    hls.startLoad = at => starts.push(at);
+    hls.error('error', { type: 'network', details: 'fragLoadError', response: { code: 503 }, fatal: true });
+    video.currentTime = 6;
+    video.dispatchEvent(new window.Event('playing'));
+    assert.match(statuses.at(-1).text, /服务繁忙/);
+    t.mock.timers.tick(1000);
+    assert.deepEqual(starts, [6]);
+});
+
+test('the latest seek overrides saved progress during script and metadata loading', async t => {
+    t.mock.method(global, 'fetch', async () => Response.json({ duration: 200 }));
+    const { session, video, instances } = fixture(t);
+    const opening = session.start(80);
+    assert.equal(session.position(), 80);
+    session.seek(120);
+    assert.equal(session.position(), 120);
+    await opening;
+    assert.match(instances[0].url, /start=120$/);
+    instances[0].manifest();
+    await session.switchSource();
+    session.seek(150);
+    video.currentTime = 0;
+    video.dispatchEvent(new window.Event('loadedmetadata'));
+    assert.equal(video.currentTime, 150);
+    assert.equal(session.position(), 150);
+});
+
+test('a direct video with no decodable frames falls back at the requested second', async t => {
+    t.mock.method(global, 'fetch', async () => Response.json({ duration: 200 }));
+    const { session, video, instances } = fixture(t, 'no-frames.mp4');
+    await session.start(80);
+    Object.defineProperties(video, { currentSrc: { value: video.src }, readyState: { value: 1 } });
+    video.dispatchEvent(new window.Event('loadedmetadata'));
+    await flush();
+    assert.match(instances[0].url, /start=80$/);
+    instances[0].manifest();
+    assert.equal(session.position(), 80);
+});
+
+test('a late manifest cannot restart playback or reset the clock during a pending seek', async t => {
+    let release;
+    t.mock.method(global, 'fetch', async url => {
+        if (url.includes('/duration')) return Response.json({ duration: 100 });
+        return new Promise(resolve => { release = resolve; });
+    });
+    const { session, video, instances, plays } = fixture(t);
+    await session.start(0);
+    video.currentTime = 15;
+    const seek = session.seek(75);
+    instances[0].manifest();
+    assert.equal(video.currentTime, 15);
+    assert.equal(plays(), 0);
+    release(new Response('#EXTM3U'));
+    await seek;
+    instances[1].manifest();
+    assert.equal(session.position(), 75);
+    assert.equal(plays(), 1);
+});

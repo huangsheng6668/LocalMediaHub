@@ -26,22 +26,20 @@ export function loadHls() {
     return loading;
 }
 
-export function attachVideo(video, { url, strategy, start, resume, onFailure }) {
+export function attachVideo(video, { url, strategy, canHandle, resume, onFailure }) {
     video.defaultPlaybackRate = video.playbackRate;
     if (strategy !== 'hlsjs') {
-        const seek = () => { video.currentTime = start; };
-        if (start > 0) video.addEventListener('loadedmetadata', seek, { once: true });
         video.src = withMediaAuthToken(url);
         video.load();
         resume();
-        return () => video.removeEventListener('loadedmetadata', seek);
+        return null;
     }
 
     let active = true;
     let recovered = false;
     const Hls = window.Hls;
     const hls = new Hls({
-        startPosition: start,
+        startPosition: 0,
         maxBufferLength: 60,
         maxMaxBufferLength: 120,
         backBufferLength: 30,
@@ -53,12 +51,12 @@ export function attachVideo(video, { url, strategy, start, resume, onFailure }) 
         },
     });
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (!active) return;
-        video.currentTime = start;
+        if (!active || !canHandle()) return;
+        video.currentTime = 0;
         resume();
     });
     hls.on(Hls.Events.ERROR, (_, error) => {
-        if (!active || !error?.fatal) return;
+        if (!active || !canHandle() || !error?.fatal) return;
         if (error.type === Hls.ErrorTypes.NETWORK_ERROR) {
             hls.stopLoad();
             onFailure({
