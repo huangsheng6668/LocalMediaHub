@@ -4,12 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"image"
 	"image/jpeg"
 	_ "image/png"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,6 +21,7 @@ import (
 
 	"github.com/disintegration/imaging"
 	"github.com/hashicorp/golang-lru/v2"
+	"github.com/hashicorp/golang-lru/v2/simplelru"
 	"github.com/localmediahub/server/internal/models"
 	"golang.org/x/sync/singleflight"
 )
@@ -88,11 +87,18 @@ type ThumbnailService struct {
 	// durations.json 持久化缓存：避免视频缩略图 miss 时每次都 fork ffprobe。
 	// 也通过 VideoDuration 导出方法共享给 /api/v1/media/duration handler。
 	durMu           sync.RWMutex
-	durCache        map[string]durationEntry
-	durDirty        bool               // 内存数据是否脏（待落盘）
-	durTimerPending bool               // 是否已启动 5s 延迟落盘协程
-	ctx             context.Context    // 用于 goroutine 生命周期控制
-	durCancel       context.CancelFunc // 用于在服务停止时取消 goroutine
+	durPersistMu    sync.Mutex
+	durCache        *simplelru.LRU[string, durationEntry]
+	durRetry        *simplelru.LRU[string, time.Time]
+	durDirty        bool
+	durTimerPending bool
+	probeDuration   func(context.Context, string) (float64, error)
+
+	ctx        context.Context
+	cancel     context.CancelFunc
+	workMu     sync.Mutex
+	workWG     sync.WaitGroup
+	videoSlots chan struct{}
 
 	// Phase 9 (M-3): 磁盘缓存总量上限。enforceDiskCacheCap 在每次成功落盘后
 	// 异步触发（30s 节流），超限时按 mtime 升序删除最旧的 .jpg 直到总量 ≤ cap。
@@ -116,6 +122,8 @@ func NewThumbnailService(cacheDir string, maxSize int, format string, ffmpegPath
 	// golang-lru/v2 在 size>0 时不返回 error，显式丢弃是文档化的。
 	hotTracker, _ := lru.New[string, struct{}](200)
 
+	durCache, _ := simplelru.NewLRU[string, durationEntry](maxDurationEntries, nil)
+	durRetry, _ := simplelru.NewLRU[string, time.Time](maxDurationRetries, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &ThumbnailService{
 		cacheDir:   cacheDir,
@@ -128,10 +136,13 @@ func NewThumbnailService(cacheDir string, maxSize int, format string, ffmpegPath
 		// hotDirs 在 NewThumbnailService 中先于 loadDurationCache 初始化：
 		// 它会种子自 hot_directories.json，并启动 flushLoop。两者的 cacheDir
 		// 相同但写入不同文件，互不干扰。
-		hotDirs:   newHotDirTracker(cacheDir, 256),
-		durCache:  make(map[string]durationEntry),
-		ctx:       ctx,
-		durCancel: cancel,
+		hotDirs:       newHotDirTracker(cacheDir, 256),
+		durCache:      durCache,
+		durRetry:      durRetry,
+		probeDuration: probeVideoDuration,
+		videoSlots:    make(chan struct{}, maxVideoJobs),
+		ctx:           ctx,
+		cancel:        cancel,
 		// Phase 9 (M-3): 磁盘缓存总量上限 + 清扫节流。
 		diskCacheCapBytes: defaultDiskCacheCapBytes,
 		sweepInterval:     30 * time.Second,
@@ -150,78 +161,6 @@ func (s *ThumbnailService) HasFFmpeg() bool {
 	return err == nil
 }
 
-// videoDuration returns the file's duration in seconds via ffprobe, or
-// (0, false) if ffprobe is unavailable or the probe fails.
-func (s *ThumbnailService) videoDuration(sourcePath string) (float64, bool) {
-	sourcePath, err := sanitizeMediaArg(sourcePath)
-	if err != nil {
-		return 0, false
-	}
-	cmd := exec.Command("ffprobe",
-		"-v", "error",
-		"-show_entries", "format=duration",
-		"-of", "default=noprint_wrappers=1:nokey=1",
-		sourcePath)
-	out, err := cmd.Output()
-	if err != nil {
-		return 0, false
-	}
-	return parseFFprobeDuration(string(out))
-}
-
-// videoDurationCached 是 videoDuration 的缓存版本：先查内存 durCache（读锁），
-// miss 时 fork ffprobe 并写回 durCache（写锁）+ 标记 dirty 触发防抖落盘。
-// miss 路径经 singleflight 合并：多个播放器并发请求同一未缓存视频时长时只
-// fork 一次 ffprobe（与 generateBytesVia 的缩略图路径同款去重）。
-// os.Stat 失败时 fallback 到原 videoDuration（无缓存），与历史行为一致。
-func (s *ThumbnailService) videoDurationCached(sourcePath string) (float64, bool) {
-	fi, err := os.Stat(sourcePath)
-	if err != nil {
-		return s.videoDuration(sourcePath)
-	}
-	key := sourcePath + "|" + fi.ModTime().Format(time.RFC3339Nano)
-
-	s.durMu.RLock()
-	if entry, ok := s.durCache[key]; ok {
-		s.durMu.RUnlock()
-		return entry.Duration, true
-	}
-	s.durMu.RUnlock()
-
-	v, err, _ := s.sf.Do("dur:"+key, func() (interface{}, error) {
-		// Double-check inside the singleflight body: a fill may have landed
-		// between the RUnlock above and this Do execution.
-		s.durMu.RLock()
-		if entry, ok := s.durCache[key]; ok {
-			s.durMu.RUnlock()
-			return entry.Duration, nil
-		}
-		s.durMu.RUnlock()
-
-		d, ok := s.videoDuration(sourcePath)
-		if !ok {
-			return float64(0), fmt.Errorf("ffprobe failed for %s", sourcePath)
-		}
-		s.durMu.Lock()
-		s.durCache[key] = durationEntry{Duration: d, ModTime: fi.ModTime()}
-		s.markDurDirty()
-		s.durMu.Unlock()
-		return d, nil
-	})
-	if err != nil {
-		return 0, false
-	}
-	return v.(float64), true
-}
-
-// VideoDuration 是 videoDurationCached 的导出版本，供 handler 层
-// （/api/v1/media/duration）共享同一份时长缓存，避免重复 fork ffprobe。
-// 行为与 videoDurationCached 完全一致：先查内存 cache，miss 时 fork ffprobe
-// 并写回 cache + 标记 dirty。
-func (s *ThumbnailService) VideoDuration(sourcePath string) (float64, bool) {
-	return s.videoDurationCached(sourcePath)
-}
-
 // extractVideoFrameToImage 调用 ffmpeg 从 sourcePath 的 seek 秒位置抽取一帧，
 // 通过 stdout pipe 直接返回 image.Image，避免临时文件 IO。
 // 失败时返回 error，由 caller 决定 fallback 策略。
@@ -236,11 +175,14 @@ func (s *ThumbnailService) extractVideoFrameToImage(sourcePath, seek string) (im
 		return nil, err
 	}
 	// 限制 ffmpeg 子进程执行时间，防止损坏视频导致永久挂起
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	ctx, release, err := s.startVideoJob(15 * time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 
 	cmd := exec.CommandContext(ctx, "ffmpeg",
-		"-y", "-ss", seek, "-i", sourcePath,
+		"-v", "error", "-y", "-ss", seek, "-i", sourcePath,
 		"-vframes", "1",
 		"-f", "image2pipe",
 		"-vcodec", "mjpeg",
@@ -406,7 +348,7 @@ func (s *ThumbnailService) generateThumbnailFromFile(sourcePath string, cachePat
 			return "", fmt.Errorf("ffmpeg not found, cannot generate video thumbnail")
 		}
 
-		seek := midpointSeek(s.videoDurationCached(sourcePath))
+		seek := midpointSeek(s.VideoDuration(sourcePath))
 
 		// 主路径：seek 到 midpoint 抽帧
 		src, err := s.extractVideoFrameToImage(sourcePath, seek)
@@ -675,20 +617,6 @@ func (s *ThumbnailService) GenerateSystemThumbnailBytes(sourcePath string) ([]by
 	return s.generateBytesVia(sourcePath, s.GenerateSystemThumbnail)
 }
 
-// parseFFprobeDuration parses ffprobe's duration output (seconds, decimal).
-// Returns false on empty / "N/A" / non-numeric / non-positive input.
-func parseFFprobeDuration(out string) (float64, bool) {
-	out = strings.TrimSpace(out)
-	if out == "" || out == "N/A" {
-		return 0, false
-	}
-	d, err := strconv.ParseFloat(out, 64)
-	if err != nil || d <= 0 {
-		return 0, false
-	}
-	return d, true
-}
-
 // midpointSeek returns the seek offset (seconds, 2 decimals) at half the video
 // duration for a representative frame; falls back to "5" when the duration is
 // unknown (preserving the prior hardcoded -ss 5 behavior).
@@ -699,100 +627,14 @@ func midpointSeek(duration float64, ok bool) string {
 	return strconv.FormatFloat(duration/2, 'f', 2, 64)
 }
 
-// durationEntry 是 durations.json 持久化缓存的单条记录。
-// key 形如 "<sourcePath>|<RFC3339Nano modTime>"，ModTime 仅作信息记录，
-// 真正的失效由 key 中的 modTime 字符串变化来保证。
-type durationEntry struct {
-	Duration float64   `json:"duration"` // seconds
-	ModTime  time.Time `json:"modTime"`  // source file mtime; mismatch → invalidate
-}
-
-// loadDurationCache 启动时从 cacheDir/durations.json 加载视频时长缓存。
-// 文件不存在视为空 cache（首次启动）；解析失败 log warn 后用空 cache 启动，
-// 不删除文件（避免误删有用数据），下次 miss 会覆盖式重写。
-func (s *ThumbnailService) loadDurationCache() {
-	filePath := filepath.Join(s.cacheDir, "durations.json")
-	bytes, err := os.ReadFile(filePath)
-	if err != nil {
-		// 文件不存在或读失败：保持构造函数里初始化的空 map
-		return
-	}
-
-	var cache map[string]durationEntry
-	if err := json.Unmarshal(bytes, &cache); err != nil {
-		slog.Warn("Failed to unmarshal durations.json, starting with empty cache", "error", err)
-		return
-	}
-
-	s.durMu.Lock()
-	s.durCache = cache
-	s.durMu.Unlock()
-}
-
-// markDurDirty 必须在持有 durMu.Lock() 时调用：标记数据脏并启动 5s 防抖落盘
-// 协程（如尚未启动）。释放锁后才执行磁盘 I/O，避免阻塞查询路径。
-func (s *ThumbnailService) markDurDirty() {
-	s.durDirty = true
-	if s.durTimerPending {
-		return
-	}
-	s.durTimerPending = true
-
-	go func() {
-		select {
-		case <-s.ctx.Done():
-			// 服务退出：Shutdown 方法会做同步落盘，本协程直接返回
-			return
-		case <-time.After(5 * time.Second):
-		}
-
-		s.durMu.Lock()
-		if !s.durDirty {
-			s.durTimerPending = false
-			s.durMu.Unlock()
-			return
-		}
-		s.durTimerPending = false
-		s.durMu.Unlock()
-
-		s.persistDurationCache()
-	}()
-}
-
-// persistDurationCache 把 durCache 落盘到 cacheDir/durations.json。
-// 先持锁 marshal + 清 dirty 标记，再释放锁执行磁盘 I/O。
-// 写入失败时恢复 dirty 标记以便下次重试。
-func (s *ThumbnailService) persistDurationCache() {
-	s.durMu.Lock()
-	if !s.durDirty {
-		s.durMu.Unlock()
-		return
-	}
-	bytes, err := json.Marshal(s.durCache)
-	s.durDirty = false
-	s.durMu.Unlock()
-
-	if err != nil {
-		slog.Warn("Failed to marshal duration cache", "error", err)
-		return
-	}
-
-	filePath := filepath.Join(s.cacheDir, "durations.json")
-	if err := os.WriteFile(filePath, bytes, 0644); err != nil {
-		slog.Warn("Failed to write durations.json", "error", err)
-		// 写入失败：恢复脏标记，下次 markDurDirty 时会再次尝试
-		s.durMu.Lock()
-		s.durDirty = true
-		s.durMu.Unlock()
-	}
-}
-
-// Shutdown 取消防抖协程并同步落盘。由 Server.Stop() 调用。
-// 幂等：多次调用安全（durCancel 可重入，persistDurationCache 自带 dirty 守卫，
-// hotDirs.Shutdown 也是幂等的）。
+// Shutdown stops queued and active external tools, waits for them to exit,
+// and persists the final cache contents after pending writes have drained.
 func (s *ThumbnailService) Shutdown() {
+	s.workMu.Lock()
+	s.cancel()
+	s.workMu.Unlock()
+	s.workWG.Wait()
 	s.hotDirs.Shutdown()
-	s.durCancel()
 	s.persistDurationCache()
 }
 

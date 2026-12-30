@@ -128,9 +128,9 @@ func TestDurationCache_PersistRoundTrip(t *testing.T) {
 	key3 := "/path/c.mp4|" + mt.Format(time.RFC3339Nano)
 
 	svc1.durMu.Lock()
-	svc1.durCache[key1] = durationEntry{Duration: 10.5, ModTime: mt}
-	svc1.durCache[key2] = durationEntry{Duration: 60.0, ModTime: mt}
-	svc1.durCache[key3] = durationEntry{Duration: 120.25, ModTime: mt}
+	svc1.durCache.Add(key1, durationEntry{Duration: 10.5, ModTime: mt})
+	svc1.durCache.Add(key2, durationEntry{Duration: 60.0, ModTime: mt})
+	svc1.durCache.Add(key3, durationEntry{Duration: 120.25, ModTime: mt})
 	svc1.durDirty = true
 	svc1.durMu.Unlock()
 
@@ -160,16 +160,16 @@ func TestDurationCache_PersistRoundTrip(t *testing.T) {
 
 	svc2.durMu.RLock()
 	defer svc2.durMu.RUnlock()
-	if len(svc2.durCache) != 3 {
-		t.Fatalf("svc2 durCache len = %d, want 3", len(svc2.durCache))
+	if svc2.durCache.Len() != 3 {
+		t.Fatalf("svc2 durCache len = %d, want 3", svc2.durCache.Len())
 	}
-	if e, ok := svc2.durCache[key1]; !ok || e.Duration != 10.5 {
+	if e, ok := svc2.durCache.Peek(key1); !ok || e.Duration != 10.5 {
 		t.Fatalf("svc2 durCache[key1] = %+v ok=%v", e, ok)
 	}
-	if e, ok := svc2.durCache[key2]; !ok || e.Duration != 60.0 {
+	if e, ok := svc2.durCache.Peek(key2); !ok || e.Duration != 60.0 {
 		t.Fatalf("svc2 durCache[key2] = %+v ok=%v", e, ok)
 	}
-	if e, ok := svc2.durCache[key3]; !ok || e.Duration != 120.25 {
+	if e, ok := svc2.durCache.Peek(key3); !ok || e.Duration != 120.25 {
 		t.Fatalf("svc2 durCache[key3] = %+v ok=%v", e, ok)
 	}
 }
@@ -193,8 +193,8 @@ func TestDurationCache_LoadCorruptFile_NoCrash(t *testing.T) {
 
 	svc.durMu.RLock()
 	defer svc.durMu.RUnlock()
-	if len(svc.durCache) != 0 {
-		t.Fatalf("expected empty durCache after corrupt load, got %d entries", len(svc.durCache))
+	if svc.durCache.Len() != 0 {
+		t.Fatalf("expected empty durCache after corrupt load, got %d entries", svc.durCache.Len())
 	}
 
 	// 损坏文件应仍存在（不删除，等下次 miss 覆盖重写）
@@ -230,20 +230,20 @@ func TestVideoDurationCached_HitAfterMiss(t *testing.T) {
 	}
 
 	// Miss 路径：durCache 应为空，调用后写入
-	d1, ok1 := svc.videoDurationCached(src)
+	d1, ok1 := svc.VideoDuration(src)
 	if !ok1 || d1 <= 0 {
-		t.Fatalf("first call: videoDurationCached = (%v, %v), want (>0, true)", d1, ok1)
+		t.Fatalf("first call: VideoDuration = (%v, %v), want (>0, true)", d1, ok1)
 	}
 
 	svc.durMu.RLock()
-	cacheLen := len(svc.durCache)
+	cacheLen := svc.durCache.Len()
 	svc.durMu.RUnlock()
 	if cacheLen == 0 {
 		t.Fatal("durCache empty after miss path; expected at least 1 entry")
 	}
 
 	// Hit 路径：再次调用应直接命中 durCache 返回相同值
-	d2, ok2 := svc.videoDurationCached(src)
+	d2, ok2 := svc.VideoDuration(src)
 	if !ok2 {
 		t.Fatal("second call: expected cache hit, got ok=false")
 	}
@@ -275,7 +275,7 @@ func TestVideoDuration_CacheAndFallback(t *testing.T) {
 		t.Fatalf("chtimes: %v", err)
 	}
 
-	// 从实际文件的 os.Stat 结果派生 key（与 videoDurationCached 一致）。
+	// 从实际文件的 os.Stat 结果派生 key（与 VideoDuration 一致）。
 	// 不能用 mt.Format(RFC3339Nano)，因为 Windows os.Chtimes 会把 UTC 转成本地
 	// 时区，导致 stat 返回的 modTime 与注入的 mt 格式化字符串不一致。
 	fi, err := os.Stat(srcPath)
@@ -284,7 +284,7 @@ func TestVideoDuration_CacheAndFallback(t *testing.T) {
 	}
 	key := srcPath + "|" + fi.ModTime().Format(time.RFC3339Nano)
 	svc.durMu.Lock()
-	svc.durCache[key] = durationEntry{Duration: 42.5, ModTime: fi.ModTime()}
+	svc.durCache.Add(key, durationEntry{Duration: 42.5, ModTime: fi.ModTime()})
 	svc.durMu.Unlock()
 
 	// Cache hit：应直接返回 42.5，不 fork ffprobe（fake.mp4 不是真视频，

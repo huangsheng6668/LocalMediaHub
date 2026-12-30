@@ -382,34 +382,3 @@ func (s *StreamingService) serveTranscoded(w http.ResponseWriter, r *http.Reques
 	slog.Info("transcode session ended", "encoder", enc.Name, "bytes", written, "elapsed", elapsed, "reason", "eof")
 	return nil
 }
-
-func (s *StreamingService) GetVideoDuration(filePath string) (float64, error) {
-	// 进入子进程 argv 前净化媒体路径（CWE-78 边界）
-	filePath, ferr := sanitizeMediaArg(filePath)
-	if ferr != nil {
-		return 0, ferr
-	}
-
-	args := []string{
-		"-v", "error",
-		"-show_entries", "format=duration",
-		"-of", "default=noprint_wrappers=1:nokey=1",
-		filePath,
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "ffprobe", args...)
-	out, err := cmd.Output()
-	if err != nil {
-		return 0, fmt.Errorf("ffprobe error: %w", err)
-	}
-
-	durationStr := strings.TrimSpace(string(out))
-	var duration float64
-	if _, err := fmt.Sscanf(durationStr, "%f", &duration); err != nil {
-		return 0, fmt.Errorf("failed to parse duration %q: %w", durationStr, err)
-	}
-
-	return duration, nil
-}
