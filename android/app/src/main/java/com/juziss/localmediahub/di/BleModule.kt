@@ -1,5 +1,6 @@
 package com.juziss.localmediahub.di
 
+import com.juziss.localmediahub.util.ApplicationScope
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import com.juziss.localmediahub.ble.AndroidBlePeripheralManager

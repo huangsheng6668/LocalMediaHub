@@ -1,5 +1,6 @@
 package com.juziss.localmediahub.ui.component.reader
 
+import com.juziss.localmediahub.data.ReaderFontFamily
 import androidx.compose.ui.text.font.FontFamily
 import org.junit.Assert.assertEquals
 import org.junit.Test

@@ -13,7 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
 import com.juziss.localmediahub.data.MediaFile
 import com.juziss.localmediahub.data.RecentActivityStore
-import com.juziss.localmediahub.di.ApplicationScope
+import com.juziss.localmediahub.util.ApplicationScope
 import com.juziss.localmediahub.pip.PipController
 import com.juziss.localmediahub.ui.screen.VideoPlayerScreen
 import com.juziss.localmediahub.ui.theme.LocalMediaHubTheme

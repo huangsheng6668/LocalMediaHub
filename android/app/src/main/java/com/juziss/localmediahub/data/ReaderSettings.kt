@@ -1,7 +1,6 @@
 package com.juziss.localmediahub.data
 
 import androidx.compose.ui.graphics.Color
-import com.juziss.localmediahub.ui.component.reader.ReaderFontFamily
 
 /**
  * 全局阅读器设置（V2）。一组设置应用于所有书。
@@ -19,6 +18,14 @@ enum class PageTurnStyle(val label: String) {
     COVER("覆盖"),
     SIMULATION("仿真"),
     DRAG("拖动"),
+}
+
+// Store the enum name. Mapping to a platform font belongs to the renderer.
+enum class ReaderFontFamily(val label: String) {
+    SYSTEM("无衬线"),
+    SERIF("宋体"),
+    KAITI("楷体·文楷"),
+    MONO("等宽"),
 }
 
 data class ReaderSettings(

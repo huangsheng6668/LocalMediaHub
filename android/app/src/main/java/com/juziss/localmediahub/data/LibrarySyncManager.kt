@@ -1,6 +1,6 @@
 package com.juziss.localmediahub.data
 
-import com.juziss.localmediahub.di.ApplicationScope
+import com.juziss.localmediahub.util.ApplicationScope
 import com.juziss.localmediahub.network.NetworkResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
