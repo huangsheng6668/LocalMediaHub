@@ -110,7 +110,8 @@ class PlaybackRangeCloseTest {
                 source.close()
                 assertEquals(null, transfer.snapshot())
             }
-            server.enqueue(response().setBody("tail"))
+            server.enqueue(MockResponse().setResponseCode(206).setBody("tail")
+                .setHeader("Content-Range", "bytes 1-4/5"))
             val source = factory.createDataSource()
             source.open(request(server))
             assertEquals(null, transfer.snapshot())

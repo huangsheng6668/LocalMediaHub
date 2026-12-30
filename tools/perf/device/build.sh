@@ -7,6 +7,7 @@ case "${LMH_COMPARE:-r5-r6}" in
     r5-r6) out="$root/.cache/r6"; baseline=ceae000; candidate=5cc492a ;;
     r6-followup) out="$root/.cache/r6b"; baseline=5cc492a; candidate=433a163 ;;
     r6-recovery) out="$root/.cache/r6c"; baseline=4414eb0; candidate=81dddaf ;;
+    r6-tail) out="$root/.cache/r6g"; baseline=b0a979f; candidate=67a3c76 ;;
     r6-early) out="$root/.cache/r6f"; baseline=525e786; candidate=b0a979f ;;
     r6-budget) out="$root/.cache/r6e"; baseline=d1db72f; candidate=525e786 ;;
     r6-reuse) out="$root/.cache/r6d"; baseline=744db5c; candidate=d1db72f ;;
@@ -39,7 +40,7 @@ patch(manifest, 'com.juziss.localmediahub.video',pkg+'.video')
 patch(manifest, 'android:name=".MainActivity"', 'android:name=".BenchActivity"')
 patch('app/src/main/res/values/strings.xml','name="app_name">LocalMediaHub<', 'name="app_name">LMH Test '+sys.argv[1]+'<')
 patch('app/src/main/java/com/juziss/localmediahub/ui/screen/VideoPlayerScreen.kt', '                prepare()\n', '                com.juziss.localmediahub.BenchProbe.install(context, this)\n                prepare()\n')
-if sys.argv[2] in ('r6-recovery', 'r6-reuse', 'r6-budget', 'r6-early'):
+if sys.argv[2] in ('r6-recovery', 'r6-reuse', 'r6-budget', 'r6-early', 'r6-tail'):
     base = 'app/src/main/java/com/juziss/localmediahub/'
     probe = 'com.juziss.localmediahub.BenchProbe'
     patch(base+'BenchActivity.kt', 'const val recovery = false', 'const val recovery = true')
@@ -57,7 +58,7 @@ if sys.argv[2] in ('r6-recovery', 'r6-reuse', 'r6-budget', 'r6-early'):
     patch(source, 'fetching = true', 'upstreamByte = spec.position\n        fetching = true')
     patch(source, 'override fun close() {', 'override fun close() {\n' +
           f'        if (active != null) {probe}.closed(openedAt, firstByte, upstreamByte, position)')
-    if sys.argv[2] in ('r6-reuse', 'r6-budget', 'r6-early'):
+    if sys.argv[2] in ('r6-reuse', 'r6-budget', 'r6-early', 'r6-tail'):
         patch(base+'BenchActivity.kt', 'const val diagnostics = false', 'const val diagnostics = true')
         patch(source, 'val hit = recent.lastOrNull', f'{probe}.range(position, recent.size, 0)\n            val hit = recent.lastOrNull')
         patch(source, 'upstream.close()', f'{probe}.range(position, recent.size, -3)\n' +
@@ -70,7 +71,15 @@ if sys.argv[2] in ('r6-recovery', 'r6-reuse', 'r6-budget', 'r6-early'):
                 else -> -2
             }
             """ + probe + ".range(spec.position, recent.size, signal)")
-    if sys.argv[2] == 'r6-early' and sys.argv[1] == 'after':
+    if sys.argv[2] == 'r6-tail':
+        control = base+'ui/screen/SeekLoadControl.kt'
+        check = 'if (super.shouldStartPlayback(parameters))'
+        patch(control, check, 'window?.let { ' + probe +
+              '.startCheck(it.targetMs, parameters.playbackPositionUs, parameters.bufferedDurationUs) }\n        ' + check)
+        defer = 'deferReadAhead(parameters.bufferedDurationUs, parameters.playbackSpeed)'
+        patch(control, defer, defer + '.also { paused -> window?.let { ' + probe +
+              '.loadCheck(it.targetMs, parameters.bufferedDurationUs, paused) } }')
+    if sys.argv[2] == 'r6-tail' or (sys.argv[2] == 'r6-early' and sys.argv[1] == 'after'):
         decision = 'return current.growth.canStart(time, parameters.bufferedDurationUs)'
         patch(base+'ui/screen/SeekLoadControl.kt', decision, decision +
               '.also { if (it) ' + probe + '.earlyStart(current.targetMs, parameters.bufferedDurationUs) }')

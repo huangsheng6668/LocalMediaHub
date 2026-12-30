@@ -34,17 +34,17 @@ def packet_bounds(video, row):
         if end > last + 128 * 1024:
             last = end
             check = high
-    if high is None:
-        raise ValueError("no full packet in prefix")
+    # A target can cross the next GOP and have no replay at all. Preserve
+    # the cold sample and its byte deficit, with no inferred cache PTS.
     # The host paces 16 KiB writes after a 180 ms wait at 500 bytes/ms.
     def paced(lead):
         missing = max(0, required(lead) - replay)
-        return 180 + math.ceil(missing / 16_384) * 16_384 / 500 if missing else 0
+        return round(180 + math.ceil(missing / 16_384) * 16_384 / 500, 3) if missing else 0
 
     before = sum(pts < target for _, pts, _ in samples)
 
     return dict(covered_B=covered, keyframe_ms=round(samples[0][1] / 1_000),
-                max_pts_minus_target_ms=round((high - target) / 1_000),
+                max_pts_minus_target_ms=None if high is None else round((high - target) / 1_000),
                 checkpoint_ahead_ms=None if check is None else round((check - target) / 1_000),
                 gap_to_target_B=max(0, required(0) - covered),
                 gap_to_250ms_B=max(0, required(250) - covered), samples_before_target=before,
@@ -76,7 +76,7 @@ def main():
             out.update(packet_bounds(video, row))
             for horizon in (1200, 900):
                 value = None
-                if (row["version"], row["gesture"]) == ("1.6.8", "9") and row["play_ms"]:
+                if row["gesture"] == "9" and row["play_ms"] and out["checkpoint_ahead_ms"] is not None:
                     value = first_load(out["checkpoint_ahead_ms"], int(row["play_ms"]), horizon)
                 out[f"model_reload_{horizon}_ms"] = value
             if writer is None:

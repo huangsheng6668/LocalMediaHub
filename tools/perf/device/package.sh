@@ -7,6 +7,7 @@ case "$LMH_COMPARE" in
     r5-r6) out="$PWD/../../../.cache/r6" ;;
     r6-followup) out="$PWD/../../../.cache/r6b" ;;
     r6-recovery) out="$PWD/../../../.cache/r6c" ;;
+    r6-tail) out="$PWD/../../../.cache/r6g" ;;
     r6-early) out="$PWD/../../../.cache/r6f" ;;
     r6-budget) out="$PWD/../../../.cache/r6e" ;;
     r6-reuse) out="$PWD/../../../.cache/r6d" ;;
@@ -41,6 +42,7 @@ versions = {
     "r5-r6": ("1.6.3", "1.6.4"),
     "r6-followup": ("1.6.4", "1.6.5"),
     "r6-recovery": ("1.6.5", "1.6.6"),
+    "r6-tail": ("1.6.9", "1.6.10"),
     "r6-early": ("1.6.8", "1.6.9"),
     "r6-budget": ("1.6.7", "1.6.8"),
     "r6-reuse": ("1.6.6", "1.6.7"),
@@ -55,21 +57,25 @@ for variant, version in zip(("before", "after"), versions):
         markers = {b'seek-applied', b'drag-up'}
         if comparison != "r5-r6":
             markers.update({b'frameStages', b'dragHz'})
-        if comparison in ("r6-recovery", "r6-reuse", "r6-budget", "r6-early"):
+        if comparison in ("r6-recovery", "r6-reuse", "r6-budget", "r6-early", "r6-tail"):
             markers.update({b'badgeDrawMS', b'sourceReads'})
         if version != '1.6.3':
             markers.add(b'SeekRangeDataSource;')
-        if comparison in ('r6-reuse', 'r6-budget', 'r6-early'):
+        if comparison in ('r6-reuse', 'r6-budget', 'r6-early', 'r6-tail'):
             markers.add(b'rangeEvents')
-        if version in ('1.6.5', '1.6.6', '1.6.7', '1.6.8', '1.6.9'):
+        if version in ('1.6.5', '1.6.6', '1.6.7', '1.6.8', '1.6.9', '1.6.10'):
             markers.add(b'PlaybackSources;')
-        if version in ('1.6.6', '1.6.7', '1.6.8', '1.6.9'):
+        if version in ('1.6.6', '1.6.7', '1.6.8', '1.6.9', '1.6.10'):
             markers.add(b'validatedAt')
         if version == '1.6.7':
             markers.add(b'replayStart')
-        if comparison == 'r6-early':
+        if comparison in ('r6-early', 'r6-tail'):
             markers.update({b'framePipeline', b'earlyStarts', b'drag-return'})
-        if version == '1.6.9':
+        if comparison == 'r6-tail':
+            markers.update({b'startChecks', b'loadChecks'})
+        if version == '1.6.10':
+            markers.update({b'DirectTransfer;', b'cancelInterrupted', b'SeekSessionPlayer;'})
+        if version in ('1.6.9', '1.6.10'):
             markers.update({b'SeekBufferGrowth;', b'cadenceMs'})
         if version == '1.6.8':
             markers.update({b'retryHead', b'previousWasRapid'})

@@ -79,17 +79,22 @@ func TestReleaseReadsCountOnlyPreviouslyFetchedBytes(t *testing.T) {
 }
 
 func TestReleaseFrameBoundaries(t *testing.T) {
-	r := releaseFrames(trace{
+	r, halves := releaseFrames(trace{
 		Events: [][]any{{18480.0, "drag-up"}, {18500.0, "drag-up"}, {19400.0, "drag-up"}},
 		Frames: [][]int64{
 			{18479, 99, 1}, {18480, 0, 1}, {18480, 8, 8}, // same ms, valid duration
-			{18500, 15, 10}, {18549, 20, -1}, {18550, 99, 1},
+			{18500, 15, 10}, {18549, 20, -1}, {18550, 99, 1}, {18600, 111, 1},
 			{19401, 1, 10}, {19401, 2, 10}, {19402, 99, 10},
+			{19499, 3, -1}, {19500, 111, 1},
 		},
 	})
 	if !slices.Equal(r[0].times, []int64{8, 15, 1}) || r[0].OverBudget != 1 || r[0].WithBudget != 3 ||
 		!slices.Equal(r[1].times, []int64{20, 2}) || r[1].WithBudget != 1 {
 		t.Fatalf("unexpected callbacks %+v", r)
+	}
+	if !slices.Equal(halves[0].times, []int64{8, 15, 20, 1, 2, 99}) || halves[0].OverBudget != 2 ||
+		!slices.Equal(halves[1].times, []int64{99, 3}) || halves[1].WithBudget != 1 {
+		t.Fatalf("unexpected windows %+v", halves)
 	}
 }
 
@@ -121,6 +126,10 @@ func TestReleaseReportSkipsLostPairsAndWrongTargets(t *testing.T) {
 		"| 第 1 个 | 1.6.6 | 1/10 | 12.000 | 12.000 | 12.000 | 12.000 | 1/1（100.00%） |",
 		"| 第 2 个 | 1.6.6 | 0/10 | — | — | — | — | — |",
 		"| 第 2 个 | 1.6.7 | 1/10 | 18.000 | 18.000 | 18.000 | 18.000 | — |",
+		"| [0, 50) | 1.6.7 | 2 | 1/1（100.00%） | 18.000 | 18.000 |",
+		"| [50, 100) | 1.6.6 | 1 | 1/1（100.00%） | 99.000 | 99.000 |",
+		"| [50, 100) | 1.6.7 | 0 | — | — | — |",
+		"| [0, 100) | 1.6.6 | 2 | 2/2（100.00%） | 99.000 | 99.000 |",
 		"| 6 | 0 | — | — | — | — | — |",
 	} {
 		if !strings.Contains(out.String(), want) {

@@ -240,9 +240,12 @@ type trace struct {
 	API       int
 	RefreshHz float64
 	Frames    [][]int64
+	// Empty check arrays mean the probe ran but observed no decisions.
+	EarlyStarts [][]int64 `json:"earlyStarts"`
+	StartChecks [][]int64 `json:"startChecks"`
+	LoadChecks  [][]int64 `json:"loadChecks"`
 	// Optional parallel arrays from the follow-up probe. Keep nanoseconds,
 	// including the platform's -1 sentinel for unavailable GPU metrics.
-	EarlyStarts   [][]int64 `json:"earlyStarts"`
 	FramePipeline [][]int64 `json:",omitempty"`
 	FrameStages   [][]int64 `json:",omitempty"`
 	DragHz        []float64 `json:",omitempty"`
@@ -313,6 +316,10 @@ type gestureResult struct {
 	untilDownMS int64
 	beforeDown  recovery
 	advancing   bool
+	// From the first matching playing callback until the next release or end.
+	observedMS   int64
+	rebuffered   bool
+	earlyMatched bool
 }
 
 type summary struct {
@@ -355,6 +362,8 @@ func versionNames(id string) ([2]string, bool) {
 		return [2]string{"1.6.7", "1.6.8"}, true
 	case "r6-early":
 		return [2]string{"1.6.8", "1.6.9"}, true
+	case "r6-tail":
+		return [2]string{"1.6.9", "1.6.10"}, true
 	case "r6-reuse":
 		return [2]string{"1.6.6", "1.6.7"}, true
 	case "r6-followup":
@@ -391,6 +400,16 @@ func summarize(t trace) (summary, error) {
 	for _, row := range t.EarlyStarts {
 		if len(row) != 3 || row[0] < 0 || row[1] < 0 || row[2] < 0 {
 			return summary{}, errors.New("invalid early start")
+		}
+	}
+	for _, row := range t.StartChecks {
+		if len(row) != 4 || row[0] < 0 || row[1] < 0 || row[2] < 0 || row[3] < 0 {
+			return summary{}, errors.New("invalid start check")
+		}
+	}
+	for _, row := range t.LoadChecks {
+		if len(row) != 4 || row[0] < 0 || row[1] < 0 || row[2] < 0 || row[3] < 0 || row[3] > 1 {
+			return summary{}, errors.New("invalid load check")
 		}
 	}
 	if len(t.FramePipeline) > 0 {
@@ -448,6 +467,17 @@ func summarize(t trace) (summary, error) {
 			if s.FromRelease.PlayingMS != nil {
 				g.PlayingMS = s.FromRelease.PlayingMS
 				s.GestureRecoveries++
+				playedAt := up + *g.PlayingMS
+				g.observedMS = at - playedAt
+				// The playback thread can grant a start before the UI
+				// thread receives seek-applied. Use the same release and
+				// exact applied target, and count each recovery only once.
+				for _, grant := range t.EarlyStarts {
+					if grant[0] >= up && grant[0] <= playedAt && grant[0] < at && grant[1] == landed {
+						g.earlyMatched = true
+						break
+					}
+				}
 			} else if uninterrupted && pos > landed && pos <= landed+(at-applied)+100 {
 				s.GestureRecoveries++
 				g.Continuous = true
@@ -484,6 +514,9 @@ func summarize(t trace) (summary, error) {
 			}
 		case "state-1", "state-2", "state-4":
 			ready = false
+			if kind == "state-2" && up > 0 && applied > 0 && s.FromRelease.PlayingMS != nil {
+				s.Gestures[len(s.Gestures)-1].rebuffered = true
+			}
 			if kind == "state-2" && at >= frameStartMS && at < frameEndMS {
 				buffering = append(buffering, at)
 				if bufferStart == 0 {

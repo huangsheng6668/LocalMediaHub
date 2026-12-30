@@ -37,6 +37,32 @@ object BenchProbe {
     private val ranges = ArrayList<JSONArray>()
     private val earlyStarts = ArrayList<JSONArray>()
 
+    // Playback-thread probes, enabled only in the two r6-tail APKs. Record
+    // changes, not every 10 ms poll. Keep the extra work and output bounded.
+    private val starts = ArrayList<LongArray>()
+    private val loads = ArrayList<LongArray>()
+
+    fun startCheck(targetMs: Long, positionUs: Long, bufferedUs: Long) {
+        if (targetMs < 0 || positionUs < 0 || bufferedUs < 0) return
+        synchronized(starts) {
+            val last = starts.lastOrNull()
+            if (starts.size < 256 && (last == null || last[1] != targetMs || last[3] != bufferedUs)) {
+                starts.add(longArrayOf(SystemClock.elapsedRealtime() - epoch, targetMs, positionUs, bufferedUs))
+            }
+        }
+    }
+
+    fun loadCheck(targetMs: Long, bufferedUs: Long, defer: Boolean) {
+        if (targetMs < 0 || bufferedUs < 0) return
+        val paused = if (defer) 1L else 0L
+        synchronized(loads) {
+            val last = loads.lastOrNull()
+            if (loads.size < 256 && (last == null || last[1] != targetMs || last[3] != paused)) {
+                loads.add(longArrayOf(SystemClock.elapsedRealtime() - epoch, targetMs, bufferedUs, paused))
+            }
+        }
+    }
+
     // Called on the playback thread only if the conditional start was granted.
     fun earlyStart(targetMs: Long, bufferedUs: Long) {
         val row = JSONArray().put(SystemClock.elapsedRealtime() - epoch).put(targetMs).put(bufferedUs)
@@ -80,6 +106,8 @@ object BenchProbe {
         synchronized(reads) { reads.clear() }
         synchronized(ranges) { ranges.clear() }
         synchronized(earlyStarts) { earlyStarts.clear() }
+        synchronized(starts) { starts.clear() }
+        synchronized(loads) { loads.clear() }
         fun elapsed() = SystemClock.elapsedRealtime() - start
         val events = JSONArray()
         val frames = JSONArray()
@@ -182,7 +210,11 @@ object BenchProbe {
             }
             if (diagnostics) result.put("rangeEvents", synchronized(ranges) { JSONArray(ranges) })
             result.put("earlyStarts", synchronized(earlyStarts) { JSONArray(earlyStarts) })
+            val startChecks = synchronized(starts) { starts.toList() }
+            val loadChecks = synchronized(loads) { loads.toList() }
             background.post {
+                if (startChecks.isNotEmpty()) result.put("startChecks", JSONArray(startChecks))
+                if (loadChecks.isNotEmpty()) result.put("loadChecks", JSONArray(loadChecks))
                 val output = File(activity.filesDir, "frames.json")
                 val temp = File(activity.filesDir, "frames.tmp")
                 temp.writeText(result.put("frames", frames).put("frameStages", stages)

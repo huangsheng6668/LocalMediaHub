@@ -90,6 +90,7 @@ func writeGestureTable(w io.Writer, pairs [][2]*summary, versions [2]string) {
 	}
 	if len(pairs[0][0].Gestures) == 10 {
 		writeEarlyRecovery(w, pairs, versions)
+		writeRebuffering(w, pairs, versions)
 		writeGestureTails(w, pairs, versions)
 		writeReleaseFrames(w, pairs, versions)
 		writeRounds(w, pairs, versions)
@@ -100,6 +101,7 @@ type roundDetail struct {
 	round, missing int
 	badge          frameSummary
 	release        [2]frameSummary
+	releaseHalves  [2]frameSummary
 	reads          [10]releaseBytes
 	diagnostics    bool
 	closes         []int64
@@ -132,7 +134,7 @@ func describeRound(round int, t trace) roundDetail {
 	if t.Missing != 0 {
 		return d
 	}
-	d.release = releaseFrames(t)
+	d.release, d.releaseHalves = releaseFrames(t)
 	j := 0
 	for i, at := range t.BadgeDrawMS {
 		if at < frameStartMS || at >= frameEndMS {
@@ -354,11 +356,7 @@ func writeBrief(w io.Writer, runs [2]map[int]*summary, pairs [][2]*summary, vers
 				continue
 			}
 			f.finish()
-			ratio := "—"
-			if f.WithBudget > 0 {
-				ratio = fmt.Sprintf("%d/%d（%.2f%%）", f.OverBudget, f.WithBudget, 100*float64(f.OverBudget)/float64(f.WithBudget))
-			}
-			fmt.Fprintf(w, "| %s | %s | %d | %.3f | %.3f | %.3f | %s |\n", []string{"交互", "尖峰", "缓冲"}[i], version, f.Frames, f.P95MS, f.P99MS, f.MaxMS, ratio)
+			fmt.Fprintf(w, "| %s | %s | %d | %.3f | %.3f | %.3f | %s |\n", []string{"交互", "尖峰", "缓冲"}[i], version, f.Frames, f.P95MS, f.P99MS, f.MaxMS, f.budgetRatio())
 		}
 	}
 }
