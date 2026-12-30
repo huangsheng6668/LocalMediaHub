@@ -569,3 +569,29 @@ func TestRecoveryRowsKeepMissingAndContinuousSeparate(t *testing.T) {
 		t.Fatal("unobserved releases printed")
 	}
 }
+
+func TestInterruptionSpansGesturesAndCountsOnlyClosedInteractiveSources(t *testing.T) {
+	s := gestureFixture("before")
+	s.Trace.SourceReads = [][]int64{{6000, 70, 150, 0}, {18000, 200, 1200, 32}, {19500, 80, 0, 2000}, {27000, 90, 500, 0}}
+	var events [][]any
+	for _, event := range s.Trace.Events {
+		events = append(events, event)
+		switch event[0].(float64) {
+		case 18495:
+			events = append(events, []any{18500.0, "state-2", 40030.0})
+		case 19395:
+			events = append(events, []any{19400.0, "state-3", 56030.0})
+		}
+	}
+	s.Trace.Events = append(events, []any{26596.0, "state-2", 56030.0}, []any{27100.0, "state-3", 56030.0},
+		[]any{27125.0, "playing", 56056.0}, []any{29000.0, "end", 57931.0})
+	m, err := summarize(s.Trace)
+	if err != nil || m.FirstBufferMS == nil || *m.FirstBufferMS != 900 || *m.BufferSumMS != 1404 ||
+		*m.ClosedSources != 2 || *m.NetworkBytes != 1200 || *m.ReplayBytes != 2032 {
+		t.Fatal(m, err)
+	}
+	s.Trace.SourceReads = [][]int64{{6000, 20}}
+	if _, err = summarize(s.Trace); err == nil {
+		t.Fatal("incomplete source record accepted")
+	}
+}

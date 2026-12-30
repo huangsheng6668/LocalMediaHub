@@ -14,6 +14,8 @@ type measurement struct {
 var measurements = []measurement{
 	{"first frame", "起播首帧", func(m *summary) *int64 { return m.FirstFrameMS }},
 	{"initial seek READY", "单次定位到 READY", func(m *summary) *int64 { return m.SeekReadyMS }},
+	{"first UI buffer", "交互期首段缓冲", func(m *summary) *int64 { return m.FirstBufferMS }},
+	{"total UI buffering", "交互期累计缓冲", func(m *summary) *int64 { return m.BufferSumMS }},
 	{"last release->commit", "松手到提交", func(m *summary) *int64 { return m.LastCommitMS }},
 	{"release->frame", "松手到首帧", func(m *summary) *int64 { return m.FromRelease.FrameMS }},
 	{"release->READY", "松手到 READY", func(m *summary) *int64 { return m.FromRelease.ReadyMS }},
@@ -25,6 +27,9 @@ var measurements = []measurement{
 	{"host repeat Ranges", "其中重复 Range（次）", func(m *summary) *int64 { return m.RepeatedRanges }},
 	{"host bytes written", "续传后已写出（字节）", func(m *summary) *int64 { return m.LaterBytes }},
 	{"host open requests", "其中未结束请求（条）", func(m *summary) *int64 { return m.OpenRequests }},
+	{"closed sources", "交互期打开且已关闭的原画区间（个）", func(m *summary) *int64 { return m.ClosedSources }},
+	{"network delivered", "上述区间从网络读取（字节）", func(m *summary) *int64 { return m.NetworkBytes }},
+	{"cache delivered", "上述区间从内存复用（字节）", func(m *summary) *int64 { return m.ReplayBytes }},
 	{"badge draws", "缓冲提示实际出现（全程，次）", func(m *summary) *int64 { return m.BadgeDraws }},
 	{"badge draws in UI", "其中交互窗口内（次）", func(m *summary) *int64 { return m.InteractiveDraws }},
 }
@@ -141,6 +146,7 @@ func writeBrief(w io.Writer, runs [2]map[int]*summary, pairs [][2]*summary, vers
 	}
 	fmt.Fprintln(w, "\n持续播放表示提交后始终保持就绪和播放状态且位置继续前进。没有回调时用“—”表示缺少配对数据。缓冲提示按每次首次实际绘制计数，旧记录未采样时显示“—”。")
 	fmt.Fprintln(w, "\n请求和写出字节按电脑时间统计，排除故障结束后的首个续传请求。未结束请求仅计导出时已写出的部分。旧记录未保留在途字节时不比较写出量。")
+	fmt.Fprintln(w, "\n缓冲从交互期内的 BUFFERING 计至 READY，可能跨多次定位。原画区间仅含已关闭的有效读取，电脑端写出量包含未结束请求的快照。两者相减无法得到浪费的流量。")
 	fmt.Fprintln(w, "\n## 交互帧\n\n合并有效配对的 UI 帧。交互窗口为第 18 至 27 秒，尖峰窗口为每次拖动开始后 240 至 400 毫秒，缓冲窗口为交互期间进入缓冲后 300 至 450 毫秒（含已恢复的帧）。均不含右端点。超预算按逐帧期限计算，缺失时按刷新周期估算。")
 	if len(pairs) == 0 {
 		fmt.Fprintln(w, "\n没有有效配对，无法比较。")

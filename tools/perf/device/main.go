@@ -279,14 +279,16 @@ type gestureResult struct {
 }
 
 type summary struct {
-	Gestures                             []gestureResult `json:",omitempty"`
-	BadgeDraws, InteractiveDraws         *int64
-	LaterBytes, OpenRequests             *int64
-	currentProbe                         bool
-	dragHz                               []float64
-	endHz                                float64
-	BufferWindow                         frameSummary
-	GestureRecoveries, GestureContinuous int
+	Gestures                                 []gestureResult `json:",omitempty"`
+	BadgeDraws, InteractiveDraws             *int64
+	ClosedSources, NetworkBytes, ReplayBytes *int64
+	FirstBufferMS, BufferSumMS               *int64
+	LaterBytes, OpenRequests                 *int64
+	currentProbe                             bool
+	dragHz                                   []float64
+	endHz                                    float64
+	BufferWindow                             frameSummary
+	GestureRecoveries, GestureContinuous     int
 	frameSummary
 	Spike                                                frameSummary
 	FirstFrameMS, SeekReadyMS                            *int64
@@ -351,7 +353,7 @@ func summarize(t trace) (summary, error) {
 		}
 	}
 	var starts, buffering []int64
-	var last, seek, up, target, applied, landed int64
+	var last, seek, up, target, applied, landed, bufferStart, bufferSum int64
 	var ready, playing, uninterrupted, ended, dragging bool
 	resetGesture := func() {
 		up, applied = 0, 0
@@ -401,6 +403,14 @@ func summarize(t trace) (summary, error) {
 			seek = at
 		case "state-3":
 			ready = true
+			if bufferStart != 0 {
+				duration := at - bufferStart
+				if s.FirstBufferMS == nil {
+					s.FirstBufferMS = &duration
+				}
+				bufferSum += duration
+				bufferStart = 0
+			}
 			if seek > 0 && at < frameStartMS && s.SeekReadyMS == nil && pos >= 47900 && pos <= 48100 {
 				elapsed := at - seek
 				s.SeekReadyMS = &elapsed
@@ -409,6 +419,9 @@ func summarize(t trace) (summary, error) {
 			ready = false
 			if kind == "state-2" && at >= frameStartMS && at < frameEndMS {
 				buffering = append(buffering, at)
+				if bufferStart == 0 {
+					bufferStart = at
+				}
 			}
 		case "playing":
 			playing = true
@@ -492,6 +505,25 @@ func summarize(t trace) (summary, error) {
 	}
 	if !ended || last < frameEndMS {
 		return summary{}, errors.New("missing end of measurement")
+	}
+	if bufferStart == 0 {
+		s.BufferSumMS = &bufferSum
+	}
+	// Only closed intervals with a validated direct response can be
+	// attributed to the player. Never subtract these from host snapshots.
+	for _, row := range t.SourceReads {
+		if len(row) != 4 || row[0] < 0 || row[0] > last || row[1] < 0 || row[2] < 0 || row[3] < 0 {
+			return summary{}, errors.New("invalid closed source interval")
+		}
+		if row[0] < frameStartMS || row[0] >= frameEndMS {
+			continue
+		}
+		if s.ClosedSources == nil {
+			s.ClosedSources, s.NetworkBytes, s.ReplayBytes = new(int64), new(int64), new(int64)
+		}
+		*s.ClosedSources++
+		*s.NetworkBytes += row[2]
+		*s.ReplayBytes += row[3]
 	}
 	if t.BadgeDrawMS != nil {
 		count := int64(len(t.BadgeDrawMS))

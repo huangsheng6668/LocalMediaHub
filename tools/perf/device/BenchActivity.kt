@@ -28,6 +28,24 @@ class BenchActivity : Activity() {
 // of decoded video buffers, which are presented on a separate surface.
 @androidx.media3.common.util.UnstableApi
 object BenchProbe {
+    private const val recovery = false
+    @Volatile private var epoch = 0L
+    private val badgeDraws = ArrayList<Long>()
+    private var badgeVisible = false
+    private val reads = ArrayList<JSONArray>()
+
+    fun badge(visible: Boolean) {
+        if (visible && !badgeVisible) badgeDraws.add(SystemClock.elapsedRealtime() - epoch)
+        badgeVisible = visible
+    }
+
+    // Record once per closed validated interval, never on the read hot path.
+    fun closed(opened: Long, first: Long, upstream: Long, end: Long) {
+        val split = if (upstream < 0) end else upstream
+        val row = JSONArray().put(opened - epoch).put(first).put(end - split).put(split - first)
+        synchronized(reads) { reads.add(row) }
+    }
+
     fun install(context: Context, player: ExoPlayer) {
         var host = context
         while (host is ContextWrapper && host !is Activity) host = host.baseContext
@@ -39,6 +57,10 @@ object BenchProbe {
         val background = Handler(worker.looper)
         val main = Handler(Looper.getMainLooper())
         val start = SystemClock.elapsedRealtime()
+        epoch = start
+        badgeVisible = false
+        badgeDraws.clear()
+        synchronized(reads) { reads.clear() }
         fun elapsed() = SystemClock.elapsedRealtime() - start
         val events = JSONArray()
         val frames = JSONArray()
@@ -126,6 +148,10 @@ object BenchProbe {
                 .put("rendered", counters?.renderedOutputBufferCount).put("dropped", counters?.droppedBufferCount)
                 .put("dragHz", dragHz)
                 .put("api", Build.VERSION.SDK_INT).put("package", context.packageName)
+            if (recovery) {
+                result.put("badgeDrawMS", JSONArray(badgeDraws))
+                    .put("sourceReads", synchronized(reads) { JSONArray(reads) })
+            }
             background.post {
                 val output = File(activity.filesDir, "frames.json")
                 val temp = File(activity.filesDir, "frames.tmp")

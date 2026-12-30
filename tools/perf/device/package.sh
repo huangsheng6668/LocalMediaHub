@@ -6,6 +6,7 @@ export LMH_COMPARE=${LMH_COMPARE:-r5-r6}
 case "$LMH_COMPARE" in
     r5-r6) out="$PWD/../../../.cache/r6" ;;
     r6-followup) out="$PWD/../../../.cache/r6b" ;;
+    r6-recovery) out="$PWD/../../../.cache/r6c" ;;
     *) echo 'Unknown LMH_COMPARE' >&2; exit 2 ;;
 esac
 kit="$out/device-kit"
@@ -32,8 +33,12 @@ from zipfile import ZipFile, ZIP_DEFLATED
 files = ['README.md', 'run.cmd', 'run.sh', 'device-test.exe', 'device-test-linux',
          'device-test-macos', 'device-test-macos-arm64', 'movie.mp4', 'before.apk', 'after.apk']
 # Refuse stale probes and production APKs, even if an APK was renamed.
-followup = os.environ["LMH_COMPARE"] == "r6-followup"
-versions = ("1.6.4", "1.6.5") if followup else ("1.6.3", "1.6.4")
+comparison = os.environ["LMH_COMPARE"]
+versions = {
+    "r5-r6": ("1.6.3", "1.6.4"),
+    "r6-followup": ("1.6.4", "1.6.5"),
+    "r6-recovery": ("1.6.5", "1.6.6"),
+}[comparison]
 for variant, version in zip(("before", "after"), versions):
     with ZipFile(variant + '.apk') as apk:
         app = 'com.juziss.localmediahub.measure.' + variant
@@ -42,12 +47,16 @@ for variant, version in zip(("before", "after"), versions):
             if not any(marker.encode(codec) in manifest for codec in ('utf-8', 'utf-16-le')):
                 raise SystemExit('Wrong APK for ' + variant + ', expected ' + marker)
         markers = {b'seek-applied', b'drag-up'}
-        if followup:
+        if comparison != "r5-r6":
             markers.update({b'frameStages', b'dragHz'})
+        if comparison == "r6-recovery":
+            markers.update({b'badgeDrawMS', b'sourceReads'})
         if version != '1.6.3':
             markers.add(b'SeekRangeDataSource;')
-        if version == '1.6.5':
+        if version in ('1.6.5', '1.6.6'):
             markers.add(b'PlaybackSources;')
+        if version == '1.6.6':
+            markers.add(b'validatedAt')
         for item in apk.namelist():
             if item.endswith('.dex'):
                 data = apk.read(item)
@@ -60,7 +69,7 @@ readme = Path("README.md")
 readme.write_text("**本包版本**  before " + versions[0] + " → after " + versions[1] +
                   "\n\n" + readme.read_text(encoding="utf-8"), encoding="utf-8")
 Path('SHA256SUMS').write_text(''.join(map(checksum, files)))
-folder = 'LocalMediaHub-Android-' + ('1.6.4-1.6.5' if followup else 'R5-R6')
+folder = 'LocalMediaHub-Android-' + ('R5-R6' if comparison == 'r5-r6' else '-'.join(versions))
 name = '../' + folder + '.zip'
 with ZipFile(name, 'w', ZIP_DEFLATED, compresslevel=2) as z:
     for item in files + ['SHA256SUMS']:

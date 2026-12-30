@@ -1,6 +1,6 @@
 # Android 同机对比
 
-每个压缩包包含两个独立调试 APK、84 秒无声合成视频及电脑端程序。第五轮与第六轮包比较 1.6.3 → 1.6.4。后续复测包比较 1.6.4 → 1.6.5。before 为旧版，after 为新版。仅供本地测试，请勿对外分发。无需编译、配置媒体库或另装 FFmpeg。
+每个压缩包包含两个独立调试 APK、84 秒无声合成视频及电脑端程序。第五轮与第六轮包比较 1.6.3 → 1.6.4。后续两次复测分别比较 1.6.4 → 1.6.5、1.6.5 → 1.6.6。before 为旧版，after 为新版。仅供本地测试，请勿对外分发。无需编译、配置媒体库或另装 FFmpeg。
 
 ## 一键运行
 
@@ -31,6 +31,13 @@
 - 新探针将各次按下时的刷新率快照记入 DragHz，RefreshHz 为末尾快照。建议在相同的电源、温度、屏幕刷新率模式下对照，保留原始 JSON，勿将一次快照当作全程的实际频率。
 - FrameStages 按 Frames 相同顺序记录布局测量、绘制、同步和 GPU 四个分项的纳秒耗时。负值表示不可用。不要将四项相加当作总耗时。UI 窗口帧与解码器渲染的视频帧分开统计。
 
+### 1.6.5 与 1.6.6 复测包
+
+- 优先查看逐次松手表，尤其是第 1、2、6、8 和 10 次。两版各自按收到播放回调的样本计算中位数。未恢复的次数计入分母，持续播放另计。首段缓冲可能跨多次定位，不代表第一笔定位耗时。累计缓冲按交互窗口内每次进入缓冲到就绪求和，可能跨出窗口。
+- 两个独立测试包都在实际绘制处记录提示从隐藏到可见的手机时间 `Trace.badgeDrawMS`。这比单看缓冲 300 ms 后的固定窗口更接近绘制时机。它记录的是绘制调用，无法直接判断屏幕呈现时刻。空数组表示一次也没有，旧探针缺失时不可比较。
+- `Trace.SourceReads` 每行依次为打开时刻（手机毫秒）、起始文件偏移、向上游读取的字节和复用的内存字节。仅保存已关闭且通过校验的原画区间。交互期汇总按打开时刻筛选，未结束的播放请求和首次从零读取均不计入。未记录文件名或凭证。播放器读到的数据可能只是预读，不能直接换算成实际观看量。
+- 电脑端 `Requests` 包含未结束的写入快照，计时起点、统计范围和客户端均不同。请求数、写入量及重复覆盖的文件区间应分开看。只对比同一包内的前后版本。
+
 ## 隔离和故障排查
 
 仅绑定电脑回环地址，手机 tcp:19765 转发到电脑随机端口。不上传数据，不要求 root、开放公网端口或修改系统设置。只在测试窗口内分发手势。测试包名是 `com.juziss.localmediahub.measure.before` 和 `com.juziss.localmediahub.measure.after`。预检遇到同名包或已被占用的转发会停止。工具通过 run-as 读取测试包私有记录，正常退出或 Ctrl+C 时尝试卸载本次安装的测试包，移除本次转发。正式应用及其数据保持不变。
@@ -39,13 +46,13 @@
 
 ## 从仓库重建
 
-需要项目的 Android、Rust 和 NDK 构建环境，另需 Bash、Go 1.22+、Python 3 和带 libx264 的 FFmpeg。脚本从 Git 归档取出隔离工程，仅对临时工程插入采样代码。以下命令产生 `.cache/r6b/LocalMediaHub-Android-1.6.4-1.6.5.zip`。两版播放器分别取自 5cc492a 和 433a163，需要本地保留这两个提交。
+需要项目的 Android、Rust 和 NDK 构建环境，另需 Bash、Go 1.22+、Python 3 和带 libx264 的 FFmpeg。脚本从 Git 归档取出隔离工程，仅对临时工程插入采样代码。以下命令产生 `.cache/r6c/LocalMediaHub-Android-1.6.5-1.6.6.zip`。两版播放器分别取自 4414eb0 和 81dddaf，需要本地保留这两个提交。
 
 ```sh
-export LMH_COMPARE=r6-followup
+export LMH_COMPARE=r6-recovery
 bash tools/perf/device/build.sh before
 bash tools/perf/device/build.sh after
 bash tools/perf/device/package.sh
 ```
 
-将首行改为 `export LMH_COMPARE=r5-r6` 可用同一新版探针复建 1.6.3 与 1.6.4 的对照包，版本分别固定在 ceae000 与 5cc492a。产物在 `.cache/r6/LocalMediaHub-Android-R5-R6.zip`。
+将首行改为 `export LMH_COMPARE=r6-followup` 可复建 1.6.4 与 1.6.5 的对照包，代码版本为 5cc492a 和 433a163。使用 `export LMH_COMPARE=r5-r6` 可用同一新版探针复建 1.6.3 与 1.6.4 的对照包，版本分别固定在 ceae000 与 5cc492a。产物在 `.cache/r6/LocalMediaHub-Android-R5-R6.zip`。
