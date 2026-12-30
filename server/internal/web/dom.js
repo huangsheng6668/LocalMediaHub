@@ -94,6 +94,10 @@ export const elements = {
     videoSpeedMenu: document.getElementById('video-speed-menu'),
 
     modalImagePreview: document.getElementById('modal-image-preview'),
+    lightboxPosition: document.getElementById('lightbox-position'),
+    lightboxState: document.getElementById('lightbox-state'),
+    btnImageRetry: document.getElementById('btn-image-retry'),
+    lightboxZoom: document.getElementById('lightbox-zoom'),
     lightboxImg: document.getElementById('lightbox-img'),
     lightboxCaption: document.getElementById('lightbox-caption'),
     btnImagePrev: document.getElementById('btn-image-prev'),

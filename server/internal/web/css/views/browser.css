@@ -434,3 +434,84 @@ button.crumb:hover {
 #card-status-menu .status-menu__item:hover { background-color: var(--surface-hover); }
 
 
+
+/* View selection only changes the grid's presentation, keeping the same
+   cards, scroll anchors and event handlers in both layouts. */
+.browser-summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+.browser-summary button {
+    font: inherit;
+    background: transparent;
+    color: var(--accent-text);
+    border: 0;
+    cursor: pointer;
+    padding: 0;
+}
+#btn-clear-filters { min-height: 36px; }
+#btn-clear-filters:hover { text-decoration: underline; }
+#browser-layout {
+    margin-left: auto;
+    display: flex;
+    background: var(--surface-hover);
+    border-radius: var(--radius-md);
+    padding: 3px;
+}
+#browser-layout button {
+    display: grid;
+    place-items: center;
+    color: var(--text-secondary);
+    width: 40px;
+    height: 32px;
+    border-radius: var(--radius-sm);
+}
+#browser-layout [aria-pressed="true"] {
+    color: var(--accent-text);
+    background: var(--surface-card);
+    box-shadow: var(--shadow-sm);
+}
+.media-card:focus-within .card-actions-overlay,
+.media-card:has(.fav-btn.active) .card-actions-overlay { opacity: 1; }
+.browser-grid.browser-list-view {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+}
+.browser-list-view .media-card {
+    flex-direction: row;
+    align-items: center;
+    padding: 8px;
+    contain-intrinsic-size: auto 56px;
+}
+.browser-list-view .card-details { min-width: 0; padding: 0 12px; }
+.browser-list-view .card-title { height: auto; white-space: nowrap; display: block; font-size: 14px; }
+.browser-list-view .card-meta { justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+.browser-list-view .card-preview { width: 64px; height: 52px; flex-shrink: 0; border-radius: var(--radius-sm); }
+.browser-list-view .play-button-circle { width: 28px; height: 28px; }
+.browser-list-view .card-actions-overlay {
+    order: 1;
+    opacity: 1;
+    position: static;
+    flex-shrink: 0;
+    gap: 0;
+}
+.browser-list-view .card-action-btn {
+    color: var(--text-secondary);
+    width: 38px;
+    height: 40px;
+    border: none;
+    background: transparent;
+}
+.browser-list-view .card-action-btn:is(:hover, :focus-visible) { background: var(--surface-hover); }
+.browser-list-view .card-action-btn.delete-btn:hover,
+.browser-list-view .fav-btn.active { color: var(--error); }
+@media (max-width: 440px) {
+    .browser-summary { gap: 6px; font-size: 12px; flex-wrap: wrap; }
+    .browser-list-view .card-preview { width: 44px; height: 48px; }
+    .browser-list-view .card-details { padding: 0 8px; }
+    .browser-list-view .card-action-btn { width: 34px; }
+}

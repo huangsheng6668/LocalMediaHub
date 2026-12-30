@@ -173,6 +173,7 @@ export function decorateBrowserList(container) {
             // 用卡片形态匹配会让 Windows 反斜杠路径的目录心形永远点不亮。
             const favPath = favBtn.dataset.path || path;
             favBtn.classList.toggle('active', favSet.has(favPath));
+            favBtn.setAttribute('aria-pressed', String(favSet.has(favPath)));
         }
         if (card.dataset.mediaType === 'text') {
             const meta = card.querySelector('.card-meta');

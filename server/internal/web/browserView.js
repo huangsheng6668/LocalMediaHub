@@ -92,6 +92,7 @@ async function requestListing(url, { loading, failure, retry, search = false }, 
     cancelBrowserNavigation();
     navigation = new AbortController();
     const { signal } = navigation;
+    updateCount();
     shownFiles = [];
     shownFolders = [];
     state.currentFiles = [];
@@ -141,6 +142,7 @@ export function loadRoots() {
 
 function renderRoots(folders) {
     if (!Array.isArray(folders)) throw new Error('Invalid folder list');
+    updateCount(folders.length + ' 个共享目录');
     if (folders.length === 0) {
         // XSS-SAFE: pure-literal template, no interpolation
         elements.browserList.innerHTML = `
@@ -190,6 +192,7 @@ export function loadSystemDrives() {
 
 function renderDrives(drives) {
     if (!Array.isArray(drives)) throw new Error('Invalid drive list');
+    updateCount(drives.length + ' 个系统目录');
     if (!drives.length) {
         elements.browserList.innerHTML = '<div class="browser-status-note">未配置允许浏览的系统目录</div>'; // XSS-SAFE: hardcoded literal
         return;
@@ -286,7 +289,7 @@ function onBrowserListClick(e) {
                 }
                 return;
             }
-            openMedia(targetFile);
+            openMedia(targetFile, shownFiles);
         }
     } else if (action === 'text-open') {
         // Text/ebook open (Task 15): route to the reader view. Tag/delete
@@ -496,7 +499,11 @@ export function renderBrowserList() {
     shownFolders = filtered.folders;
     shownFiles = filtered.files;
 
-    if (shownFolders.length === 0 && shownFiles.length === 0) {
+    const total = shownFolders.length + shownFiles.length;
+    const summary = [shownFolders.length && shownFolders.length + ' 个文件夹', shownFiles.length && shownFiles.length + ' 个文件'].filter(Boolean);
+    updateCount((showingSearch ? '搜索结果 · ' : '') + (summary.join(' · ') || '0 项'));
+
+    if (!total) {
         const msg = (state.favoritesOnly || state.statusFilter != null)
             ? '当前筛选下无匹配内容'
             : showingSearch ? '没有匹配的搜索结果' : '当前目录为空（无媒体文件）';
@@ -504,7 +511,6 @@ export function renderBrowserList() {
         return;
     }
 
-    const total = shownFolders.length + shownFiles.length;
     const anchorIndex = findAnchorIndex(recallScroll(state.currentPath)?.anchorPath);
     const initialCount = computeInitialRenderCount(total, RENDER_FIRST_CHUNK, anchorIndex);
     renderBatch(0, initialCount);
@@ -558,32 +564,74 @@ function triggerBrowserSearch() {
     // XSS-SAFE: dynamic fields (path, query) wrapped in escapeHtml()
     elements.browserBreadcrumbs.innerHTML = `
         <button type="button" class="crumb" data-action="crumb" data-path="${escapeHtml(path)}">返回目录</button>
-        <span class="crumb active">“${escapeHtml(query)}” 的搜索结果</span>
+        <span class="crumb active" data-search>“${escapeHtml(query)}” 的搜索结果</span>
     `;
     return requestListing(url, {
         loading: '正在搜索…', failure: '搜索失败', retry: triggerBrowserSearch, search: true,
     }, showResults);
 }
 
+function updateCount(label = '') {
+    const count = document.getElementById('browser-count');
+    if (count) count.textContent = label;
+    const reset = document.getElementById('btn-clear-filters');
+    if (reset) reset.hidden = !showingResults || !(state.favoritesOnly || state.statusFilter);
+}
+
+function setupLayout(list) {
+    const layout = document.getElementById('browser-layout');
+    if (!layout) return;
+    function select(mode) {
+        list.classList.toggle('browser-list-view', mode === 'list');
+        for (const button of layout.querySelectorAll('button')) {
+            button.setAttribute('aria-pressed', String(button.dataset.layout === mode));
+        }
+    }
+    select(localStorage.getItem('lmh_browser_layout') === 'list' ? 'list' : 'grid');
+    layout.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        select(button.dataset.layout);
+        localStorage.setItem('lmh_browser_layout', button.dataset.layout);
+    });
+}
+
 export function setupBrowserListeners(elements) {
+    setupLayout(elements.browserList);
     initScrollMemory(document.querySelector('.view-container'));
 
     const chipsBox = document.getElementById('browser-filter-chips');
     if (chipsBox) {
+        function refreshChips() {
+            for (const chip of chipsBox.querySelectorAll('.filter-chip')) {
+                const active = chip.id === 'chip-favorites'
+                    ? state.favoritesOnly : state.statusFilter === (chip.dataset.status || null);
+                chip.dataset.active = String(active);
+                chip.setAttribute('aria-pressed', String(active));
+            }
+        }
+        function applyFilters() {
+            refreshChips();
+            clearScrollMemory(state.currentPath);
+            redrawResults();
+        }
+        refreshChips();
+        document.getElementById('btn-clear-filters')?.addEventListener('click', () => {
+            state.favoritesOnly = false;
+            state.statusFilter = null;
+            applyFilters();
+            chipsBox.querySelector('[data-status=""]')?.focus();
+        });
         chipsBox.addEventListener('click', (e) => {
             const chip = e.target.closest('.filter-chip');
             if (!chip) return;
             if (chip.id === 'chip-favorites') {
                 state.favoritesOnly = !state.favoritesOnly;
-                chip.dataset.active = String(state.favoritesOnly);
             } else if (chip.classList.contains('filter-chip--status')) {
                 const val = chip.dataset.status || null;
                 state.statusFilter = state.statusFilter === val ? null : val;
-                chipsBox.querySelectorAll('.filter-chip--status').forEach(c =>
-                    c.dataset.active = String(state.statusFilter === (c.dataset.status || null)));
             }
-            clearScrollMemory(state.currentPath);
-            redrawResults();
+            applyFilters();
         });
     }
 
@@ -614,7 +662,18 @@ export function setupBrowserListeners(elements) {
     // Search Box Listener
     elements?.btnBrowserSearch?.addEventListener('click', triggerBrowserSearch);
     elements?.browserSearchInput?.addEventListener('keydown', (e) => {
+        if (e.isComposing) return;
         if (e.key === 'Enter') triggerBrowserSearch();
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            elements.browserSearchInput.value = '';
+            if (elements.browserBreadcrumbs.querySelector('[data-search]')) browsePath(state.currentPath);
+        }
+    });
+    elements?.browserSearchInput?.addEventListener('search', () => {
+        if (!elements.browserSearchInput.value && elements.browserBreadcrumbs.querySelector('[data-search]')) {
+            browsePath(state.currentPath);
+        }
     });
 
     // Delegated click handling for browser list (folders, files, roots, drives)

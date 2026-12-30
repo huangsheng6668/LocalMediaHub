@@ -1,181 +1,98 @@
-/* from style.css L1458-1627 (lightbox incl. stitch scrollbar) */
-/* Image Preview Lightbox Framework */
+/* The preview always has a dark surround, independent of the library theme. */
 .lightbox-wrapper {
-    max-width: 100vw;
-    max-height: 100vh;
     width: 100vw;
+    max-width: none;
     height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
     border: none;
     border-radius: 0;
-    background-color: rgba(0, 0, 0, 0.95);
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    background: #101112;
+    color: #fff;
     transform: none !important;
 }
-
-.lightbox-close {
-    position: absolute;
-    top: 20px;
-    right: 20px;
-    z-index: 110;
-    color: #ffffff;
-    font-size: 24px;
-}
-
-/* Buttons sit on the near-black scrim: hover = translucent white, not the
-   theme accent (which is invisible-grade on dark backdrops). */
-.lightbox-close:hover {
-    background: rgba(255, 255, 255, 0.12);
-    color: #ffffff;
-}
-
-.lightbox-nav {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    background-color: rgba(0, 0, 0, 0.5);
-    color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
+.lightbox-wrapper [hidden] { display: none !important; }
+.lightbox-header, .lightbox-controls, #lightbox-zoom {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 18px;
-    cursor: pointer;
-    transition: all .15s ease;
-    z-index: 105;
+    gap: clamp(4px, 1.5vw, 18px);
 }
-
-.lightbox-nav:hover {
-    background-color: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.3);
+.lightbox-header {
+    padding: calc(8px + env(safe-area-inset-top)) 16px 8px;
+    border-bottom: 1px solid #ffffff14;
 }
-
-.nav-prev { left: 24px; }
-.nav-next { right: 24px; }
-
-.lightbox-content {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+#lightbox-caption {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+}
+.lightbox-controls {
+    border-top: 1px solid #ffffff14;
+    padding: 8px 4px calc(8px + env(safe-area-inset-bottom));
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+}
+.lightbox-wrapper button {
+    display: inline-flex;
     justify-content: center;
-    width: 80%;
-    height: 80%;
-}
-
-.lightbox-content img {
-    max-width: 100%;
-    max-height: 100%;
-    object-fit: contain;
-    border-radius: var(--radius-sm);
-    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.8);
-}
-
-.lightbox-caption {
-    margin-top: 16px;
-    font-size: 14px;
-    color: rgba(255, 255, 255, 0.8);
-    font-weight: 500;
-}
-
-/* Lightbox Mode Toggle Button */
-.lightbox-toggle-mode {
-    position: absolute;
-    top: 20px;
-    left: 20px;
-    z-index: 110;
-    color: #ffffff;
-    background-color: rgba(255, 255, 255, 0.1);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    padding: 8px 16px;
-    border-radius: var(--radius-md);
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    display: flex;
     align-items: center;
-    gap: 6px;
+    cursor: pointer;
+    min-width: 44px;
+    min-height: 44px;
+    background: transparent;
+    border: none;
+    border-radius: 10px;
+    font: inherit;
+    color: inherit;
 }
-
-.lightbox-toggle-mode:hover {
-    background-color: var(--accent);
-    border-color: transparent;
-    transform: translateY(-2px);
-    /* 2026-09-30: 原为 rgba(138, 75, 243, 0.3) —— 紫罗兰色，是旧设计系统的
-       残留，与本按钮自身的 --accent 苔绿背景直接冲突（绿底紫影）。改为中性
-       深色，配合 lightbox 的固定深色浮层。 */
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+.lightbox-wrapper :is(.lightbox-toggle-mode, #btn-image-retry, .stitch-image-item button) {
+    background: #ffffff14;
+    font-size: 13px;
+    padding: 0 12px;
+    overflow-wrap: anywhere;
 }
-
-.lightbox-toggle-mode.active {
-    background-color: var(--accent);
-    border-color: transparent;
-}
-
-/* Lightbox View modes */
+.lightbox-wrapper .lightbox-close { font-size: 24px; }
+.lightbox-wrapper button:hover:enabled { background: #ffffff24; }
+.lightbox-wrapper button:disabled { color: #ffffff50; cursor: default; }
+.lightbox-wrapper button:focus-visible { outline: 2px solid white; }
+#lightbox-zoom { background: #ffffff0e; border-radius: 12px; gap: 0; }
+#lightbox-zoom button:not([data-zoom="reset"]) { font-size: 20px; }
+#lightbox-position { min-width: 50px; text-align: center; }
 .lightbox-single-view {
     display: flex;
+    gap: 10px;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    width: 100%;
-    height: 100%;
+    overflow: hidden;
+    touch-action: pinch-zoom;
+    user-select: none;
+    background: #090a0a;
 }
-
-.lightbox-stitch-view {
-    display: none;
-    flex-direction: column;
-    align-items: center;
-    overflow-y: auto;
-    position: absolute;
-    inset: 0;
-    z-index: 100;
-    background-color: rgba(5, 5, 8, 0.98);
-    gap: 24px;
-    padding: 80px 0 40px 0;
-}
-
-/* Custom scrollbar for modern design inside stitch view */
-.lightbox-stitch-view::-webkit-scrollbar {
-    width: 8px;
-}
-.lightbox-stitch-view::-webkit-scrollbar-track {
-    background: rgba(0, 0, 0, 0.2);
-}
-.lightbox-stitch-view::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.2);
-    border-radius: 4px;
-}
-.lightbox-stitch-view::-webkit-scrollbar-thumb:hover {
-    background: var(--accent);
-}
-
+#lightbox-img { max-width: 100%; max-height: 100%; cursor: zoom-in; object-fit: contain; }
+#lightbox-state:empty { display: none; }
+.zoomed #lightbox-img { cursor: grab; }
+.zoomed:active #lightbox-img { cursor: grabbing; }
+.lightbox-stitch-view { overflow-y: auto; overscroll-behavior: contain; }
 .stitch-image-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 90%;
-    max-width: 800px;
+    width: min(100%, 900px);
+    margin: 0 auto;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 4/3;
+    background: #191b1c;
 }
-
-.stitch-image-item img {
-    width: 100%;
-    height: auto;
-    object-fit: contain;
-    border-radius: var(--radius-sm);
-    box-shadow: 0 15px 35px rgba(0, 0, 0, 0.6);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+.stitch-image-item img { display: block; width: 100%; height: auto; }
+.stitch-image-item:last-child { min-height: 100%; align-content: start; }
+@media (max-width: 480px) {
+    .lightbox-header { padding-inline: 8px; }
+    .lightbox-wrapper button { padding-inline: 4px; }
 }
-
-.stitch-image-caption {
-    margin-top: 8px;
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.6);
-    font-weight: 500;
-    text-align: center;
-}
-
