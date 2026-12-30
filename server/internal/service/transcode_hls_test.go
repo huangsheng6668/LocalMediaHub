@@ -352,3 +352,20 @@ func TestHlsQueuedSessionCancelledBySiblingSession(t *testing.T) {
 		t.Fatal("waiting session hung instead of being cancelled by sibling")
 	}
 }
+
+func TestHlsClientPlaylistReadsUpdatedEventWithoutChangingNonSegments(t *testing.T) {
+	sess := &hlsSession{playlist: filepath.Join(t.TempDir(), hlsPlaylistName)}
+	const source = "/电影/A & B?#.mp4"
+	const uri = "/api/v1/media/hls/segment?path=%2F%E7%94%B5%E5%BD%B1%2FA+%26+B%3F%23.mp4&name="
+	const header = "#EXTM3U\r\n#EXTINF:4.000000,\r\n"
+	const other = "\n\nXseg00000.ts\nseg0000a.ts\n#EXT-X-ENDLIST"
+	for _, tc := range []struct{ raw, want string }{
+		{header + "seg00000.ts\r\n", header + uri + "seg00000.ts&start=7\n"},
+		{header + " seg00000.ts \nseg00001.ts" + other, header + uri + "seg00000.ts&start=7\n" + uri + "seg00001.ts&start=7" + other},
+	} {
+		require.NoError(t, os.WriteFile(sess.playlist, []byte(tc.raw), 0600))
+		body, err := sess.ClientPlaylist(source, 7)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, string(body))
+	}
+}

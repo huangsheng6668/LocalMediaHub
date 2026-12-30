@@ -7,14 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -122,40 +120,6 @@ func (s *hlsSession) SegmentPath(name string) (string, bool) {
 // PlaylistPath returns the absolute path of the session playlist.
 func (s *hlsSession) PlaylistPath() string {
 	return s.playlist
-}
-
-// hlsSegmentEndpoint renders the client-facing URI for one segment. The path
-// and name are query params (the segment route reads both), so the URI is
-// origin-relative and stays valid no matter which URL served the playlist.
-// startSec (>0) carries the session's seek anchor so the segment endpoint
-// dedups onto the same session the playlist came from.
-func hlsSegmentEndpoint(sourcePath, name string, startSec int64) string {
-	uri := "/api/v1/media/hls/segment?path=" + url.QueryEscape(sourcePath) + "&name=" + url.QueryEscape(name)
-	if startSec > 0 {
-		uri += "&start=" + strconv.FormatInt(startSec, 10)
-	}
-	return uri
-}
-
-// ClientPlaylist returns the playlist body with bare segment filenames
-// rewritten to absolute /api/v1/media/hls/segment URLs. ffmpeg lists segments
-// as plain names; resolved against the playlist's own URL those would drop
-// the required path/name query params and 404 on every segment. Absolute
-// paths resolve against the origin for both hls.js and ExoPlayer. Only lines
-// passing the segment-name whitelist are rewritten; everything else is
-// passed through verbatim.
-func (s *hlsSession) ClientPlaylist(sourcePath string, startSec int64) ([]byte, error) {
-	data, err := os.ReadFile(s.playlist)
-	if err != nil {
-		return nil, err
-	}
-	lines := strings.Split(string(data), "\n")
-	for i, line := range lines {
-		if name := strings.TrimSpace(line); validHlsSegmentName(name) {
-			lines[i] = hlsSegmentEndpoint(sourcePath, name, startSec)
-		}
-	}
-	return []byte(strings.Join(lines, "\n")), nil
 }
 
 // GetOrCreateHlsSession returns the HLS session for the given source file,
