@@ -202,13 +202,37 @@ func TestHlsGetOrCreateRealFFmpeg(t *testing.T) {
 	s.hlsDir = filepath.Join(tmp, "hls")
 	defer s.CloseHLS()
 
-	sess1, err := s.GetOrCreateHlsSession(src, fi.ModTime(), 0)
-	require.NoError(t, err)
-
-	// Dedup: a second call returns the same session (no new ffmpeg).
-	sess2, err := s.GetOrCreateHlsSession(src, fi.ModTime(), 0)
-	require.NoError(t, err)
-	assert.Same(t, sess1, sess2)
+	// Concurrent clients must see an immediately usable playlist, even if
+	// they join while the first caller still waits on ffmpeg.
+	type result struct {
+		session *hlsSession
+		body    []byte
+		err     error
+	}
+	start := make(chan struct{})
+	results := make(chan result, 8)
+	for range cap(results) {
+		go func() {
+			<-start
+			session, err := s.GetOrCreateHlsSession(src, fi.ModTime(), 0)
+			var body []byte
+			if err == nil {
+				body, err = session.ClientPlaylist(src, 0)
+			}
+			results <- result{session, body, err}
+		}()
+	}
+	close(start)
+	var sess1 *hlsSession
+	for range cap(results) {
+		reply := <-results
+		require.NoError(t, reply.err)
+		require.Contains(t, string(reply.body), "&name=seg00000.ts")
+		if sess1 != nil {
+			require.Same(t, sess1, reply.session)
+		}
+		sess1 = reply.session
+	}
 
 	// Wait for natural completion (2s video transcodes within seconds).
 	select {
@@ -232,6 +256,19 @@ func TestHlsGetOrCreateRealFFmpeg(t *testing.T) {
 	running, total := s.HlsStatus()
 	assert.Equal(t, 0, running)
 	assert.Equal(t, 1, total)
+
+	s.CloseHLS()
+	next := NewStreamingService("", nil, 1)
+	defer next.CloseHLS()
+	next.prober = s.prober // identical hardware capability after restart
+	next.hlsDir = s.hlsDir
+	restored, err := next.GetOrCreateHlsSession(src, fi.ModTime(), 0)
+	require.NoError(t, err)
+	require.False(t, restored.Running())
+	require.Equal(t, sess1.size, restored.size)
+	onDisk, err := next.HlsSegmentPath(t.Context(), src, fi.ModTime(), 0, "seg00000.ts")
+	require.NoError(t, err)
+	require.Equal(t, segPath, onDisk)
 }
 
 func TestHlsReaperKillsIdleAndEvictsOverCap(t *testing.T) {
@@ -248,16 +285,8 @@ func TestHlsReaperKillsIdleAndEvictsOverCap(t *testing.T) {
 	}
 	s.hlsSessions["idle"] = idle
 
-	done := filepath.Join(s.hlsDir, "done")
-	require.NoError(t, os.MkdirAll(done, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(done, "seg00000.ts"), make([]byte, 4096), 0o644))
-	completed := &hlsSession{
-		key: "done", dir: done,
-		lastAccess: time.Now().Add(-time.Hour),
-		running:    false, size: 4096, done: make(chan struct{}),
-	}
-	close(completed.done)
-	s.hlsSessions["done"] = completed
+	completed := completedHlsFixture(t, s.hlsDir, "1234567890abcdef")
+	s.hlsSessions[completed.key] = completed
 
 	s.reapHlsSessions()
 
@@ -271,7 +300,7 @@ func TestHlsReaperKillsIdleAndEvictsOverCap(t *testing.T) {
 	// completed session must be evicted from map AND disk.
 	_, total := s.HlsStatus()
 	assert.Equal(t, 1, total)
-	assert.NoDirExists(t, done)
+	assert.NoDirExists(t, completed.dir)
 }
 
 func TestHlsQueuedSessionCancelledByCloseHLS(t *testing.T) {
@@ -335,6 +364,7 @@ func TestHlsQueuedSessionCancelledBySiblingSession(t *testing.T) {
 
 	time.Sleep(80 * time.Millisecond)
 
+	defer svc.CloseHLS()
 	// A re-anchor for the same file should cancel the waiting sibling
 	go func() {
 		_, _ = svc.GetOrCreateHlsSession(tmpFile, info.ModTime(), 100)

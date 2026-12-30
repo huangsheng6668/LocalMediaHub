@@ -276,7 +276,7 @@ func (h *Handler) MediaHlsPlaylist(c echo.Context) error {
 		}
 		return respondInternalError(c, err)
 	}
-	sess, err := h.streaming.GetOrCreateHlsSession(resolved, fi.ModTime(), startSec)
+	sess, err := h.streaming.GetOrCreateHlsSessionContext(c.Request().Context(), resolved, fi.ModTime(), startSec)
 	if err != nil {
 		if errors.Is(err, service.ErrTranscodeSlotUnavailable) {
 			c.Response().Header().Set("Retry-After", "5")
@@ -323,24 +323,19 @@ func (h *Handler) MediaHlsSegment(c echo.Context) error {
 		}
 		return respondInternalError(c, err)
 	}
-	// Dedup hit in the common case (the client fetched the playlist first,
-	// whose rewritten segment URLs carry the same ?start= anchor); also
-	// refreshes lastAccess so active playback keeps the idle reaper from
-	// killing a running transcode.
-	sess, err := h.streaming.GetOrCreateHlsSession(resolved, fi.ModTime(), startSec)
+	segPath, err := h.streaming.HlsSegmentPath(c.Request().Context(), resolved, fi.ModTime(), startSec, name)
 	if err != nil {
-		if errors.Is(err, service.ErrTranscodeSlotUnavailable) {
+		switch {
+		case errors.Is(err, service.ErrInvalidHlsSegment):
+			return respondError(c, http.StatusBadRequest, "invalid segment name")
+		case os.IsNotExist(err):
+			return respondNotFound(c, "segment not found")
+		case errors.Is(err, service.ErrTranscodeSlotUnavailable):
 			c.Response().Header().Set("Retry-After", "5")
 			return respondError(c, http.StatusServiceUnavailable, "transcode capacity unavailable")
+		default:
+			return respondError(c, http.StatusServiceUnavailable, "transcode session unavailable", err)
 		}
-		return respondError(c, http.StatusServiceUnavailable, "transcode session unavailable", err)
-	}
-	segPath, ok := sess.SegmentPath(name)
-	if !ok {
-		return respondError(c, http.StatusBadRequest, "invalid segment name")
-	}
-	if _, err := os.Stat(segPath); err != nil {
-		return respondNotFound(c, "segment not found")
 	}
 	setMediaCacheHeaders(c)
 	return c.File(segPath)

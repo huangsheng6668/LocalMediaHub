@@ -11,8 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -54,12 +54,27 @@ func validHlsSegmentName(name string) bool {
 	return hlsSegmentNameRe.MatchString(name)
 }
 
-// hlsSessionKey derives the on-disk session identity: same file + same
-// modtime + same encoder + same seek anchor reuses the session; a changed
-// file (or a different start offset) naturally rotates to a fresh key.
+// Precompute a profile for each allowlisted encoder. Segment lookups need
+// the same identity as playlist requests without rebuilding ffmpeg argv.
+// The variable input, seek anchor and mtime are included below.
+var hlsProfiles = func() map[string][sha256.Size]byte {
+	profiles := make(map[string][sha256.Size]byte, len(knownEncoderArgs))
+	for name := range knownEncoderArgs {
+		args := buildHlsArgs("input", 1, resolvedEncoder{Name: name}, "", hlsPlaylistName)
+		profiles[name] = sha256.Sum256([]byte(hlsCacheMagic + strings.Join(args, "\x00")))
+	}
+	return profiles
+}()
+
 func hlsSessionKey(cleanPath string, modTime time.Time, encoder string, startSec int64) string {
-	sum := sha256.Sum256([]byte(cleanPath + "|" + fmt.Sprintf("%d", modTime.UnixNano()) + "|" + encoder + "|" + strconv.FormatInt(startSec, 10)))
-	return hex.EncodeToString(sum[:])[:16]
+	profile := hlsProfiles[encoder]
+	input := append(profile[:], cleanPath...)
+	input = append(input, 0)
+	input = strconv.AppendInt(input, modTime.UnixNano(), 10)
+	input = append(input, 0)
+	input = strconv.AppendInt(input, startSec, 10)
+	sum := sha256.Sum256(input)
+	return hex.EncodeToString(sum[:8])
 }
 
 // hlsSession is one ffmpeg-backed HLS transcode (running) or its completed
@@ -69,6 +84,9 @@ type hlsSession struct {
 	dir      string
 	playlist string
 	done     chan struct{} // closed when ffmpeg exited
+	ready    chan struct{} // closed once the first segment or startup error is available
+	startErr error         // published by closing ready
+	evicting chan struct{} // protected by hlsMu, closed after disk cleanup
 	ctx      context.Context
 	cancel   context.CancelFunc
 
@@ -76,6 +94,7 @@ type hlsSession struct {
 	// sessions and playlist rewriting need beyond the key hash itself.
 	srcPath  string
 	startSec int64
+	encoder  resolvedEncoder
 
 	mu         sync.Mutex
 	running    bool
@@ -129,56 +148,144 @@ func (s *hlsSession) PlaylistPath() string {
 // can jump anywhere in a not-yet-transcoded file; the playlist's media
 // timeline then runs 0..(duration-startSec) with 0 ≡ absolute startSec.
 func (s *StreamingService) GetOrCreateHlsSession(path string, modTime time.Time, startSec int64) (*hlsSession, error) {
-	select {
-	case <-s.hlsStop:
-		return nil, ErrTranscodeSlotUnavailable
-	default:
-	}
-	if startSec < 0 {
-		startSec = 0
-	}
-	enc := s.prober.resolve()
-	key := hlsSessionKey(filepath.Clean(path), modTime, enc.Name, startSec)
+	return s.GetOrCreateHlsSessionContext(context.Background(), path, modTime, startSec)
+}
 
-	s.hlsMu.Lock()
-	// The encoder probe may have overlapped shutdown. Registration and the
-	// final admission check must be atomic with respect to CloseHLS.
+// GetOrCreateHlsSessionContext lets followers abandon a shared startup
+// without cancelling the encoder for other clients.
+func (s *StreamingService) GetOrCreateHlsSessionContext(ctx context.Context, path string, modTime time.Time, startSec int64) (*hlsSession, error) {
+	return s.hlsSession(ctx, path, modTime, startSec, true)
+}
+
+var ErrInvalidHlsSegment = errors.New("invalid HLS segment name")
+
+// HlsSegmentPath may join an existing session or reopen a completed cache.
+// Only a playlist can start an encoder: a late segment from an older seek
+// must not kill the new anchor. A missing session is a recoverable 404.
+func (s *StreamingService) HlsSegmentPath(ctx context.Context, path string, modTime time.Time, startSec int64, name string) (string, error) {
+	if !validHlsSegmentName(name) {
+		return "", ErrInvalidHlsSegment
+	}
+	sess, err := s.hlsSession(ctx, path, modTime, startSec, false)
+	if err != nil {
+		return "", err
+	}
+	segment := filepath.Join(sess.dir, name)
+	if _, ok := regularHlsFile(segment); !ok {
+		return "", os.ErrNotExist
+	}
+	return segment, nil
+}
+
+func (s *StreamingService) hlsSession(ctx context.Context, path string, modTime time.Time, startSec int64, allowStart bool) (*hlsSession, error) {
 	select {
 	case <-s.hlsStop:
-		s.hlsMu.Unlock()
 		return nil, ErrTranscodeSlotUnavailable
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	default:
 	}
-	if sess, ok := s.hlsSessions[key]; ok {
+	src, err := sanitizeMediaArg(path)
+	if err != nil {
+		return nil, err
+	}
+	startSec = max(startSec, 0)
+	enc := s.prober.resolve()
+	key := hlsSessionKey(src, modTime, enc.Name, startSec)
+
+	// Never overwrite another application's directory or a partial cache.
+	// If a key is occupied by unverified data, try a deterministic alternate.
+	for attempt := 0; attempt < 4; attempt++ {
+		sess, err := s.admitHlsSession(ctx, key, src, startSec, enc, allowStart)
+		if err != errIncompleteHls {
+			return sess, err
+		}
+		sum := sha256.Sum256([]byte(hlsCacheMagic + key))
+		key = hex.EncodeToString(sum[:8])
+	}
+	return nil, os.ErrNotExist
+}
+
+func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string, startSec int64, enc resolvedEncoder, allowStart bool) (*hlsSession, error) {
+	var candidate *hlsSession
+	var restored, occupied bool
+	for {
+		s.hlsMu.Lock()
+		select {
+		case <-s.hlsStop:
+			s.hlsMu.Unlock()
+			return nil, ErrTranscodeSlotUnavailable
+		case <-ctx.Done():
+			s.hlsMu.Unlock()
+			return nil, ctx.Err()
+		default:
+		}
+		current := s.hlsSessions[key]
+		if current == nil && candidate != nil {
+			break // commit admission under the same lock as CloseHLS
+		}
+		if current == nil {
+			s.hlsMu.Unlock()
+			candidate = newHlsSession(s.hlsDir, key)
+			candidate.srcPath, candidate.startSec, candidate.encoder = src, startSec, enc
+			_, err := os.Lstat(candidate.dir)
+			occupied = !os.IsNotExist(err)
+			restored = occupied && candidate.restore(s.hlsStop)
+			continue
+		}
+		if evicting := current.evicting; evicting != nil {
+			s.hlsMu.Unlock()
+			select {
+			case <-evicting:
+				candidate = nil
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		current.Touch()
 		s.hlsMu.Unlock()
-		sess.Touch()
+		select {
+		case <-current.ready:
+			if current.startErr != nil {
+				return nil, current.startErr
+			}
+			return current, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if occupied && !restored {
+		s.hlsMu.Unlock()
+		return nil, errIncompleteHls
+	}
+	if !restored && !allowStart {
+		s.hlsMu.Unlock()
+		return nil, os.ErrNotExist
+	}
+	sess := candidate
+	sess.lastAccess = time.Now()
+	s.hlsSessions[key] = sess
+	if restored {
+		close(sess.done)
+		close(sess.ready)
+		s.startHlsReaper()
+		s.hlsMu.Unlock()
 		return sess, nil
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	sess := &hlsSession{
-		key:        key,
-		dir:        filepath.Join(s.hlsDir, key),
-		playlist:   filepath.Join(s.hlsDir, key, hlsPlaylistName),
-		lastAccess: time.Now(),
-		done:       make(chan struct{}),
-		running:    true,
-		srcPath:    filepath.Clean(path),
-		startSec:   startSec,
-		ctx:        ctx,
-		cancel:     cancel,
-	}
-	s.hlsSessions[key] = sess
+	sess.ctx, sess.cancel = context.WithCancel(context.Background())
+	sess.running = true
+	// Register and supersede in one critical section. Otherwise two
+	// concurrent seeks can each cancel the other's new encoder.
+	s.cancelSiblingSessions(sess)
 	s.hlsWorkers.Add(1)
 	defer s.hlsWorkers.Done()
 	s.hlsMu.Unlock()
 
-	// Spec 2026-09-06-hls-seek-restart: a fresh anchor for this file
-	// supersedes any still-running older one — without this, every re-anchor
-	// would strand an ffmpeg burning a transcode slot until the idle reaper.
-	s.cancelSiblingSessions(sess)
-
-	if err := s.startHlsFFmpeg(sess, path, enc); err != nil {
-		return nil, err
+	sess.startErr = s.startHlsFFmpeg(sess)
+	close(sess.ready)
+	if sess.startErr != nil {
+		return nil, sess.startErr
 	}
 	s.startHlsReaper()
 	return sess, nil
@@ -186,10 +293,8 @@ func (s *StreamingService) GetOrCreateHlsSession(path string, modTime time.Time,
 
 // cancelSiblingSessions kills still-running sessions transcoding the same
 // source file (completed cache sessions are left alone — they still serve
-// open-from-beginning and survive under the disk cap).
+// open-from-beginning and survive under the disk cap). Caller holds hlsMu.
 func (s *StreamingService) cancelSiblingSessions(sess *hlsSession) {
-	s.hlsMu.Lock()
-	defer s.hlsMu.Unlock()
 	for _, other := range s.hlsSessions {
 		if other == sess || !other.Running() || other.srcPath != sess.srcPath {
 			continue
@@ -240,9 +345,8 @@ func buildHlsArgs(safePath string, startSec int64, enc resolvedEncoder, segDir, 
 // startHlsFFmpeg spawns the transcode and blocks until the playlist is
 // visible or the session fails. All cleanup (dir removal on failure, map
 // eviction) happens in the waiter goroutine so kill paths cannot race.
-func (s *StreamingService) startHlsFFmpeg(sess *hlsSession, path string, enc resolvedEncoder) error {
-	safePath, err := sanitizeMediaArg(path)
-	if err != nil {
+func (s *StreamingService) startHlsFFmpeg(sess *hlsSession) error {
+	fail := func(err error) error {
 		sess.cancel()
 		sess.mu.Lock()
 		sess.running = false
@@ -252,34 +356,23 @@ func (s *StreamingService) startHlsFFmpeg(sess *hlsSession, path string, enc res
 		s.dropHlsSession(sess)
 		return err
 	}
-	if err := os.MkdirAll(sess.dir, 0o755); err != nil {
-		sess.cancel()
-		sess.mu.Lock()
-		sess.running = false
-		sess.err = err
-		sess.mu.Unlock()
-		close(sess.done)
-		s.dropHlsSession(sess)
-		return err
-	}
-
-	args := buildHlsArgs(safePath, sess.startSec, enc, sess.dir, sess.playlist)
-
 	waitCtx, waitCancel := context.WithTimeout(sess.ctx, hlsSlotWaitTimeout)
 	release, acquired := s.acquireTranscodeSlot(waitCtx)
 	waitCancel()
 	if !acquired {
-		sess.cancel()
-		sess.mu.Lock()
-		sess.running = false
-		sess.err = ErrTranscodeSlotUnavailable
-		sess.mu.Unlock()
-		close(sess.done)
-		os.RemoveAll(sess.dir)
-		s.dropHlsSession(sess)
-		return ErrTranscodeSlotUnavailable
+		return fail(ErrTranscodeSlotUnavailable)
 	}
-
+	// An unverified playlist or old partial segment must never satisfy the
+	// startup check. The registered session exclusively owns this key.
+	if err := os.MkdirAll(s.hlsDir, 0o755); err != nil {
+		release()
+		return fail(err)
+	}
+	if err := os.Mkdir(sess.dir, 0o755); err != nil {
+		release()
+		return fail(err)
+	}
+	args := buildHlsArgs(sess.srcPath, sess.startSec, sess.encoder, sess.dir, sess.playlist)
 	cmd := exec.CommandContext(sess.ctx, ffmpegBin, args...)
 	cmd.Cancel = func() error {
 		if cmd.Process != nil {
@@ -288,40 +381,43 @@ func (s *StreamingService) startHlsFFmpeg(sess *hlsSession, path string, enc res
 		return os.ErrProcessDone
 	}
 	if err := cmd.Start(); err != nil {
-		sess.cancel()
 		release()
-		sess.mu.Lock()
-		sess.running = false
-		sess.err = err
-		sess.mu.Unlock()
-		close(sess.done)
-		os.RemoveAll(sess.dir)
-		s.dropHlsSession(sess)
-		return err
+		sess.removeArtifacts(false, nil)
+		return fail(err)
 	}
-	slog.Info("hls transcode session started", "key", sess.key, "encoder", enc.Name, "file", filepath.Base(path))
+	slog.Info("hls transcode session started", "key", sess.key, "encoder", sess.encoder.Name, "file", filepath.Base(sess.srcPath))
 
 	s.hlsWorkers.Go(func() {
 		defer close(sess.done)
 		waitErr := cmd.Wait()
 		sess.cancel()
 		release()
+		var size int64
+		if waitErr == nil {
+			var digest []byte
+			digest, size, _, waitErr = sess.fingerprint(nil)
+			if waitErr == nil {
+				// Persistence is optional. Keep a usable in-process session
+				// even if the cache volume fills while publishing the marker.
+				if err := os.WriteFile(filepath.Join(sess.dir, hlsCompleteFile), digest, 0600); err == nil {
+					size += int64(len(digest))
+				} else {
+					slog.Warn("hls completion record unavailable", "key", sess.key, "error", err)
+				}
+			}
+		}
 		sess.mu.Lock()
+		sess.size = size
 		sess.running = false
 		sess.err = waitErr
 		sess.mu.Unlock()
 		if waitErr != nil {
-			// Any failed transcode is dropped entirely: a truncated playlist
-			// that ends mid-episode is a worse trap than a clean restart.
-			os.RemoveAll(sess.dir)
+			sess.removeArtifacts(false, nil)
 			s.dropHlsSession(sess)
 			slog.Warn("hls transcode session failed, dropped", "key", sess.key, "error", waitErr)
 			return
 		}
-		sess.mu.Lock()
-		sess.size = hlsDirSize(sess.dir)
-		sess.mu.Unlock()
-		slog.Info("hls transcode session complete", "key", sess.key, "bytes", sess.size)
+		slog.Info("hls transcode session complete", "key", sess.key, "bytes", size)
 	})
 
 	// Wait (bounded) for the first playlist + segment so the initial client
@@ -359,38 +455,19 @@ func (s *StreamingService) dropHlsSession(sess *hlsSession) {
 }
 
 func hlsSessionUsable(dir string) bool {
-	if _, err := os.Stat(filepath.Join(dir, hlsPlaylistName)); err != nil {
+	if _, ok := regularHlsFile(filepath.Join(dir, hlsPlaylistName)); !ok {
 		return false
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if validHlsSegmentName(e.Name()) {
-			return true
-		}
-	}
-	return false
-}
-
-func hlsDirSize(dir string) int64 {
-	var total int64
-	filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if info, statErr := d.Info(); statErr == nil {
-				total += info.Size()
-			}
-		}
-		return nil
-	})
-	return total
+	_, ok := regularHlsFile(filepath.Join(dir, "seg00000.ts"))
+	return ok
 }
 
 // startHlsReaper lazily starts the single background reaper loop.
 func (s *StreamingService) startHlsReaper() {
 	s.hlsReaperOnce.Do(func() {
 		s.hlsWorkers.Go(func() {
+			s.indexHlsCache()
+			s.reapHlsSessions()
 			ticker := time.NewTicker(time.Minute)
 			defer ticker.Stop()
 			for {
@@ -403,44 +480,6 @@ func (s *StreamingService) startHlsReaper() {
 			}
 		})
 	})
-}
-
-// reapHlsSessions kills idle running sessions (client gone mid-transcode:
-// delete entirely per spec — incomplete sessions never become cache) and
-// evicts oldest completed sessions past the disk cap.
-func (s *StreamingService) reapHlsSessions() {
-	now := time.Now()
-	s.hlsMu.Lock()
-	defer s.hlsMu.Unlock()
-
-	var completed []*hlsSession
-	var total int64
-	for _, sess := range s.hlsSessions {
-		if sess.Running() {
-			if now.Sub(sess.LastAccess()) > hlsIdleTimeout && sess.cancel != nil {
-				slog.Warn("hls transcode session idle, killing", "key", sess.key)
-				sess.cancel() // waiter goroutine drops the session + dir
-			}
-			continue
-		}
-		completed = append(completed, sess)
-		total += sess.size
-	}
-	if total <= s.hlsDiskCap {
-		return
-	}
-	sort.Slice(completed, func(i, j int) bool {
-		return completed[i].LastAccess().Before(completed[j].LastAccess())
-	})
-	for _, sess := range completed {
-		if total <= s.hlsDiskCap {
-			break
-		}
-		total -= sess.size
-		os.RemoveAll(sess.dir)
-		delete(s.hlsSessions, sess.key)
-		slog.Info("hls cache session evicted", "key", sess.key, "bytes", sess.size)
-	}
 }
 
 // CloseHLS stops the reaper and kills every running session; completed
