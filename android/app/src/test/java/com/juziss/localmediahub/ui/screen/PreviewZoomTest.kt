@@ -19,6 +19,12 @@ class PreviewZoomTest {
     }
 
     @Test
+    fun letterboxedPhotoStaysCenteredVertically() {
+        val zoom = PreviewZoom().transform(2f, Offset(0f, 500f), center, bounds, IntSize(200, 100))
+        assertEquals(Offset.Zero, zoom.pan)
+    }
+
+    @Test
     fun zoomNeverExceedsFiveTimes() {
         assertEquals(5f, PreviewZoom().transform(50f, Offset.Zero, center, bounds).scale)
     }

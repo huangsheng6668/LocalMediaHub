@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -40,8 +41,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
 import com.juziss.localmediahub.R
 import com.juziss.localmediahub.data.MediaFile
 import com.juziss.localmediahub.ui.component.VerticalScrollbar
@@ -60,7 +64,7 @@ fun ImagePreviewScreen(
 ) {
     // MainActivity updates currentFile as we scroll. Resolve the starting image
     // only when opening the list, before the first visible-item callback.
-    val start = remember(imageList) { imageList.indexOfFirst { it.path == currentFile.path } }
+    val start = remember(imageList) { imageList.indexOfFirst { it.previewPath == currentFile.previewPath } }
     val files = if (start < 0) listOf(currentFile) else imageList
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = start.coerceAtLeast(0))
     val index by remember(listState, files.size) {
@@ -73,7 +77,7 @@ fun ImagePreviewScreen(
         }
     }
     val selected = files[index]
-    val zoom = remember(selected.path) { mutableStateOf(PreviewZoom()) }
+    val zoom = remember(selected.previewPath) { mutableStateOf(PreviewZoom()) }
     val zoomed by remember(zoom) { derivedStateOf { zoom.value.scale > 1f } }
     val scope = rememberCoroutineScope()
     var controls by remember { mutableStateOf(true) }
@@ -100,9 +104,8 @@ fun ImagePreviewScreen(
         controls = false
     }
     val onVisible by rememberUpdatedState(onImageVisible)
-    val latestFiles by rememberUpdatedState(files)
-    LaunchedEffect(listState) {
-        snapshotFlow { if (listState.isScrollInProgress) null else latestFiles.getOrNull(index) }
+    LaunchedEffect(listState, files) {
+        snapshotFlow { if (listState.isScrollInProgress) null else files.getOrNull(index) }
             .filterNotNull()
             .distinctUntilChanged()
             .collect { onVisible(it) }
@@ -111,16 +114,35 @@ fun ImagePreviewScreen(
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val viewportHeight = maxHeight
         val dimensions = IntSize(constraints.maxWidth.coerceIn(1, 2048), constraints.maxHeight.coerceIn(1, 2048))
+        val context = LocalContext.current
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val requests = remember(context, dimensions, imageList) { PreviewRequests(context, dimensions) }
+        val latestUrl by rememberUpdatedState(getOriginalUrl)
+        // Suspend for the settled image only. A fling, navigation or background
+        // transition cancels both pending requests through structured concurrency.
+        LaunchedEffect(requests, lifecycle, index, scrolling) {
+            if (scrolling || files.size < 2) return@LaunchedEffect
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                delay(250)
+                val visible = listState.layoutInfo.visibleItemsInfo.map { it.index }
+                val loader = SingletonImageLoader.get(context)
+                for (neighbor in adjacentImages(index, files.size, visible)) {
+                    val file = files[neighbor]
+                    val url = latestUrl(file)
+                    if (url.isNotBlank()) launch { loader.execute(requests.build(file, url)) }
+                }
+            }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             userScrollEnabled = !zoomed,
         ) {
-            itemsIndexed(files, key = { _, file -> file.path }) { itemIndex, file ->
+            itemsIndexed(files, key = { _, file -> file.previewPath }) { itemIndex, file ->
                 ZoomableImageItem(
                     file = file,
                     imageUrl = getOriginalUrl(file),
-                    dimensions = dimensions,
+                    requests = requests,
                     viewportHeight = viewportHeight,
                     zoom = if (itemIndex == index) zoom else remember { mutableStateOf(PreviewZoom()) },
                     onTap = { if (controls) controls = false else showControls() },
@@ -197,13 +219,16 @@ fun ImagePreviewScreen(
 }
 
 internal data class PreviewZoom(val scale: Float = 1f, val pan: Offset = Offset.Zero) {
-    fun transform(change: Float, drag: Offset, focus: Offset, bounds: IntSize): PreviewZoom {
+    fun transform(
+        change: Float, drag: Offset, focus: Offset, bounds: IntSize, content: IntSize = bounds,
+    ): PreviewZoom {
         val next = (scale * change).coerceIn(1f, 5f)
         if (next == 1f) return PreviewZoom()
         val fromCenter = focus - Offset(bounds.width / 2f, bounds.height / 2f)
         val offset = fromCenter + (pan - fromCenter) * (next / scale) + drag
-        val maxX = bounds.width * (next - 1) / 2
-        val maxY = bounds.height * (next - 1) / 2
+        // Landscape images may occupy only a small part of the viewport.
+        val maxX = ((content.width * next - bounds.width) / 2).coerceAtLeast(0f)
+        val maxY = ((content.height * next - bounds.height) / 2).coerceAtLeast(0f)
         return PreviewZoom(next, Offset(offset.x.coerceIn(-maxX, maxX), offset.y.coerceIn(-maxY, maxY)))
     }
 }
@@ -212,18 +237,16 @@ internal data class PreviewZoom(val scale: Float = 1f, val pan: Offset = Offset.
 private fun ZoomableImageItem(
     file: MediaFile,
     imageUrl: String,
-    dimensions: IntSize,
+    requests: PreviewRequests,
     viewportHeight: Dp,
     zoom: MutableState<PreviewZoom>,
     onTap: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val request = remember(imageUrl, dimensions) {
-        ImageRequest.Builder(context).data(imageUrl).size(dimensions.width, dimensions.height).build()
-    }
-    var retry by remember(request) { mutableIntStateOf(0) }
+    var retry by remember(imageUrl, file, requests) { mutableIntStateOf(0) }
+    val request = remember(imageUrl, file, requests, retry) { requests.build(file, imageUrl, retry > 0) }
     var loading by remember(request, retry) { mutableStateOf(true) }
     var failed by remember(request, retry) { mutableStateOf(false) }
+    var contentSize by remember(request) { mutableStateOf(IntSize.Zero) }
     val tap by rememberUpdatedState(onTap)
     Box(
         modifier = Modifier.fillMaxWidth().heightIn(min = viewportHeight).clipToBounds()
@@ -232,7 +255,7 @@ private fun ZoomableImageItem(
                     onTap = { tap() },
                     onDoubleTap = { point ->
                         zoom.value = if (zoom.value.scale > 1f) PreviewZoom()
-                            else zoom.value.transform(2f, Offset.Zero, point, size)
+                            else zoom.value.transform(2f, Offset.Zero, point, size, contentSize)
                     },
                 )
             }
@@ -246,7 +269,7 @@ private fun ZoomableImageItem(
                         if (pointers > 1 || (zoom.value.scale > 1f && pointers > 0 && drag != Offset.Zero)) {
                             val focus = event.calculateCentroid(useCurrent = false)
                             if (focus != Offset.Unspecified) {
-                                zoom.value = zoom.value.transform(event.calculateZoom(), drag, focus, size)
+                                zoom.value = zoom.value.transform(event.calculateZoom(), drag, focus, size, contentSize)
                             }
                             event.changes.forEach { it.consume() }
                         }
@@ -259,7 +282,7 @@ private fun ZoomableImageItem(
             AsyncImage(
                 model = request,
                 contentDescription = file.name,
-                modifier = Modifier.fillMaxWidth().graphicsLayer {
+                modifier = Modifier.fillMaxWidth().onSizeChanged { contentSize = it }.graphicsLayer {
                     val current = zoom.value
                     scaleX = current.scale
                     scaleY = current.scale
@@ -268,7 +291,10 @@ private fun ZoomableImageItem(
                 },
                 contentScale = ContentScale.FillWidth,
                 onLoading = { loading = true },
-                onSuccess = { loading = false },
+                onSuccess = {
+                    loading = false
+                    failed = false
+                },
                 onError = {
                     loading = false
                     failed = true

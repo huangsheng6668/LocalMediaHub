@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -41,6 +40,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -62,6 +62,7 @@ import com.juziss.localmediahub.ui.component.VolumeBrightnessPillHud
 import com.juziss.localmediahub.ui.component.rememberPlayerGestureListener
 import com.juziss.localmediahub.util.formatTime
 import com.juziss.localmediahub.viewmodel.VideoPlayerViewModel
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -89,7 +90,7 @@ internal fun buildStreamUrl(baseUrl: String, transcode: Boolean): String {
     }
     // Preserve the encoding of media paths, even when transcode/start came first.
     val query = baseUrl.substringAfter('?', "").split('&')
-        .filterNot { it.isEmpty() || it.substringBefore('=') in setOf("transcode", "start") }
+        .filterNot { it.isEmpty() || it.startsWith("transcode=") || it.startsWith("start=") }
         .joinToString("&")
     return if (query.isEmpty()) endpoint else "$endpoint?$query"
 }
@@ -247,6 +248,7 @@ fun VideoPlayerScreen(
     val failure = remember(streamUrl) { mutableStateOf<PlaybackException?>(null) }
     val controllerVisible = remember(streamUrl) { mutableStateOf(true) }
 
+    val retryPolicy = remember(streamUrl) { PlaybackRetryPolicy(local) }
     val exoPlayer = remember(streamUrl) {
         val loadControl = DefaultLoadControl.Builder()
             // LAN playback: buffer further ahead to ride out Wi-Fi jitter,
@@ -264,13 +266,18 @@ fun VideoPlayerScreen(
 
         val okClient = videoPlayerViewModel.provideHttpClient().newBuilder()
             .cache(null) // Disable cache to prevent locking and disk thrashing on video streaming range requests
-            // Video playback is latency-tolerant but stall-intolerant: the
-            // shared client's 30s read timeout kills a stream during long
-            // rebuffers (AP switch, server hiccup) before ExoPlayer's own
-            // stall handling can react. Disable the read deadline here and
-            // let ExoPlayer own load-error policy (it cancels the call on
-            // stall timeout), keeping connectTimeout as-is.
-            .readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
+            // Bound stalled reads. HLS playlist generation can wait up to
+            // 30 s for a transcode slot and 8 s for the first fragment.
+            .readTimeout(15, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val source = if (request.url.encodedPath.endsWith("/hls/playlist")) {
+                    chain.withReadTimeout(45, TimeUnit.SECONDS)
+                } else {
+                    chain
+                }
+                source.proceed(request)
+            }
             .build()
         // 离线下载的视频以 file://（本地文件）地址进入 —— OkHttpDataSource 只
         // 支持 http/https，遇到 file:// 会报 unsupported scheme 直接无法播放。
@@ -285,6 +292,7 @@ fun VideoPlayerScreen(
 
         val mediaSource = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context)
             .setDataSourceFactory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(retryPolicy)
 
         // HLS era: a transcode=true URL is normalized to the HLS playlist
         // form; both direct and HLS streams restore position via plain
@@ -325,18 +333,13 @@ fun VideoPlayerScreen(
     val mediaSession = remember(exoPlayer) {
         androidx.media3.session.MediaSession.Builder(context, exoPlayer).build()
     }
-    DisposableEffect(mediaSession) {
-        onDispose {
-            mediaSession.release()
-        }
-    }
 
     // ---- PiP Action Listener ----
     DisposableEffect(activity, exoPlayer) {
         activity?.onPipActionReceived = { action ->
             when (action) {
                 PipController.ACTION_PIP_PLAY_PAUSE -> {
-                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                    if (exoPlayer.playWhenReady) exoPlayer.pause() else exoPlayer.play()
                 }
                 PipController.ACTION_PIP_REWIND -> {
                     val newPos = (exoPlayer.currentPosition - 10000L).coerceAtLeast(0L)
@@ -348,12 +351,25 @@ fun VideoPlayerScreen(
                     exoPlayer.seekTo(newPos)
                 }
             }
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && activity != null) {
-                activity.pipController.updatePipParams(activity, videoWidth, videoHeight, exoPlayer.isPlaying)
-            }
         }
         onDispose {
             activity?.onPipActionReceived = null
+        }
+    }
+
+    // A network stall temporarily clears isPlaying. Keep the PiP action in
+    // sync with the user's playback intent even during a pending retry.
+    if (isInPipMode && activity != null) {
+        DisposableEffect(activity, exoPlayer, videoWidth, videoHeight) {
+            fun updateAction() {
+                activity.pipController.updatePipParams(activity, videoWidth, videoHeight, exoPlayer.playWhenReady)
+            }
+            val listener = object : Player.Listener {
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = updateAction()
+            }
+            updateAction()
+            exoPlayer.addListener(listener)
+            onDispose { exoPlayer.removeListener(listener) }
         }
     }
 
@@ -373,7 +389,7 @@ fun VideoPlayerScreen(
                     // StateFlow is updated by onPictureInPictureModeChanged before
                     // the lifecycle callback fires. Falling back to false keeps the
                     // screen testable in non-MainActivity hosts.
-                    val inPip = activity?.isInPipMode?.value ?: false
+                    val inPip = activity?.isInPipMode?.value == true || activity?.isInPictureInPictureMode == true
                     // PiP 模式下进入后台：不要暂停，让浮窗继续播放。
                     // 非 PiP 模式（普通切后台）：正常暂停。
                     if (!inPip) {
@@ -408,6 +424,7 @@ fun VideoPlayerScreen(
             if (duration > 0L && position > 0L) {
                 wrappedOnProgress(position, duration)
             }
+            mediaSession.release()
             exoPlayer.release()
             PipControllerStore.unbind()
             (context as? Activity)?.requestedOrientation =
@@ -694,6 +711,7 @@ fun VideoPlayerScreen(
                 exoPlayer = exoPlayer,
                 overlay = overlay,
                 isBuffering = isBufferingState,
+                retryPolicy = retryPolicy,
                 onRestart = {
                     exoPlayer.seekTo(0L)
                     positionHolder.value = 0L
@@ -708,7 +726,7 @@ fun VideoPlayerScreen(
                     transcoding = transcodeEnabledState.value,
                     onBack = onBack,
                     onPip = {
-                        if (activity?.enterPipMode(videoWidth, videoHeight, exoPlayer.isPlaying) != true) {
+                        if (activity?.enterPipMode(videoWidth, videoHeight, exoPlayer.playWhenReady) != true) {
                             android.widget.Toast.makeText(context, R.string.pip_unsupported, android.widget.Toast.LENGTH_LONG).show()
                         }
                     },
@@ -779,6 +797,7 @@ private fun BoxScope.PlayerOverlays(
     exoPlayer: Player,
     overlay: PlayerOverlayState,
     isBuffering: State<Boolean>,
+    retryPolicy: PlaybackRetryPolicy,
     onRestart: () -> Unit,
 ) {
     SeekIndicator(exoPlayer, overlay)
@@ -786,7 +805,7 @@ private fun BoxScope.PlayerOverlays(
     VolumeBrightnessPill(overlay)
     DoubleTapRipples(overlay)
     RestartChip(overlay, onRestart)
-    BufferingIndicator(isBuffering)
+    BufferingIndicator(isBuffering, retryPolicy)
 }
 
 @Composable
@@ -992,7 +1011,8 @@ private fun BoxScope.RestartChip(overlay: PlayerOverlayState, onRestart: () -> U
 }
 
 @Composable
-private fun BoxScope.BufferingIndicator(isBuffering: State<Boolean>) {
+private fun BoxScope.BufferingIndicator(isBuffering: State<Boolean>, retryPolicy: PlaybackRetryPolicy) {
+    val reconnecting by retryPolicy.reconnecting.collectAsState(initial = false)
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(isBuffering.value) {
         if (isBuffering.value) delay(300)
@@ -1012,7 +1032,10 @@ private fun BoxScope.BufferingIndicator(isBuffering: State<Boolean>) {
                 .semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp)
-            Text(stringResource(R.string.player_buffering), color = Color.White)
+            Text(
+                stringResource(if (reconnecting) R.string.player_reconnecting else R.string.player_buffering),
+                color = Color.White,
+            )
         }
     }
 }

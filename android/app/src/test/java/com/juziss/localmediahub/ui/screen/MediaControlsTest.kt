@@ -4,9 +4,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.juziss.localmediahub.R
 import com.juziss.localmediahub.data.MediaFile
 import com.juziss.localmediahub.ui.theme.LocalMediaHubTheme
 import org.junit.Assert.assertEquals
@@ -26,13 +28,14 @@ class MediaControlsTest {
             MediaFile("$it.png", "/gallery/$it.png", "$it.png", 10, "", "image", "png")
         }
         val visible = mutableListOf<String>()
+        val fixture = "android.resource://${compose.activity.packageName}/${R.drawable.ic_player_pip}"
         compose.setContent {
             LocalMediaHubTheme(themeKey = "NIGHT") {
                 ImagePreviewScreen(
                     currentFile = files[1],
                     imageList = files,
                     onBack = {},
-                    getOriginalUrl = { "file://${it.path}" },
+                    getOriginalUrl = { fixture },
                     onImageVisible = { visible.add(it.name) },
                 )
             }
@@ -61,6 +64,7 @@ class MediaControlsTest {
         compose.onNodeWithText("第 1 张，共 1 张").assertIsDisplayed()
         compose.onNodeWithContentDescription("上一张").assertIsNotEnabled()
         compose.onNodeWithContentDescription("下一张").assertIsNotEnabled()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("重试").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("重试").performClick()
     }
 

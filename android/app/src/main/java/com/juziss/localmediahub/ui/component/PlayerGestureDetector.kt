@@ -270,8 +270,9 @@ fun rememberPlayerGestureListener(
                             } else if (currentOnDoubleTapSeek.value != null && x > width * 0.65f) {
                                 currentOnDoubleTapSeek.value?.invoke(true, 10)
                             } else {
-                                // Double tap center: toggle play/pause
-                                if (exoPlayer.isPlaying) {
+                                // isPlaying is false during rebuffering. The user
+                                // must still be able to pause a pending retry.
+                                if (exoPlayer.playWhenReady) {
                                     exoPlayer.pause()
                                     currentOnPlayPauseIndicatorChange.value(
                                         GestureIndicator(
