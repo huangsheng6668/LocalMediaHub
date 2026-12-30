@@ -43,7 +43,7 @@ for version in ("before", "after"):
         "configuration": data,
         "sample_count": len(samples),
         "load_ms": bursts[-1]["MS"], "trace_ms": final["MS"],
-        "process_peak_rss_bytes": final["PeakRSSKiB"] * 1024,
+        "process_peak_rss_bytes": max(s["PeakRSSKiB"] for s in samples) * 1024,
         "sampled_max": {k: max(s[k] for s in samples) for k in (
             "HeapAlloc", "Goroutines", "Durations", "JPEGCount",
             "JPEGCapacityBytes", "DiskJPEGCount", "DiskJPEGBytes", "DurationFileBytes")},
