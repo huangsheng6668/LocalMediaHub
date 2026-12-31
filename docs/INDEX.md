@@ -4,6 +4,7 @@
 
 ## 快速跳转
 
+- [第九轮 Go 服务端原画读取、搜索、缩略图与 HLS 恢复](performance/round9.md) · [五组对照数据](performance/round9/measurements.csv) · [复测脚本](../tools/perf/server-media.sh)
 - [Android 1.6.11 与 1.6.12 冷定位、播放线程唤醒与解码等待](performance/round8.md) · [两档弱网对照](performance/round8/seek-startup.json) · [历史分段数据](performance/round8/phases.csv)
 - [Android 1.6.10 与 1.6.11 无设备回放、弱网压测和回归界限](performance/round7.md) · [测试结果](performance/round7/seek-regression.json) · [设计](superpowers/specs/2026-12-31-android-seek-replay-design.md)
 - [Android 1.6.8 与 1.6.9 六组真机复盘及 1.6.10 定位优化](performance/round6-tail.md) · [逐次数据](performance/round6/seek-tail.csv)
@@ -60,9 +61,11 @@
 
 - `server/internal/service/scanner.go`（TTL 缓存 + fsnotify 递归监听 + 2s 防抖 + `cacheByDir` 每目录索引）
 - `server/internal/service/scanner_snapshot.go`（扫描快照持久化：Scan 后原子落盘 `.data/scan_snapshot.json` + 启动 hydrate（`cacheTime=SavedAt` 复用 stale-while-revalidate）+ roots/扩展名身份键，spec 2026-09-03）
-- `server/internal/service/streaming.go`（`http.ServeContent` + 256KB `BufferedReadSeeker`，原生 Range）
+- `server/internal/service/scanner_search.go`（同一快照内搜索目录与文件，两类各自达到上限即停止）
+- `server/internal/service/streaming.go`（`http.ServeContent` 先确定 Range，再按响应长度分块复制，Windows 单次最多 256 KiB）
 - `server/internal/service/transcode_encoder.go`（两级硬编探测链：静态 `-encoders` + 运行时 testsrc 微编码，NVENC→QSV→AMF→libx264 兜底；`vcodec` allowlist 契约 + 转码会话并发上限，spec 2026-09-03）
 - `server/internal/service/transcode_hls.go`（HLS 转码会话管理：会话键去重 + 空闲回收 + 4GiB LRU 缓存 + 段名白名单，`.cache/hls/`）
+- `server/internal/service/transcode_hls_cache.go`（合并同键磁盘恢复，逐片检查并比对完成标记，淘汰前重新检查）
 - `server/internal/service/thumbnail.go`（LANCZOS + MD5 缓存 + sync.Pool + hot path priority）
 - `server/internal/service/path.go`（路径校验三件套，详见 [安全加固](#安全加固)）
 - `server/internal/server/handler/folders.go` / `videos.go` / `images.go` / `media.go` / `search.go`
