@@ -13,7 +13,7 @@ import (
 )
 
 func TestHlsRestoreWaiters(t *testing.T) {
-	for _, outcome := range []string{"published", "evicted", "shutdown"} {
+	for _, outcome := range []string{"published", "evicted", "shutdown", "missing", "publishedAfterMiss"} {
 		t.Run(outcome, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s := NewStreamingService("", nil, 1)
@@ -68,7 +68,15 @@ func TestHlsRestoreWaiters(t *testing.T) {
 					}
 					s.hlsMu.Lock()
 					delete(s.hlsRestores, key)
-					if outcome == "published" {
+					if outcome == "missing" || outcome == "publishedAfterMiss" {
+						// Simulate a miss followed by a now-valid directory.
+						// Only a published session may override the shared miss.
+						check.err = os.ErrNotExist
+					}
+					if outcome == "missing" {
+						want = os.ErrNotExist
+					}
+					if outcome == "published" || outcome == "publishedAfterMiss" {
 						s.hlsSessions[key] = cached
 					}
 					close(check.done)
@@ -76,6 +84,11 @@ func TestHlsRestoreWaiters(t *testing.T) {
 				}
 				for range cap(segments) {
 					require.ErrorIs(t, <-segments, want)
+				}
+				if outcome == "missing" {
+					// A later request must not see the previous generation's miss.
+					_, err := s.HlsSegmentPath(t.Context(), src, mt, 0, "seg00000.ts")
+					require.NoError(t, err)
 				}
 				require.Empty(t, s.transcodeReservations)
 			})

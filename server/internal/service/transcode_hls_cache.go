@@ -178,8 +178,8 @@ func (s *hlsSession) removeArtifacts(completed bool, stop <-chan struct{}) error
 // registry after waking: the session could already have been evicted.
 type hlsRestore struct {
 	done      chan struct{}
-	requested bool // a client joined the background indexer
-	invalid   bool // only shared with callers already waiting on this check
+	requested bool  // a client joined the background indexer
+	err       error // only shared with callers already waiting on this check
 }
 
 // Caller holds hlsMu and has checked that neither a session nor a restore
@@ -202,12 +202,12 @@ func (s *StreamingService) restoreHlsLocked(sess *hlsSession, requested bool) er
 		return ErrTranscodeSlotUnavailable
 	default:
 	}
-	if missing {
-		return os.ErrNotExist
-	}
 	if !valid {
-		check.invalid = true
-		return errIncompleteHls
+		check.err = errIncompleteHls
+		if missing {
+			check.err = os.ErrNotExist
+		}
+		return check.err
 	}
 	if check.requested {
 		sess.lastAccess = time.Now()

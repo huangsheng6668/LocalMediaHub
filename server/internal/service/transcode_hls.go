@@ -207,6 +207,7 @@ func (s *StreamingService) hlsSession(ctx context.Context, path string, modTime 
 
 func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string, startSec int64, enc resolvedEncoder, allowStart bool) (*hlsSession, error) {
 	var sess *hlsSession
+	var restoreErr error
 	for {
 		s.hlsMu.Lock()
 		select {
@@ -220,14 +221,18 @@ func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string,
 		}
 		current := s.hlsSessions[key]
 		if current == nil {
+			// A playlist may already have registered a new encoder after
+			// a disk miss. Only reuse the miss if the key is still empty.
+			if restoreErr != nil && !(allowStart && restoreErr == os.ErrNotExist) {
+				s.hlsMu.Unlock()
+				return nil, restoreErr
+			}
 			if check := s.hlsRestores[key]; check != nil {
 				check.requested = true
 				s.hlsMu.Unlock()
 				select {
 				case <-check.done:
-					if check.invalid {
-						return nil, errIncompleteHls
-					}
+					restoreErr = check.err
 					continue
 				case <-ctx.Done():
 					return nil, ctx.Err()
@@ -255,6 +260,7 @@ func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string,
 			}
 			break // only a playlist may start an encoder in a missing directory
 		}
+		restoreErr = nil
 		if evicting := current.evicting; evicting != nil {
 			s.hlsMu.Unlock()
 			select {
