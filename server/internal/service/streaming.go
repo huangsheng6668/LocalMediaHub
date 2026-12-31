@@ -22,16 +22,28 @@ import (
 // Only used by the FFmpeg pipe, independent of direct HTTP ranges.
 const largeStreamBuffer = 128 << 10
 
-// Desktop Windows cannot rely on net/http using TransmitFile. Batch large
-// copies *after* ServeContent has bounded them, so the last read never
-// fetches bytes beyond a short seek. Only byte arrays are pooled.
-const streamReadBufferSize = 256 << 10
+// Apply buffering *after* ServeContent bounds the response. Keep net/http's
+// usual 32 KiB copy size on Unix. Desktop Windows benefits from fewer
+// ReadFile calls on long transfers. Only the byte slice is pooled.
+func newStreamBuffers(windows bool) *sync.Pool {
+	size := 32 << 10
+	if windows {
+		size = 256 << 10
+	}
+	return &sync.Pool{New: func() any {
+		buf := make([]byte, size)
+		return &buf
+	}}
+}
 
-var streamBuffers = sync.Pool{New: func() any { return new([streamReadBufferSize]byte) }}
+var streamBuffers = newStreamBuffers(runtime.GOOS == "windows")
 
-type windowsStreamWriter struct{ http.ResponseWriter }
+type directStreamWriter struct {
+	http.ResponseWriter
+	buffers *sync.Pool
+}
 
-func (w windowsStreamWriter) ReadFrom(src io.Reader) (int64, error) {
+func (w directStreamWriter) ReadFrom(src io.Reader) (int64, error) {
 	limited, ok := src.(*io.LimitedReader)
 	if !ok || limited.N <= 32<<10 {
 		return io.Copy(w.ResponseWriter, src)
@@ -40,10 +52,10 @@ func (w windowsStreamWriter) ReadFrom(src io.Reader) (int64, error) {
 		// Multipart responses are already streamed through a pipe.
 		return io.Copy(w.ResponseWriter, src)
 	}
-	buf := streamBuffers.Get().(*[streamReadBufferSize]byte)
-	defer streamBuffers.Put(buf)
+	buf := w.buffers.Get().(*[]byte)
+	defer w.buffers.Put(buf)
 	// Hide the underlying ReadFrom so CopyBuffer actually uses our buffer.
-	return io.CopyBuffer(struct{ io.Writer }{w.ResponseWriter}, limited, buf[:])
+	return io.CopyBuffer(struct{ io.Writer }{w.ResponseWriter}, limited, *buf)
 }
 
 type StreamingService struct {
@@ -219,7 +231,7 @@ func contentTypeFromExt(filePath string) string {
 }
 
 // ServeFile delegates direct playback to net/http for Range, HEAD and
-// conditional requests. Keep the file visible to sendfile where supported.
+// conditional requests.
 // A multipart producer may still be unwinding after a client disconnects,
 // so never pool a mutable reader that could be rebound to another request.
 func (s *StreamingService) ServeFile(w http.ResponseWriter, r *http.Request, filePath string) error {
@@ -244,10 +256,7 @@ func (s *StreamingService) ServeFile(w http.ResponseWriter, r *http.Request, fil
 	contentType := contentTypeFromExt(filePath)
 	w.Header().Set("Content-Type", contentType)
 
-	if runtime.GOOS == "windows" {
-		w = windowsStreamWriter{w}
-	}
-	http.ServeContent(w, r, fi.Name(), fi.ModTime(), f)
+	http.ServeContent(directStreamWriter{w, streamBuffers}, r, fi.Name(), fi.ModTime(), f)
 	return nil
 }
 

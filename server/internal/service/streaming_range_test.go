@@ -29,7 +29,7 @@ func (s *rangeSink) Write(p []byte) (int, error) {
 	return s.ResponseRecorder.Write(p)
 }
 
-// Exercise the desktop Windows fallback even on platforms with sendfile.
+// Exercise desktop Windows batch sizes even on other platforms.
 // Check the file cursor, not just the body, for unrequested read-ahead.
 func TestWindowsStreamWriterBounds(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "large.mp4")
@@ -51,7 +51,7 @@ func TestWindowsStreamWriterBounds(t *testing.T) {
 			sink := &rangeSink{ResponseRecorder: httptest.NewRecorder(), fail: tc.fail}
 			req := httptest.NewRequest(http.MethodGet, "/stream", nil)
 			req.Header.Set("Range", tc.span)
-			http.ServeContent(windowsStreamWriter{sink}, req, "large.mp4", time.Time{}, f)
+			http.ServeContent(directStreamWriter{sink, newStreamBuffers(true)}, req, "large.mp4", time.Time{}, f)
 			require.Equal(t, http.StatusPartialContent, sink.Code)
 			require.Equal(t, tc.writes, sink.writes)
 			offset, err := f.Seek(0, io.SeekCurrent)
