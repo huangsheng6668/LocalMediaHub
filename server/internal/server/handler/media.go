@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -11,9 +12,9 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/labstack/echo/v4"
-	"golang.org/x/sync/errgroup"
 
 	"github.com/localmediahub/server/internal/service"
 )
@@ -122,28 +123,54 @@ func (h *Handler) MediaThumbnails(c echo.Context) error {
 	}
 
 	allowedExts := h.thumbnailAllowedExts()
-	items := make([]ThumbnailItem, len(req.Paths))
-
-	// Each goroutine writes a distinct index — distinct slice elements are
-	// distinct memory locations, so no synchronisation is needed on `items`.
-	var imageGroup, videoGroup errgroup.Group
-	imageGroup.SetLimit(batchImageConcurrency())
-	videoGroup.SetLimit(batchVideoConcurrency())
-	for i, p := range req.Paths {
-		i, p := i, p
-		group := &imageGroup
-		if h.isVideoThumbnailPath(p) {
-			group = &videoGroup
-		}
-		group.Go(func() error {
-			items[i] = h.buildThumbnailItem(p, allowedExts)
-			return nil
-		})
+	ctx := c.Request().Context()
+	items := h.runThumbnailBatch(ctx, req.Paths, func(path string) ThumbnailItem {
+		return h.buildThumbnailItem(path, allowedExts)
+	})
+	if ctx.Err() != nil {
+		return nil
 	}
-	_ = imageGroup.Wait()
-	_ = videoGroup.Wait()
-
 	return c.JSON(http.StatusOK, map[string]interface{}{"items": items})
+}
+
+// Queue indices before starting workers so a full video pool cannot block
+// image dispatch (or vice versa). The request has at most 64 entries.
+func (h *Handler) runThumbnailBatch(ctx context.Context, paths []string, build func(string) ThumbnailItem) []ThumbnailItem {
+	images := make(chan int, len(paths))
+	videos := make(chan int, len(paths))
+	for i, path := range paths {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if h.isVideoThumbnailPath(path) {
+			videos <- i
+		} else {
+			images <- i
+		}
+	}
+	close(images)
+	close(videos)
+
+	items := make([]ThumbnailItem, len(paths))
+	var workers sync.WaitGroup
+	start := func(jobs <-chan int, limit int) {
+		for range min(len(jobs), limit) {
+			workers.Go(func() {
+				for i := range jobs {
+					// Only skip queued work. Other requests may share an
+					// in-flight render through the service's singleflight.
+					if ctx.Err() != nil {
+						return
+					}
+					items[i] = build(paths[i])
+				}
+			})
+		}
+	}
+	start(images, batchImageConcurrency())
+	start(videos, batchVideoConcurrency())
+	workers.Wait()
+	return items
 }
 
 // buildThumbnailItem resolves and generates one batch entry. All failures are
