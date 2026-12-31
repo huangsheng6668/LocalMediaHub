@@ -63,6 +63,16 @@ func TestScanSnapshotCorruptFile(t *testing.T) {
 	assert.False(t, ok)
 }
 
+func TestScanSnapshotRejectsUnsortedPaths(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "snap.json")
+	snap := testSnapshot()
+	snap.Files[0], snap.Files[1] = snap.Files[1], snap.Files[0]
+	require.NoError(t, saveScanSnapshot(path, snap))
+	_, ok, err := loadScanSnapshot(path, testIdentity())
+	require.Error(t, err)
+	require.False(t, ok)
+}
+
 func TestScanSnapshotUnknownVersionRejected(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "snap.json")
 	require.NoError(t, os.WriteFile(path, []byte("{\"version\":99}"), 0o644))

@@ -166,6 +166,12 @@ func loadScanSnapshot(path string, want scanIdentity) (snap *scanSnapshotFile, o
 	if !snap.identity().sameAs(want) {
 		return nil, false, nil
 	}
+	// Scoped searches use binary search over the same path order as walk.
+	if !sort.SliceIsSorted(snap.Files, func(i, j int) bool {
+		return snap.Files[i].Path < snap.Files[j].Path
+	}) {
+		return nil, false, fmt.Errorf("scan snapshot files out of path order")
+	}
 	return snap, true, nil
 }
 
