@@ -70,7 +70,7 @@ type StreamingService struct {
 	hlsSessions   map[string]*hlsSession
 	hlsReaperOnce sync.Once
 	hlsCompleted  chan struct{}
-	hlsEvictions  uint64 // protected by hlsMu, invalidates racing disk restores
+	hlsRestores   map[string]*hlsRestore // protected by hlsMu, only while checking disk
 	hlsStop       chan struct{}
 	hlsDiskCap    int64
 }

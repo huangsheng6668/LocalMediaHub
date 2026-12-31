@@ -206,9 +206,7 @@ func (s *StreamingService) hlsSession(ctx context.Context, path string, modTime 
 }
 
 func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string, startSec int64, enc resolvedEncoder, allowStart bool) (*hlsSession, error) {
-	var candidate *hlsSession
-	var evictions uint64
-	var restored, occupied bool
+	var sess *hlsSession
 	for {
 		s.hlsMu.Lock()
 		select {
@@ -221,26 +219,46 @@ func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string,
 		default:
 		}
 		current := s.hlsSessions[key]
-		if current == nil && candidate != nil && evictions == s.hlsEvictions {
-			break // commit admission under the same lock as CloseHLS
-		}
 		if current == nil {
-			// The background reaper can index and remove this key while
-			// restore reads the directory without holding the registry lock.
-			evictions = s.hlsEvictions
-			s.hlsMu.Unlock()
-			candidate = newHlsSession(s.hlsDir, key)
-			candidate.srcPath, candidate.startSec, candidate.encoder = src, startSec, enc
-			_, err := os.Lstat(candidate.dir)
-			occupied = !os.IsNotExist(err)
-			restored = occupied && candidate.restore(s.hlsStop)
-			continue
+			if check := s.hlsRestores[key]; check != nil {
+				check.requested = true
+				s.hlsMu.Unlock()
+				select {
+				case <-check.done:
+					if check.invalid {
+						return nil, errIncompleteHls
+					}
+					continue
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-s.hlsStop:
+					return nil, ErrTranscodeSlotUnavailable
+				}
+			}
+			sess = newHlsSession(s.hlsDir, key)
+			sess.srcPath, sess.startSec, sess.encoder = src, startSec, enc
+			err := s.restoreHlsLocked(sess, true)
+			if err == nil {
+				s.startHlsReaper()
+			}
+			if ctx.Err() != nil {
+				s.hlsMu.Unlock()
+				return nil, ctx.Err()
+			}
+			if err == nil {
+				s.hlsMu.Unlock()
+				return sess, nil
+			}
+			if err != os.ErrNotExist || !allowStart {
+				s.hlsMu.Unlock()
+				return nil, err
+			}
+			break // only a playlist may start an encoder in a missing directory
 		}
 		if evicting := current.evicting; evicting != nil {
 			s.hlsMu.Unlock()
 			select {
 			case <-evicting:
-				candidate = nil
 				continue
 			case <-ctx.Done():
 				return nil, ctx.Err()
@@ -252,7 +270,6 @@ func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string,
 			s.hlsMu.Unlock()
 			select {
 			case <-current.done:
-				candidate = nil
 				continue
 			case <-ctx.Done():
 				return nil, ctx.Err()
@@ -261,28 +278,12 @@ func (s *StreamingService) admitHlsSession(ctx context.Context, key, src string,
 		current.Touch()
 		return s.waitHlsReady(ctx, current)
 	}
-	if occupied && !restored {
-		s.hlsMu.Unlock()
-		return nil, errIncompleteHls
-	}
-	if !restored && !allowStart {
-		s.hlsMu.Unlock()
-		return nil, os.ErrNotExist
-	}
-	if !restored && !s.reserveTranscode() {
+	if !s.reserveTranscode() {
 		s.hlsMu.Unlock()
 		return nil, ErrTranscodeSlotUnavailable
 	}
-	sess := candidate
 	sess.lastAccess = time.Now()
 	s.hlsSessions[key] = sess
-	if restored {
-		close(sess.done)
-		close(sess.ready)
-		s.startHlsReaper()
-		s.hlsMu.Unlock()
-		return sess, nil
-	}
 	sess.ctx, sess.cancel = context.WithCancel(context.Background())
 	sess.running = true
 	// Register and supersede in one critical section. Otherwise two

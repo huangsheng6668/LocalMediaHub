@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -109,13 +110,37 @@ func (s *hlsSession) restore(stop <-chan struct{}) bool {
 	}
 	// Every expected file passed Lstat above. Matching the exact number
 	// of directory entries rules out additional files or subdirectories.
-	entries, err := os.ReadDir(s.dir)
-	if err != nil || len(entries) != count+2 {
+	if !hasHlsEntryCount(s.dir, count+2, stop) {
 		return false
 	}
 	s.size = size + record.Size()
 	s.lastAccess = record.ModTime()
 	return true
+}
+
+// Count without sorting or retaining the whole directory. Even at an exact
+// batch boundary we must reach EOF to rule out unrelated files.
+func hasHlsEntryCount(path string, want int, stop <-chan struct{}) bool {
+	dir, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer dir.Close()
+	for {
+		select {
+		case <-stop:
+			return false
+		default:
+		}
+		names, err := dir.Readdirnames(min(256, want+1))
+		want -= len(names)
+		if err != nil {
+			return err == io.EOF && want == 0
+		}
+		if want < 0 {
+			return false
+		}
+	}
 }
 
 func hlsArtifactName(name string) bool {
@@ -149,8 +174,51 @@ func (s *hlsSession) removeArtifacts(completed bool, stop <-chan struct{}) error
 	return os.Remove(s.dir)
 }
 
-// indexHlsCache runs once in the reaper, off the first-playlist path. A
-// request can concurrently restore the same key, and always takes precedence.
+// Keep unverified candidates out of hlsSessions. A waiter must recheck the
+// registry after waking: the session could already have been evicted.
+type hlsRestore struct {
+	done      chan struct{}
+	requested bool // a client joined the background indexer
+	invalid   bool // only shared with callers already waiting on this check
+}
+
+// Caller holds hlsMu and has checked that neither a session nor a restore
+// owns the key. Drop the lock for I/O, then publish before releasing the key.
+func (s *StreamingService) restoreHlsLocked(sess *hlsSession, requested bool) error {
+	if s.hlsRestores == nil {
+		s.hlsRestores = make(map[string]*hlsRestore)
+	}
+	check := &hlsRestore{done: make(chan struct{}), requested: requested}
+	s.hlsRestores[sess.key] = check
+	s.hlsMu.Unlock()
+	_, err := os.Lstat(sess.dir)
+	missing := os.IsNotExist(err)
+	valid := !missing && sess.restore(s.hlsStop)
+	s.hlsMu.Lock()
+	delete(s.hlsRestores, sess.key)
+	defer close(check.done)
+	select {
+	case <-s.hlsStop:
+		return ErrTranscodeSlotUnavailable
+	default:
+	}
+	if missing {
+		return os.ErrNotExist
+	}
+	if !valid {
+		check.invalid = true
+		return errIncompleteHls
+	}
+	if check.requested {
+		sess.lastAccess = time.Now()
+	}
+	close(sess.done)
+	close(sess.ready)
+	s.hlsSessions[sess.key] = sess
+	return nil
+}
+
+// indexHlsCache runs once in the reaper, off the first-playlist path.
 // Use marker mtime as the restart-time recency estimate (no per-hit writes).
 func (s *StreamingService) indexHlsCache() {
 	info, err := os.Lstat(s.hlsDir)
@@ -172,26 +240,8 @@ func (s *StreamingService) indexHlsCache() {
 			continue
 		}
 		s.hlsMu.Lock()
-		existing := s.hlsSessions[key]
-		s.hlsMu.Unlock()
-		if existing != nil {
-			continue
-		}
-		candidate := newHlsSession(s.hlsDir, key)
-		if !candidate.restore(s.hlsStop) {
-			continue
-		}
-		close(candidate.done)
-		close(candidate.ready)
-		s.hlsMu.Lock()
-		select {
-		case <-s.hlsStop:
-			s.hlsMu.Unlock()
-			return
-		default:
-			if s.hlsSessions[key] == nil {
-				s.hlsSessions[key] = candidate
-			}
+		if s.hlsSessions[key] == nil && s.hlsRestores[key] == nil {
+			_ = s.restoreHlsLocked(newHlsSession(s.hlsDir, key), false)
 		}
 		s.hlsMu.Unlock()
 	}
@@ -253,7 +303,6 @@ func (s *StreamingService) reapHlsSessions() time.Time {
 		err := sess.removeArtifacts(true, s.hlsStop)
 		s.hlsMu.Lock()
 		delete(s.hlsSessions, sess.key)
-		s.hlsEvictions++
 		close(sess.evicting)
 		s.hlsMu.Unlock()
 		if err == nil {
