@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,77 +19,31 @@ import (
 	"time"
 )
 
-// largeStreamBuffer is the read/write buffer size for direct (non-transcoded)
-// video streaming. Go's http.ServeContent defaults to a 32KB io.Copy buffer,
-// which causes ExoPlayer to see data in tiny bursts → periodic stutter every
-// few seconds as each small chunk arrives and the next one is requested.
-// A 128KB buffer lets the server read a reasonable slab from disk and push it to the
-// TCP socket in one shot, keeping the network pipe full, while staying highly
-// responsive to client seeks and keeping transcoding startup latency low.
-const largeStreamBuffer = 128 * 1024 // 128 KiB
+// Only used by the FFmpeg pipe, independent of direct HTTP ranges.
+const largeStreamBuffer = 128 << 10
 
-// streamReadBufferSize is the read-ahead buffer handed to http.ServeContent for
-// direct playback. Larger than largeStreamBuffer because ServeContent issues
-// 32 KB io.CopyN reads for Range responses — with a smaller buffer each of
-// those would become its own ReadFile syscall.
-const streamReadBufferSize = 256 * 1024 // 256 KiB
+// Desktop Windows cannot rely on net/http using TransmitFile. Batch large
+// copies *after* ServeContent has bounded them, so the last read never
+// fetches bytes beyond a short seek. Only byte arrays are pooled.
+const streamReadBufferSize = 256 << 10
 
-// streamReaderPool reuses BufferedReadSeeker instances (and their 256 KiB bufio
-// buffers) across requests. Without it every stream request — including each
-// Range request a player issues while seeking — allocated a fresh 256 KiB
-// buffer, so N concurrent viewers produced N × 256 KiB of short-lived garbage.
-var streamReaderPool = sync.Pool{
-	New: func() any {
-		return &BufferedReadSeeker{reader: bufio.NewReaderSize(nil, streamReadBufferSize)}
-	},
-}
+var streamBuffers = sync.Pool{New: func() any { return new([streamReadBufferSize]byte) }}
 
-// BufferedReadSeeker wraps an os.File and a bufio.Reader to provide
-// seekable buffered reads. This reduces Windows ReadFile system call overhead
-// during range requests by http.ServeContent.
-type BufferedReadSeeker struct {
-	file   *os.File
-	reader *bufio.Reader
-}
+type windowsStreamWriter struct{ http.ResponseWriter }
 
-// NewBufferedReadSeeker allocates a standalone BufferedReadSeeker. ServeFile
-// does not use this — it takes an instance from streamReaderPool instead.
-func NewBufferedReadSeeker(f *os.File, size int) *BufferedReadSeeker {
-	return &BufferedReadSeeker{
-		file:   f,
-		reader: bufio.NewReaderSize(f, size),
+func (w windowsStreamWriter) ReadFrom(src io.Reader) (int64, error) {
+	limited, ok := src.(*io.LimitedReader)
+	if !ok || limited.N <= 32<<10 {
+		return io.Copy(w.ResponseWriter, src)
 	}
-}
-
-// Reset rebinds the reader to f, discarding any data buffered from the previous
-// use. Passing nil detaches the reader entirely so a pooled instance never
-// keeps a closed *os.File (or its 256 KiB buffer) reachable — note the explicit
-// nil branch: passing a typed nil *os.File straight to bufio's io.Reader
-// parameter would box it into a non-nil interface.
-func (b *BufferedReadSeeker) Reset(f *os.File) {
-	b.file = f
-	if f == nil {
-		b.reader.Reset(nil)
-		return
+	if _, ok := limited.R.(*os.File); !ok {
+		// Multipart responses are already streamed through a pipe.
+		return io.Copy(w.ResponseWriter, src)
 	}
-	b.reader.Reset(f)
-}
-
-func (b *BufferedReadSeeker) Read(p []byte) (int, error) {
-	return b.reader.Read(p)
-}
-
-func (b *BufferedReadSeeker) Seek(offset int64, whence int) (int64, error) {
-	realOffset := offset
-	if whence == io.SeekCurrent {
-		realOffset -= int64(b.reader.Buffered())
-	}
-	pos, err := b.file.Seek(realOffset, whence)
-	if err != nil {
-		return pos, err
-	}
-	b.reader.Reset(b.file)
-	return pos, nil
+	buf := streamBuffers.Get().(*[streamReadBufferSize]byte)
+	defer streamBuffers.Put(buf)
+	// Hide the underlying ReadFrom so CopyBuffer actually uses our buffer.
+	return io.CopyBuffer(struct{ io.Writer }{w.ResponseWriter}, limited, buf[:])
 }
 
 type StreamingService struct {
@@ -263,15 +218,10 @@ func contentTypeFromExt(filePath string) string {
 	}
 }
 
-// ServeFile streams a file.
-//
-// Direct (non-transcoded) mode uses the standard library's http.ServeContent,
-// which handles RFC 7233 Range requests (including multi-range and conditional
-// requests) natively and returns as soon as the client disconnects. The reader
-// it is given is a pooled 256 KB BufferedReadSeeker, because ServeContent's own
-// 32 KB io.Copy buffer would otherwise turn playback into many small ReadFile
-// calls (visible as periodic stutter on Windows). Transcoded requests
-// (?transcode=true) take the separate serveTranscoded path.
+// ServeFile delegates direct playback to net/http for Range, HEAD and
+// conditional requests. Keep the file visible to sendfile where supported.
+// A multipart producer may still be unwinding after a client disconnects,
+// so never pool a mutable reader that could be rebound to another request.
 func (s *StreamingService) ServeFile(w http.ResponseWriter, r *http.Request, filePath string) error {
 	if r.URL.Query().Get("transcode") == "true" {
 		return s.serveTranscoded(w, r, filePath)
@@ -294,19 +244,10 @@ func (s *StreamingService) ServeFile(w http.ResponseWriter, r *http.Request, fil
 	contentType := contentTypeFromExt(filePath)
 	w.Header().Set("Content-Type", contentType)
 
-	// Wrap in a pooled 256 KB BufferedReadSeeker to minimize system calls on
-	// Windows. http.ServeContent only ever Seeks/Reads this reader, and Seek
-	// resets the bufio buffer, so a recycled instance is safe to hand straight
-	// in. Returned to the pool on the way out — ServeContent is synchronous, so
-	// by then nothing holds a reference to it.
-	brs := streamReaderPool.Get().(*BufferedReadSeeker)
-	defer func() {
-		brs.Reset(nil)
-		streamReaderPool.Put(brs)
-	}()
-	brs.Reset(f)
-
-	http.ServeContent(w, r, fi.Name(), fi.ModTime(), brs)
+	if runtime.GOOS == "windows" {
+		w = windowsStreamWriter{w}
+	}
+	http.ServeContent(w, r, fi.Name(), fi.ModTime(), f)
 	return nil
 }
 
